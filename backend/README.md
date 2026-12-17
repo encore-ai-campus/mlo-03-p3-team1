@@ -1,4 +1,4 @@
-## 백엔드 README.md 파일 1 (HAProxy 트래픽 전환 확인)
+## 백엔드 README.md 파일 1 (Blue Green 순차 배포와 트래픽 전환 확인)
 # FastAPI 백엔드
 
 현재 구현된 API는 HAProxy가 사용하는 `GET /health` 하나입니다.
