@@ -31,7 +31,9 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
    공개 저장소라 인증 없이 호출합니다 (IP당 시간당 60회 제한).
 3. 라벨로 배포 대상을 정하고, 대상이 있으면 `python3 -m compileall`로 문법을 검사합니다.
 4. `backend/`를 `tests`, `.env` 를 제외하고 `backend_release.tar.gz`로 묶습니다.
-5. Publish Over SSH로 `omni_backend/incoming/<빌드번호-커밋>/`에 전송한 뒤 `deploy_backend.sh`를 실행합니다.
+5. Publish Over SSH로 접속 계정 홈의 `omni_backend/incoming/<빌드번호-커밋>/`에 전송한 뒤 `deploy_backend.sh`를 실행합니다.
+   - 현재 SSH 설정은 `root`로 접속합니다. 이때는 파일을 `/home/test/omni_backend/incoming/`으로 옮기고
+     소유자를 `test`로 바꾼 뒤 `runuser -u test`로 실행합니다. `test`로 접속하면 그대로 실행합니다.
 6. 서버에서 다음 순서로 처리합니다.
    - `releases/<릴리스>`에 압축 해제, `shared/.env` 연결
    - `requirements.txt`가 같으면 기존 가상환경 재사용, 다르면 새로 생성
@@ -77,8 +79,10 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 
 - 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper (모두 설치되어 있음)
 - 사용 Credential: `github-credentials` (기존 등록된 저장소 체크아웃용)
-- Publish Over SSH 서버 `mlo-01-fastapi-blue`, `mlo-01-fastapi-green`의 Remote Directory는
-  `/home/test`(또는 비움)로 가정합니다. 다르면 `REMOTE_DEPLOY_DIR`, `REMOTE_DEPLOY_ROOT`를 수정합니다.
+- Publish Over SSH 서버 `mlo-01-fastapi-blue`, `mlo-01-fastapi-green`은 `root`로 접속하고
+  Remote Directory가 비어 있습니다(업로드 위치 `/root/omni_backend/incoming/`).
+  Remote Directory를 지정하면 업로드 경로가 달라지므로 `REMOTE_DEPLOY_DIR`도 함께 수정해야 합니다.
+- 배포 스크립트와 서비스는 `DEPLOY_USER`(`test`) 계정으로 실행하고 `DEPLOY_ROOT`(`/home/test/omni_backend`)를 사용합니다.
 - Jenkins 에이전트에는 `python3`만 있고 `python3-venv`가 없어서, Jenkins에서는 가상환경 없이
   문법 검사만 합니다. 패키지 설치와 import 검사는 배포 서버에서 합니다.
 - `deploy_backend.sh`는 체크아웃한 `main`에서 가져오므로, 이 폴더가 `main`에 머지되어야 배포됩니다.

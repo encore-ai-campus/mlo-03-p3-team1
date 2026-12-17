@@ -38,10 +38,11 @@ pipeline {
         GITHUB_REPO = 'encore-ai-campus/mlo-03-p3-team1'
         REPO_URL = 'https://github.com/encore-ai-campus/mlo-03-p3-team1.git'
         REPO_BRANCH = 'main'
-        // Publish Over SSH 서버 설정의 Remote Directory(/home/test) 기준 상대 경로
+        // 업로드 경로: Publish Over SSH 접속 계정의 홈(Remote Directory 비움) 기준 상대 경로
         REMOTE_DEPLOY_DIR = 'omni_backend'
-        // 배포 서버의 절대 경로
-        REMOTE_DEPLOY_ROOT = '/home/test/omni_backend'
+        // 배포 서버에서 배포 스크립트와 서비스를 실행하는 계정과 경로
+        DEPLOY_USER = 'test'
+        DEPLOY_ROOT = '/home/test/omni_backend'
         PACKAGE_DIR = 'deploy_package'
     }
 
@@ -195,6 +196,26 @@ PY
             when { expression { return env.DEPLOY_TARGETS ? true : false } }
             steps {
                 script {
+                    // Publish Over SSH 접속 계정(root 또는 test)의 홈에 업로드된 파일로 배포한다.
+                    // root로 접속하면 파일을 DEPLOY_USER 경로로 옮기고 배포 스크립트를 DEPLOY_USER로 실행한다.
+                    def remoteCommand = """
+set -eu
+release_id='${env.RELEASE_ID}'
+src="\$HOME/${env.REMOTE_DEPLOY_DIR}/incoming/\$release_id"
+[ -f "\$src/deploy_backend.sh" ] || { echo "업로드 파일이 없습니다: \$src" >&2; exit 1; }
+if [ "\$(id -u)" -eq 0 ]; then
+    dst='${env.DEPLOY_ROOT}/incoming/'"\$release_id"
+    if [ "\$src" != "\$dst" ]; then
+        install -d -o '${env.DEPLOY_USER}' -g '${env.DEPLOY_USER}' -m 755 "\$dst"
+        install -o '${env.DEPLOY_USER}' -g '${env.DEPLOY_USER}' -m 644 "\$src"/* "\$dst"/
+        rm -rf "\$src"
+    fi
+    cd "\$dst"
+    exec runuser -u '${env.DEPLOY_USER}' -- env HOME='/home/${env.DEPLOY_USER}' bash "\$dst/deploy_backend.sh" "\$release_id"
+else
+    exec bash "\$src/deploy_backend.sh" "\$release_id"
+fi
+"""
                     for (target in env.DEPLOY_TARGETS.split(',')) {
                         stage("배포: ${target}") {
                             sshPublisher(
@@ -209,7 +230,7 @@ PY
                                                 sourceFiles: "${env.PACKAGE_DIR}/**",
                                                 removePrefix: env.PACKAGE_DIR,
                                                 remoteDirectory: "${env.REMOTE_DEPLOY_DIR}/incoming/${env.RELEASE_ID}",
-                                                execCommand: "bash ${env.REMOTE_DEPLOY_ROOT}/incoming/${env.RELEASE_ID}/deploy_backend.sh ${env.RELEASE_ID}",
+                                                execCommand: remoteCommand,
                                                 execTimeout: 600000
                                             )
                                         ]
