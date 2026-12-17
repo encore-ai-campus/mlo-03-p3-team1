@@ -1,3 +1,4 @@
+## 백엔드 README.md 파일
 # FastAPI 백엔드
 
 현재 구현된 API는 HAProxy가 사용하는 `GET /health` 하나입니다.
@@ -65,3 +66,4 @@ HAProxy에서도 각 서버의 8000번 포트로 `GET /health`를 요청합니�
 헬스 체크와 앱 구동에 필요한 코드 외에는 파일별 역할만 주석으로 작성했습니다.
 DB 연동 시 PyMySQL과 SQLAlchemy Core를 사용합니다. 서비스가 `engine.begin()`으로
 트랜잭션을 열고 같은 연결을 각 Repository에 전달합니다.
+
