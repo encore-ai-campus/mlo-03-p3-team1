@@ -206,6 +206,20 @@ PY
             }
         }
 
+        stage('전환 스크립트 테스트') {
+            // 배포 전에 HAProxy 전환 스크립트 테스트를 실행한다. 실패하면 배포하지 않는다.
+            // (운영 설정을 쓰지 않는 단위 테스트, 표준 라이브러리 unittest)
+            when { expression { return env.DEPLOY_TARGETS ? true : false } }
+            steps {
+                sh '''
+                    set -eu
+                    export PYTHONIOENCODING=utf-8
+                    python3 -m py_compile infra/jenkins/backend/switch_backend_traffic.py
+                    python3 -m unittest discover -s infra/jenkins/backend/tests -v
+                '''
+            }
+        }
+
         stage('배포 파일 생성') {
             when { expression { return env.DEPLOY_TARGETS ? true : false } }
             steps {
