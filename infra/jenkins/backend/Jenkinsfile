@@ -18,6 +18,12 @@ def DEPLOY_TARGETS = [
     green: 'mlo-01-fastapi-green',
 ]
 
+// 배포 전 SSH 연결 확인용 주소 (Publish Over SSH 서버 설정의 Hostname과 같아야 한다)
+def SSH_HOSTS = [
+    'mlo-01-fastapi-blue' : '192.168.0.127',
+    'mlo-01-fastapi-green': '192.168.0.128',
+]
+
 pipeline {
     agent any
 
@@ -44,6 +50,9 @@ pipeline {
         DEPLOY_USER = 'test'
         DEPLOY_ROOT = '/home/test/omni_backend'
         PACKAGE_DIR = 'deploy_package'
+        // 배포 전 SSH 포트 연결 확인 재시도 횟수와 간격(초)
+        SSH_CHECK_RETRIES = '6'
+        SSH_CHECK_DELAY = '10'
     }
 
     stages {
@@ -218,6 +227,29 @@ fi
 """
                     for (target in env.DEPLOY_TARGETS.split(',')) {
                         stage("배포: ${target}") {
+                            // 네트워크가 잠깐 끊긴 경우를 대비해 SSH 포트 연결을 먼저 확인하고 실패하면 재시도한다.
+                            // 배포 자체는 재시도하지 않는다. (배포 실패 시 서버에서 이미 롤백하므로)
+                            withEnv(["DEPLOY_HOST=${SSH_HOSTS[target]}"]) {
+                                sh '''
+                                    set -eu
+                                    attempt=1
+                                    while [ "$attempt" -le "$SSH_CHECK_RETRIES" ]; do
+                                        if timeout 5 bash -c 'exec 3<>"/dev/tcp/$0/22"' "$DEPLOY_HOST" 2>/dev/null; then
+                                            echo "SSH 연결 확인: $DEPLOY_HOST:22 (시도 $attempt/$SSH_CHECK_RETRIES)"
+                                            exit 0
+                                        fi
+                                        echo "SSH 연결 실패: $DEPLOY_HOST:22 (시도 $attempt/$SSH_CHECK_RETRIES)"
+                                        if [ "$attempt" -lt "$SSH_CHECK_RETRIES" ]; then
+                                            # ping으로 ARP 정보를 갱신한 뒤 잠시 기다린다.
+                                            ping -c 1 -W 1 "$DEPLOY_HOST" >/dev/null 2>&1 || true
+                                            sleep "$SSH_CHECK_DELAY"
+                                        fi
+                                        attempt=$((attempt + 1))
+                                    done
+                                    echo "SSH 접속 불가: $DEPLOY_HOST:22. 서버와 네트워크 상태를 확인하세요." >&2
+                                    exit 1
+                                '''
+                            }
                             sshPublisher(
                                 failOnError: true,
                                 continueOnError: false,

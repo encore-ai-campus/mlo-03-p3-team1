@@ -31,10 +31,13 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
    공개 저장소라 인증 없이 호출합니다 (IP당 시간당 60회 제한).
 3. 라벨로 배포 대상을 정하고, 대상이 있으면 `python3 -m compileall`로 문법을 검사합니다.
 4. `backend/`를 `tests`, `.env` 를 제외하고 `backend_release.tar.gz`로 묶습니다.
-5. Publish Over SSH로 접속 계정 홈의 `omni_backend/incoming/<빌드번호-커밋>/`에 전송한 뒤 `deploy_backend.sh`를 실행합니다.
+5. 배포 전에 대상 서버의 SSH 포트(22) 연결을 확인합니다. 실패하면 10초 간격으로 최대 6번 시도하고,
+   끝내 연결되지 않으면 배포하지 않고 실패 처리합니다. 배포 자체는 재시도하지 않습니다.
+   (확인 주소는 `Jenkinsfile`의 `SSH_HOSTS`, 횟수와 간격은 `SSH_CHECK_RETRIES`, `SSH_CHECK_DELAY`)
+6. Publish Over SSH로 접속 계정 홈의 `omni_backend/incoming/<빌드번호-커밋>/`에 전송한 뒤 `deploy_backend.sh`를 실행합니다.
    - 현재 SSH 설정은 `root`로 접속합니다. 이때는 파일을 `/home/test/omni_backend/incoming/`으로 옮기고
      소유자를 `test`로 바꾼 뒤 `runuser -u test`로 실행합니다. `test`로 접속하면 그대로 실행합니다.
-6. 서버에서 다음 순서로 처리합니다.
+7. 서버에서 다음 순서로 처리합니다.
    - `releases/<릴리스>`에 압축 해제, `shared/.env` 연결
    - `requirements.txt`가 같으면 기존 가상환경 재사용, 다르면 새로 생성
    - `import app.main` 검사 실패 시 현재 서비스를 그대로 두고 종료
