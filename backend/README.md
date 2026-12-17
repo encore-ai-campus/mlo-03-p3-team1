@@ -1,4 +1,4 @@
-## 백엔드 README.md 파일 1
+## 백엔드 README.md 파일 1 (Blue 배포 확인)
 # FastAPI 백엔드
 
 현재 구현된 API는 HAProxy가 사용하는 `GET /health` 하나입니다.
