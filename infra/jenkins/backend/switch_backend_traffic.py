@@ -8,11 +8,11 @@
     1. haproxy.cfg 의 fastapi-server 백엔드에서 활성 서버(disabled 없음)와 대기 서버를 확인한다.
     2. 대상 서버가 이미 활성이면 상태만 확인하고 끝낸다.
     3. 대상 서버의 GET /health 를 확인한다.
-    4. frontend 작업이 점검 후 전환 전 단계에 있으면 끝날 때까지 기다린다.
-    5. 두 server 줄의 disabled 표시만 바꾼 설정을 haproxy -c 로 검사하고, 백업 후 적용해 reload 한다.
-    6. Runtime API 로 대상 서버 UP, 이전 서버 MAINT 를 확인한다. 실패하면 백업으로 되돌린다.
+    4. 두 server 줄의 disabled 표시만 바꾼 설정을 haproxy -c 로 검사하고, 백업 후 적용해 reload 한다.
+    5. Runtime API 로 대상 서버 UP, 이전 서버 MAINT 를 확인한다. 실패하면 백업으로 되돌린다.
 
---dry-run 은 1~5의 검사까지만 하고 설정을 바꾸지 않는다.
+설정을 읽기 전에, frontend 작업이 점검 후 전환 전 단계에 있으면 끝날 때까지 기다린다.
+--dry-run 은 1~4의 검사까지만 하고(기다리지 않음) 설정을 바꾸지 않는다.
 haproxy.cfg 를 파일 전체로 비교하는 frontend 작업과 같은 방식(설정 파일 수정 + reload)을 쓴다.
 Runtime API 로만 바꾸면 frontend 작업의 reload 때 설정 파일 상태로 되돌아가기 때문이다.
 """
@@ -38,9 +38,10 @@ ADMIN_SOCKET = "/run/haproxy/admin.sock"
 LOCK_FILE = "/run/omni-backend-haproxy.lock"
 BACKUP_PREFIX = "haproxy.cfg.omni-backend-"
 KEEP_BACKUPS = 10
-# frontend 작업이 남기는 파일: 점검 시 상태 파일, 전환 시 백업 파일
+# frontend 작업이 남기는 파일: 점검 시 상태 파일, 전환 시 백업 파일(haproxy.cfg.omni-<생성 시각 ns>.bak)
+# 백업은 cp -a 로 만들어 수정 시각이 원본 그대로이므로, 생성 시각은 파일 이름에서 읽는다.
 FRONTEND_STATE_GLOB = "/run/omni-frontend-*.json"
-FRONTEND_BACKUP_GLOB = "/etc/haproxy/haproxy.cfg.omni-[0-9]*.bak"
+FRONTEND_BACKUP_PATTERN = re.compile(r"^haproxy\.cfg\.omni-(\d+)\.bak$")
 FRONTEND_WAIT_SECONDS = 180
 FRONTEND_STATE_MAX_AGE = 300
 VERIFY_SECONDS = 30
@@ -167,7 +168,8 @@ def wait_for_frontend():
     deadline = time.time() + FRONTEND_WAIT_SECONDS
     while True:
         states = [os.path.getmtime(path) for path in glob.glob(FRONTEND_STATE_GLOB)]
-        backups = [os.path.getmtime(path) for path in glob.glob(FRONTEND_BACKUP_GLOB)]
+        backups = [int(match.group(1)) / 1e9 for match in
+                   (FRONTEND_BACKUP_PATTERN.match(path.name) for path in CFG.parent.iterdir()) if match]
         latest_state = max(states, default=0)
         latest_backup = max(backups, default=0)
         in_progress = latest_state > latest_backup and time.time() - latest_state < FRONTEND_STATE_MAX_AGE
@@ -217,6 +219,9 @@ def main():
 
     lock = acquire_lock()
     try:
+        if not dry_run:
+            # 기다린 뒤에 설정을 읽어야 frontend 작업이 바꾼 내용 위에서 전환한다.
+            wait_for_frontend()
         text = CFG.read_text()
         lines, servers, active = parse_servers(text)
         target_name, active_name = SERVERS[target], SERVERS[active]
@@ -250,11 +255,10 @@ def main():
                 log("--dry-run: 설정을 바꾸지 않고 끝냅니다.")
                 return
 
-            wait_for_frontend()
+            require(CFG.read_text() == text, "설정 파일이 다른 작업에 의해 바뀌었습니다. 다시 실행하세요.")
             backup = CFG.with_name(f"{BACKUP_PREFIX}{stamp}.bak")
             shutil.copy2(CFG, backup)
             log(f"백업: {backup}")
-            require(CFG.read_text() == text, "설정 파일이 다른 작업에 의해 바뀌었습니다. 다시 실행하세요.")
             os.replace(temp, CFG)
         finally:
             temp.unlink(missing_ok=True)

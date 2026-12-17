@@ -135,11 +135,13 @@ backend fastapi-server
 
 `switch_backend_traffic.py <대상 IP>`의 처리 순서입니다.
 
-1. 설정 파일에서 활성 서버를 확인하고, 대상이 이미 활성이면 `UP` 상태만 확인하고 끝냅니다.
-2. Runtime API(`/run/haproxy/admin.sock`)에서 대기 서버가 `MAINT`인지, 대상 서버의 `GET /health`가 정상인지 확인합니다.
-3. 바꾼 설정을 임시 파일로 만들어 `haproxy -c`로 검사합니다.
-4. frontend 작업이 HAProxy 점검 후 전환 전 단계에 있으면 끝날 때까지 기다립니다 (최대 3분).
-5. `haproxy.cfg.omni-backend-<시각>.bak`로 백업하고 설정을 바꾼 뒤 reload 합니다. (백업은 최근 10개 유지)
+1. frontend 작업이 HAProxy 점검 후 전환 전 단계에 있으면 끝날 때까지 기다립니다 (최대 3분).
+   - frontend 상태 파일(`/run/omni-frontend-*.json`)이 마지막 frontend 백업(`haproxy.cfg.omni-<ns>.bak`)보다 새로우면 진행 중으로 봅니다.
+   - frontend 백업은 `cp -a`로 만들어 수정 시각이 원본과 같으므로, 생성 시각은 파일 이름의 ns 값으로 판단합니다.
+2. 설정 파일에서 활성 서버를 확인하고, 대상이 이미 활성이면 `UP` 상태만 확인하고 끝냅니다.
+3. Runtime API(`/run/haproxy/admin.sock`)에서 대기 서버가 `MAINT`인지, 대상 서버의 `GET /health`가 정상인지 확인합니다.
+4. 바꾼 설정을 임시 파일로 만들어 `haproxy -c`로 검사합니다.
+5. 설정이 그사이 바뀌지 않았는지 확인하고 `haproxy.cfg.omni-backend-<시각>.bak`로 백업한 뒤 설정을 바꿔 reload 합니다. (백업은 최근 10개 유지)
 6. 30초 안에 대상 서버 `UP`, 이전 서버 `MAINT`가 되지 않으면 백업으로 되돌리고 빌드를 실패 처리합니다.
 
 설정 형식이 예상과 다르면(서버 이름·주소 불일치, 두 대 모두 활성, `backup` 옵션 등) 아무것도 바꾸지 않고 실패합니다.
