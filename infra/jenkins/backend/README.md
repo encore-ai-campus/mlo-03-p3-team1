@@ -45,7 +45,8 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
 2. 직전 성공 빌드 이후 `main`에 들어온 커밋(최대 20개)을 GitHub API
    `GET /repos/{저장소}/commits/{커밋}/pulls`로 조회해 머지된 PR과 라벨을 찾습니다.
    공개 저장소라 인증 없이 호출합니다 (IP당 시간당 60회 제한).
-3. 라벨로 배포 대상을 정하고, 대상이 있으면 `python3 -m compileall`로 문법을 검사합니다.
+3. 라벨로 배포 대상을 정하고, 대상이 있으면 `python3 -m compileall`로 문법을 검사하고
+   전환 스크립트 테스트(`tests/`)를 실행합니다. 테스트가 실패하면 배포하지 않습니다.
 4. `backend/`를 `tests`, `.env` 를 제외하고 `backend_release.tar.gz`로 묶습니다.
 5. 배포 전에 HAProxy stats(`http://192.168.0.124:9000/stats;csv`)에서 `fastapi-server`의 활성 서버(`MAINT`가 아닌 서버)를 확인해
    배포 순서를 정합니다. 활성 서버가 한 대가 아니면 배포하지 않고 실패합니다.
@@ -164,6 +165,8 @@ echo "show stat" | sudo nc -U /run/haproxy/admin.sock | grep fastapi-server | cu
 ```sh
 python3 -m unittest discover -s infra/jenkins/backend/tests -v
 ```
+
+Jenkins 빌드에서도 배포 대상이 있을 때 `전환 스크립트 테스트` 단계로 자동 실행합니다 (약 10초).
 
 - 설정 파싱과 전환 설정 생성: 두 `server` 줄만 바뀌는지, 왕복 전환 시 원본과 같은지, 잘못된 설정 거부
 - frontend 작업과 겹칠 때: frontend 점검 중이면 기다린 뒤 최신 설정 위에서 전환, 이미 끝났거나(`cp -a` 백업) 오래된 상태 파일이면 대기 없음, 최대 대기 후 진행
