@@ -36,6 +36,7 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
 | `deploy_backend.sh` | FastAPI 서버 (`test`) | 릴리스 설치, 가상환경 준비, 재시작, 헬스 체크, 실패 시 롤백 |
 | `setup_backend_server.sh` | FastAPI 서버 (`sudo`, 최초 1회) | 배포 디렉터리, `.env`, systemd 서비스, sudoers 설정 |
 | `switch_backend_traffic.py` | HAProxy 서버 (`root`) | `fastapi-server` 활성 서버 전환, 전환 확인, 실패 시 설정 복구 |
+| `tests/test_switch_backend_traffic.py` | Linux 아무 곳 | 전환 스크립트 테스트 (운영 설정 사용 안 함) |
 
 ## 배포 흐름
 
@@ -154,6 +155,19 @@ sudo python3 switch_backend_traffic.py 192.168.0.128 --dry-run   # 검사만, �
 sudo python3 switch_backend_traffic.py 192.168.0.128             # 전환
 echo "show stat" | sudo nc -U /run/haproxy/admin.sock | grep fastapi-server | cut -d, -f1,2,18
 ```
+
+### 전환 스크립트 테스트
+
+표준 라이브러리 `unittest`만 사용하며, `fcntl`이 필요해 Linux에서 실행합니다. (Windows에서는 모두 건너뜀)
+설정 파일과 frontend 상태·백업 파일은 임시 디렉터리를 쓰고, `haproxy -c`·reload, Runtime API, 헬스 체크는 가짜 함수로 대신합니다.
+
+```sh
+python3 -m unittest discover -s infra/jenkins/backend/tests -v
+```
+
+- 설정 파싱과 전환 설정 생성: 두 `server` 줄만 바뀌는지, 왕복 전환 시 원본과 같은지, 잘못된 설정 거부
+- frontend 작업과 겹칠 때: frontend 점검 중이면 기다린 뒤 최신 설정 위에서 전환, 이미 끝났거나(`cp -a` 백업) 오래된 상태 파일이면 대기 없음, 최대 대기 후 진행
+- 그 외: `--dry-run`, 이미 활성인 서버 지정, 전환 확인 실패 시 설정 복구
 
 ## 확인 및 수동 롤백
 
