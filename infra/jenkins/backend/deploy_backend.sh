@@ -63,8 +63,9 @@ check_health() {
 [[ -f "$ARCHIVE" ]] || fail "배포 파일이 없습니다: $ARCHIVE"
 [[ -f "$SHARED_DIR/.env" ]] || fail "$SHARED_DIR/.env 가 없습니다. setup_backend_server.sh 를 먼저 실행하세요."
 [[ -x "$PYTHON_BIN" ]] || fail "Python 실행 파일이 없습니다: $PYTHON_BIN"
-sudo -n -l /usr/bin/systemctl restart "$SERVICE_NAME" >/dev/null 2>&1 \
-    || fail "$SERVICE_NAME 재시작 sudo 권한이 없습니다. setup_backend_server.sh 를 먼저 실행하세요."
+# sudo -l <명령> 은 비밀번호가 필요한 규칙도 허용으로 답하므로 NOPASSWD 규칙을 직접 확인한다.
+sudo -n -l 2>/dev/null | grep -qF "NOPASSWD: /usr/bin/systemctl restart $SERVICE_NAME" \
+    || fail "$SERVICE_NAME 재시작 sudo 권한(NOPASSWD)이 없습니다. setup_backend_server.sh 를 먼저 실행하세요."
 
 mkdir -p "$RELEASES_DIR" "$VENVS_DIR"
 exec 9>"$DEPLOY_ROOT/.deploy.lock"
