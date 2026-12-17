@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# Jenkins(Publish Over SSH)가 전송한 백엔드 릴리스를 설치하고 서비스를 재시작한다.
+# 배포 서버의 test 계정으로 실행되며, 헬스 체크에 실패하면 직전 릴리스로 되돌린다.
+#
+# 사용법: bash deploy_backend.sh <RELEASE_ID>
+# 사전 준비: setup_backend_server.sh 를 서버에서 한 번 실행해야 한다.
+set -Eeuo pipefail
+
+RELEASE_ID="${1:?릴리스 ID를 인자로 전달해야 합니다.}"
+
+DEPLOY_ROOT="${DEPLOY_ROOT:-/home/test/omni_backend}"
+SERVICE_NAME="${SERVICE_NAME:-omni_backend}"
+PYTHON_BIN="${PYTHON_BIN:-/usr/bin/python3.14}"
+APP_PORT="${APP_PORT:-8000}"
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:${APP_PORT}/health}"
+HEALTH_RETRIES="${HEALTH_RETRIES:-30}"
+KEEP_RELEASES="${KEEP_RELEASES:-5}"
+
+INCOMING_DIR="$DEPLOY_ROOT/incoming/$RELEASE_ID"
+RELEASES_DIR="$DEPLOY_ROOT/releases"
+RELEASE_DIR="$RELEASES_DIR/$RELEASE_ID"
+SHARED_DIR="$DEPLOY_ROOT/shared"
+VENVS_DIR="$SHARED_DIR/venvs"
+CURRENT_LINK="$DEPLOY_ROOT/current"
+ARCHIVE="$INCOMING_DIR/backend_release.tar.gz"
+
+log() {
+    echo "[deploy $(hostname) $(date '+%F %T')] $*"
+}
+
+fail() {
+    log "실패: $*" >&2
+    exit 1
+}
+
+switch_current() {
+    ln -sfn "$1" "$DEPLOY_ROOT/current.tmp"
+    mv -Tf "$DEPLOY_ROOT/current.tmp" "$CURRENT_LINK"
+}
+
+restart_service() {
+    sudo -n /usr/bin/systemctl restart "$SERVICE_NAME" 9>&-
+}
+
+# 헬스 체크 응답이 정상이고, 포트를 연 프로세스가 systemd 서비스인지 확인한다.
+# 수동으로 띄운 다른 uvicorn이 응답해서 성공으로 오인하는 것을 막는다.
+check_health() {
+    local i main_pid
+    for ((i = 1; i <= HEALTH_RETRIES; i++)); do
+        sleep 1
+        systemctl is-active --quiet "$SERVICE_NAME" || continue
+        curl -fsS -m 2 "$HEALTH_URL" >/dev/null 2>&1 || continue
+        main_pid="$(systemctl show -p MainPID --value "$SERVICE_NAME")"
+        if ss -ltnpH "sport = :$APP_PORT" | grep -q "pid=${main_pid},"; then
+            log "헬스 체크 성공 (${i}초, PID ${main_pid})"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# 1. 사전 점검
+[[ -f "$ARCHIVE" ]] || fail "배포 파일이 없습니다: $ARCHIVE"
+[[ -f "$SHARED_DIR/.env" ]] || fail "$SHARED_DIR/.env 가 없습니다. setup_backend_server.sh 를 먼저 실행하세요."
+[[ -x "$PYTHON_BIN" ]] || fail "Python 실행 파일이 없습니다: $PYTHON_BIN"
+sudo -n -l /usr/bin/systemctl restart "$SERVICE_NAME" >/dev/null 2>&1 \
+    || fail "$SERVICE_NAME 재시작 sudo 권한이 없습니다. setup_backend_server.sh 를 먼저 실행하세요."
+
+mkdir -p "$RELEASES_DIR" "$VENVS_DIR"
+exec 9>"$DEPLOY_ROOT/.deploy.lock"
+flock -n 9 || fail "다른 배포가 진행 중입니다."
+
+log "릴리스 $RELEASE_ID 배포 시작 (커밋 $(cat "$INCOMING_DIR/REVISION" 2>/dev/null || echo unknown))"
+
+# 2. 릴리스 디렉터리 생성
+rm -rf "$RELEASE_DIR"
+mkdir -p "$RELEASE_DIR"
+tar -xzf "$ARCHIVE" -C "$RELEASE_DIR"
+cp "$INCOMING_DIR/REVISION" "$RELEASE_DIR/REVISION" 2>/dev/null || true
+ln -sfn "$SHARED_DIR/.env" "$RELEASE_DIR/.env"
+[[ -f "$RELEASE_DIR/requirements.txt" ]] || fail "requirements.txt 가 배포 파일에 없습니다."
+
+# 3. 가상환경 준비: requirements.txt 와 Python 버전이 같으면 기존 가상환경을 재사용한다.
+req_hash="$({ cat "$RELEASE_DIR/requirements.txt"; "$PYTHON_BIN" --version; } | sha256sum | cut -c1-16)"
+venv_dir="$VENVS_DIR/$req_hash"
+if [[ ! -f "$venv_dir/.complete" ]]; then
+    log "가상환경 생성: $venv_dir"
+    rm -rf "$venv_dir"
+    "$PYTHON_BIN" -m venv "$venv_dir"
+    "$venv_dir/bin/python" -m pip install --quiet --disable-pip-version-check \
+        -r "$RELEASE_DIR/requirements.txt"
+    touch "$venv_dir/.complete"
+else
+    log "가상환경 재사용: $venv_dir"
+fi
+ln -sfn "$venv_dir" "$RELEASE_DIR/venv"
+
+# 4. 전환 전 앱 import 검사
+(cd "$RELEASE_DIR" && ./venv/bin/python -c "import app.main") \
+    || fail "app.main import 에 실패했습니다. 현재 서비스는 변경하지 않았습니다."
+
+# 5. 전환 및 재시작
+previous_release=""
+[[ -L "$CURRENT_LINK" ]] && previous_release="$(readlink -f "$CURRENT_LINK")"
+switch_current "$RELEASE_DIR"
+log "current -> $RELEASE_DIR, 서비스 재시작"
+restart_service
+
+if ! check_health; then
+    log "헬스 체크 실패. 최근 서비스 로그:"
+    journalctl -u "$SERVICE_NAME" -n 30 --no-pager 2>/dev/null || true
+    if [[ -n "$previous_release" && -d "$previous_release" && "$previous_release" != "$RELEASE_DIR" ]]; then
+        log "직전 릴리스로 롤백: $previous_release"
+        switch_current "$previous_release"
+        restart_service
+        if check_health; then
+            log "롤백 완료"
+        else
+            log "롤백 후에도 헬스 체크에 실패했습니다. 서버를 직접 확인하세요."
+        fi
+    fi
+    fail "릴리스 $RELEASE_ID 배포 실패"
+fi
+
+# 6. 정리: 전송 파일, 오래된 릴리스, 사용하지 않는 가상환경
+shopt -s nullglob
+rm -rf "$INCOMING_DIR"
+
+current_release="$(readlink -f "$CURRENT_LINK")"
+mapfile -t old_releases < <(
+    find "$RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' \
+        | sort -rn | tail -n +"$((KEEP_RELEASES + 1))" | cut -d' ' -f2-
+)
+for dir in "${old_releases[@]}"; do
+    [[ "$dir" == "$current_release" || "$dir" == "$previous_release" ]] && continue
+    rm -rf "$dir"
+done
+
+for venv in "$VENVS_DIR"/*/; do
+    venv="${venv%/}"
+    in_use=false
+    for link in "$RELEASES_DIR"/*/venv; do
+        [[ "$(readlink -f "$link")" == "$venv" ]] && in_use=true && break
+    done
+    [[ "$in_use" == true ]] || rm -rf "$venv"
+done
+
+log "릴리스 $RELEASE_ID 배포 완료"
