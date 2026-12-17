@@ -11,7 +11,9 @@
 // 트리거: GitHub 웹훅(push, /github-webhook/) 또는 2분 간격 저장소 확인(pollSCM)
 // 필요한 Jenkins 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper
 // 서버 준비: infra/jenkins/backend/setup_backend_server.sh 를 각 서버에서 한 번 실행
-// 트래픽 전환(HAProxy)은 이 파이프라인에서 수행하지 않는다.
+// 배포 후 트래픽 전환 (HAProxy fastapi-server):
+//   - 한 서버에만 배포: 배포 후 그 서버로 전환 (이미 활성이면 유지)
+//   - blue와 green 모두 배포: 대기 서버 배포 -> 대기 서버로 전환 -> 기존 활성 서버 배포
 
 def DEPLOY_TARGETS = [
     blue : 'mlo-01-fastapi-blue',
@@ -22,7 +24,34 @@ def DEPLOY_TARGETS = [
 def SSH_HOSTS = [
     'mlo-01-fastapi-blue' : '192.168.0.127',
     'mlo-01-fastapi-green': '192.168.0.128',
+    'mlo-01-haproxy'      : '192.168.0.124',
 ]
+
+// 네트워크가 잠깐 끊긴 경우를 대비해 SSH 포트 연결을 먼저 확인하고 실패하면 재시도한다.
+// 배포·전환 명령 자체는 재시도하지 않는다. (실패 시 서버에서 이미 되돌리므로)
+def waitForSsh(String host) {
+    withEnv(["DEPLOY_HOST=${host}"]) {
+        sh '''
+            set -eu
+            attempt=1
+            while [ "$attempt" -le "$SSH_CHECK_RETRIES" ]; do
+                if timeout 5 bash -c 'exec 3<>"/dev/tcp/$0/22"' "$DEPLOY_HOST" 2>/dev/null; then
+                    echo "SSH 연결 확인: $DEPLOY_HOST:22 (시도 $attempt/$SSH_CHECK_RETRIES)"
+                    exit 0
+                fi
+                echo "SSH 연결 실패: $DEPLOY_HOST:22 (시도 $attempt/$SSH_CHECK_RETRIES)"
+                if [ "$attempt" -lt "$SSH_CHECK_RETRIES" ]; then
+                    # ping으로 ARP 정보를 갱신한 뒤 잠시 기다린다.
+                    ping -c 1 -W 1 "$DEPLOY_HOST" >/dev/null 2>&1 || true
+                    sleep "$SSH_CHECK_DELAY"
+                fi
+                attempt=$((attempt + 1))
+            done
+            echo "SSH 접속 불가: $DEPLOY_HOST:22. 서버와 네트워크 상태를 확인하세요." >&2
+            exit 1
+        '''
+    }
+}
 
 pipeline {
     agent any
@@ -53,6 +82,9 @@ pipeline {
         // 배포 전 SSH 포트 연결 확인 재시도 횟수와 간격(초)
         SSH_CHECK_RETRIES = '6'
         SSH_CHECK_DELAY = '10'
+        // HAProxy 트래픽 전환 (Publish Over SSH 설정 이름, root 로 접속)
+        HAPROXY_SSH = 'mlo-01-haproxy'
+        HAPROXY_STATS_URL = 'http://192.168.0.124:9000/stats;csv'
     }
 
     stages {
@@ -201,7 +233,53 @@ PY
             }
         }
 
-        stage('서버 배포') {
+        stage('활성 서버 확인') {
+            when { expression { return env.DEPLOY_TARGETS ? true : false } }
+            steps {
+                script {
+                    // HAProxy stats 에서 fastapi-server 의 활성 서버(MAINT 가 아닌 서버)를 찾는다.
+                    def activeColor = sh(returnStdout: true, script: '''
+                        set -eu
+                        python3 - <<'STATS'
+import csv
+import os
+import urllib.request
+
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+with opener.open(os.environ["HAPROXY_STATS_URL"], timeout=10) as response:
+    rows = csv.DictReader(response.read().decode().lstrip("# ").splitlines())
+states = {r["svname"]: r["status"] for r in rows
+          if r["pxname"] == "fastapi-server" and r["svname"] != "BACKEND"}
+colors = {"Fastapi-01": "blue", "Fastapi-02": "green"}
+if set(states) != set(colors):
+    raise SystemExit("fastapi-server 서버 구성이 예상과 다릅니다: " + str(states))
+active = [name for name, status in states.items() if not status.startswith("MAINT")]
+if len(active) != 1:
+    raise SystemExit("활성 서버가 한 대가 아닙니다: " + str(states))
+print(colors[active[0]])
+STATS
+                    ''').trim()
+                    if (!(activeColor in ['blue', 'green'])) {
+                        error("활성 서버를 확인하지 못했습니다: ${activeColor}")
+                    }
+                    def activeTarget = DEPLOY_TARGETS[activeColor]
+                    def targets = env.DEPLOY_TARGETS.split(',')
+                    def switchTarget = targets[0]
+                    def order = [switchTarget]
+                    if (targets.length == 2) {
+                        // 대기 서버 배포 -> 트래픽 전환 -> 기존 활성 서버 배포
+                        switchTarget = (targets[0] == activeTarget) ? targets[1] : targets[0]
+                        order = [switchTarget, activeTarget]
+                    }
+                    env.ACTIVE_TARGET = activeTarget
+                    env.SWITCH_TARGET = switchTarget
+                    env.DEPLOY_ORDER = order.join(',')
+                    echo "현재 활성: ${activeTarget}, 배포 순서: ${env.DEPLOY_ORDER}, 트래픽 전환 대상: ${switchTarget}"
+                }
+            }
+        }
+
+        stage('서버 배포 및 트래픽 전환') {
             when { expression { return env.DEPLOY_TARGETS ? true : false } }
             steps {
                 script {
@@ -225,31 +303,9 @@ else
     exec bash "\$src/deploy_backend.sh" "\$release_id"
 fi
 """
-                    for (target in env.DEPLOY_TARGETS.split(',')) {
+                    for (target in env.DEPLOY_ORDER.split(',')) {
                         stage("배포: ${target}") {
-                            // 네트워크가 잠깐 끊긴 경우를 대비해 SSH 포트 연결을 먼저 확인하고 실패하면 재시도한다.
-                            // 배포 자체는 재시도하지 않는다. (배포 실패 시 서버에서 이미 롤백하므로)
-                            withEnv(["DEPLOY_HOST=${SSH_HOSTS[target]}"]) {
-                                sh '''
-                                    set -eu
-                                    attempt=1
-                                    while [ "$attempt" -le "$SSH_CHECK_RETRIES" ]; do
-                                        if timeout 5 bash -c 'exec 3<>"/dev/tcp/$0/22"' "$DEPLOY_HOST" 2>/dev/null; then
-                                            echo "SSH 연결 확인: $DEPLOY_HOST:22 (시도 $attempt/$SSH_CHECK_RETRIES)"
-                                            exit 0
-                                        fi
-                                        echo "SSH 연결 실패: $DEPLOY_HOST:22 (시도 $attempt/$SSH_CHECK_RETRIES)"
-                                        if [ "$attempt" -lt "$SSH_CHECK_RETRIES" ]; then
-                                            # ping으로 ARP 정보를 갱신한 뒤 잠시 기다린다.
-                                            ping -c 1 -W 1 "$DEPLOY_HOST" >/dev/null 2>&1 || true
-                                            sleep "$SSH_CHECK_DELAY"
-                                        fi
-                                        attempt=$((attempt + 1))
-                                    done
-                                    echo "SSH 접속 불가: $DEPLOY_HOST:22. 서버와 네트워크 상태를 확인하세요." >&2
-                                    exit 1
-                                '''
-                            }
+                            waitForSsh(SSH_HOSTS[target])
                             sshPublisher(
                                 failOnError: true,
                                 continueOnError: false,
@@ -270,6 +326,41 @@ fi
                                 ]
                             )
                         }
+                        if (target != env.SWITCH_TARGET) {
+                            continue
+                        }
+                        stage("트래픽 전환: ${target}") {
+                            if (target == env.ACTIVE_TARGET) {
+                                env.SWITCH_RESULT = "유지 (${target} 이미 활성)"
+                                echo "${target}이(가) 이미 활성 서버라 트래픽 전환을 하지 않습니다."
+                                return
+                            }
+                            def targetIp = SSH_HOSTS[target]
+                            waitForSsh(SSH_HOSTS[env.HAPROXY_SSH])
+                            // 전환 스크립트를 파일로 올리지 않고 heredoc 으로 넘겨 HAProxy 서버(root)에서 실행한다.
+                            def switchScript = readFile('infra/jenkins/backend/switch_backend_traffic.py')
+                            if (switchScript.contains('OMNI_BACKEND_SWITCH')) {
+                                error('전환 스크립트에 heredoc 구분자가 들어 있습니다.')
+                            }
+                            def switchCommand = "python3 - '${targetIp}' <<'OMNI_BACKEND_SWITCH'\n" + switchScript + "\nOMNI_BACKEND_SWITCH\n"
+                            sshPublisher(
+                                failOnError: true,
+                                continueOnError: false,
+                                publishers: [
+                                    sshPublisherDesc(
+                                        configName: env.HAPROXY_SSH,
+                                        verbose: true,
+                                        transfers: [
+                                            sshTransfer(
+                                                execCommand: switchCommand,
+                                                execTimeout: 300000
+                                            )
+                                        ]
+                                    )
+                                ]
+                            )
+                            env.SWITCH_RESULT = "${env.ACTIVE_TARGET} -> ${target}(${targetIp}) 전환"
+                        }
                     }
                 }
             }
@@ -280,12 +371,12 @@ fi
         success {
             script {
                 if (env.DEPLOY_TARGETS) {
-                    echo "배포 완료: ${env.DEPLOY_TARGETS} (${env.RELEASE_ID}). HAProxy 트래픽 전환은 별도로 진행하세요."
+                    echo "배포 완료: ${env.DEPLOY_ORDER ?: env.DEPLOY_TARGETS} (${env.RELEASE_ID}). 트래픽: ${env.SWITCH_RESULT ?: '-'}"
                 }
             }
         }
         failure {
-            echo "배포 실패: ${env.DEPLOY_TARGETS ?: '-'} (${env.RELEASE_ID ?: '-'}). 서버에서 직전 릴리스로 자동 롤백했는지 로그를 확인하세요."
+            echo "배포 또는 전환 실패: ${env.DEPLOY_ORDER ?: env.DEPLOY_TARGETS ?: '-'} (${env.RELEASE_ID ?: '-'}), 트래픽: ${env.SWITCH_RESULT ?: '전환 전'}. 배포 서버 롤백과 HAProxy 설정 복구 여부를 로그에서 확인하세요."
         }
         always {
             deleteDir()
