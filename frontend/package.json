@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "npm run build && node --test"
+    "test": "npm run build && node --test tests/deploy.test.js",
+    "test:deploy:blue": "node --test tests/deploy_blue.test.js"
   },
   "dependencies": {
     "vue": "^3.5.0",
