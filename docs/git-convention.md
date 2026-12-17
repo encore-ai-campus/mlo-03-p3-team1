@@ -1,0 +1,122 @@
+# GitHub 협업 및 커밋 컨벤션
+
+## 1. 커밋 메시지 규칙
+
+```text
+[태그] 작업 내용
+```
+
+- 태그는 소문자로 작성하고 대괄호로 감싼다.
+- 태그 뒤에는 공백 한 칸을 사용한다.
+- 작업 내용을 간결하고 명확하게 작성한다.
+- 하나의 커밋에는 하나의 논리적인 작업을 담는다.
+
+## 2. 커밋 태그
+
+| 태그 | 의미 | 예시 |
+|---|---|---|
+| `[feat]` | 새로운 기능 구현 | `[feat] 상품 조회 API 구현` |
+| `[fix]` | 버그 및 오류 수정 | `[fix] DB 연결 오류 수정` |
+| `[add]` | 파일 및 리소스 추가 | `[add] 초기 SQL 파일 추가` |
+| `[update]` | 기존 기능 및 설정 변경 | `[update] 상품 조회 조건 변경` |
+| `[refactor]` | 기능 변경 없는 코드 구조 개선 | `[refactor] DB 연결 로직 분리` |
+| `[docs]` | 문서 작성 및 수정 | `[docs] 시스템 아키텍처 작성` |
+| `[style]` | 코드 형식 및 스타일 수정 | `[style] 코드 들여쓰기 수정` |
+| `[test]` | 테스트 작성 및 수정 | `[test] 주문 API 테스트 추가` |
+| `[chore]` | 기타 환경 및 설정 관리 | `[chore] 환경변수 설정` |
+| `[build]` | 빌드 및 의존성 관리 | `[build] Python 의존성 추가` |
+| `[ci]` | CI/CD 설정 | `[ci] GitHub Actions 배포 설정` |
+| `[perf]` | 성능 개선 | `[perf] 상품 조회 쿼리 최적화` |
+| `[infra]` | 인프라 구축 및 설정 (추가 제안) | `[infra] HAProxy 서버 구성` |
+
+> `[infra]`는 기존 컨벤션에 없는 추가 제안이다. 팀 합의 전에는 기존 태그인 `[chore]` 등을 사용한다.
+
+## 3. 브랜치 네이밍 규칙
+
+브랜치명은 `유형/작업명` 형식으로 작성한다. 작업명은 영문 소문자를 사용하고 단어 사이에 하이픈(`-`)을 넣는 kebab-case로 작성한다. `main`은 예외로 유지한다.
+
+
+| 브랜치 | 용도 |
+|---|---|
+| `main` | 최종 통합 브랜치 |
+| `feature/product-api` | 기능 개발 |
+| `fix/database-connection` | 오류 수정 |
+| `docs/readme` | 문서 작성 |
+| `infra/haproxy-setup` | 인프라 구축 (추가 제안) |
+
+
+## 4. 파일 및 디렉터리 네이밍 규칙
+
+- 일반 파일명과 디렉터리명은 영문 소문자로 작성한다.
+- 여러 단어는 언더스코어(`_`)로 연결한다(snake_case).
+- 공백, camelCase, 하이픈은 일반 파일명에 사용하지 않는다.
+- 파일 확장자는 유지하며, 파일명은 내용과 목적을 명확히 나타낸다.
+
+| 구분 | 올바른 예시 | 피해야 할 예시 |
+|---|---|---|
+| Python 파일 | `product_service.py` | `product-service.py` |
+| Vue 컴포넌트 | `ProductList.vue` | `product_list.vue` |
+| Markdown 문서 | `blue_green_deployment.md` | `blueGreenDeployment.md` |
+| SQL 파일 | `create_orders_table.sql` | `create-orders-table.sql` |
+| 셸 스크립트 | `deploy_fastapi.sh` | `deployFastapi.sh` |
+| 설정 파일 | `haproxy_config.cfg` | `HAProxyConfig.cfg` |
+| 디렉터리 | `deployment_guide/` | `deploymentGuide/` |
+
+### 예외
+
+- Python 모듈 및 패키지는 snake_case를 사용한다. 예: `product_service.py`.
+- Vue 컴포넌트 파일과 컴포넌트 이름은 PascalCase를 사용한다. 예: `ProductList.vue`.
+- 도구나 프레임워크에서 정한 이름은 그대로 유지한다. 예: `README.md`, `Dockerfile`, `.env`, `.env.example`, `.gitignore`, `requirements.txt`, `haproxy.cfg`, `__init__.py`, `package.json`.
+
+### 코드 및 데이터베이스 네이밍
+
+| 구분 | 규칙 | 예시 |
+|---|---|---|
+| Python 변수 및 함수 | snake_case | `product_id`, `get_product()` |
+| 클래스 | PascalCase | `ProductService` |
+| DB 테이블 및 컬럼 | snake_case | `order_items`, `created_at` |
+| 상수 및 환경변수 | SCREAMING_SNAKE_CASE | `DB_HOST` |
+
+## 5. GitHub 협업 흐름
+
+```mermaid
+flowchart TD
+    A[Issue 등록] --> B[작업 브랜치 생성]
+    B --> C[코드 작성 및 수정]
+    C --> D[git add]
+    D --> E[git commit]
+    E --> F[git push]
+    F --> G[Pull Request 생성]
+    G --> H[팀원 코드 리뷰]
+    H --> I[main 브랜치 Merge]
+    I --> J[Issue 종료]
+```
+
+### 작업 명령어 예시
+
+```bash
+git switch main
+git pull origin main
+git switch -c feature/product-api
+# 코드 수정 후
+git add .
+git commit -m "[feat] 상품 조회 API 구현"
+git push -u origin feature/product-api
+```
+
+이후 GitHub에서 Pull Request를 생성하고 리뷰를 거쳐 main에 병합한다. 커밋 전 실제 비밀번호나 인증서 개인키, `.env` 파일이 포함되지 않았는지 확인한다.
+
+## 6. 잘못된 커밋 메시지 예시
+
+| 잘못된 예시 | 올바른 예시 |
+|---|---|
+| `[Feat] 상품 조회` | `[feat] 상품 조회 API 구현` |
+| `[fix]수정` | `[fix] 상품 조회 오류 수정` |
+| `수정 완료` | `[update] HAProxy 설정 변경` |
+| `최종 진짜 최종` | `[docs] README 내용 보완` |
+| `[feat] 이것저것 추가` | `[feat] 주문 취소 기능 구현` |
+
+## 참고
+
+- [GitHub Organization Rules](https://github.com/encore-ai-campus/github-organization-rules)
+- 기존 프로젝트에서 사용한 컨벤션을 기준으로 작성했다.
