@@ -1,0 +1,112 @@
+# 백엔드 Jenkins 자동 배포
+
+GitHub PR이 `main`에 머지되면 Jenkins 작업 `mlo-01/backend`(`192.168.0.251:8080`)가
+머지된 PR의 라벨을 확인하고 라벨에 맞는 FastAPI 서버로 배포합니다. HAProxy 트래픽 전환은 하지 않습니다.
+
+| PR 라벨 | 배포 대상 (Publish Over SSH 이름) |
+| --- | --- |
+| `⚙️ Backend` + `🔵 Blue` | `mlo-01-fastapi-blue` |
+| `⚙️ Backend` + `🟢 Green` | `mlo-01-fastapi-green` |
+| `⚙️ Backend` + `🔵 Blue` + `🟢 Green` | blue 배포 성공 후 green 배포 |
+| 그 외 | 배포하지 않음 (빌드 설명에 `배포 대상 아님` 표시) |
+
+라벨은 이모지를 빼고 영문 단어(`backend`, `blue`, `green`)로 판단합니다.
+PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 되지 않습니다.
+(예: Frontend+Blue PR과 Backend+Green PR이 함께 들어오면 green에만 배포)
+
+## 파일
+
+| 파일 | 실행 위치 | 역할 |
+| --- | --- | --- |
+| `Jenkinsfile` | Jenkins | PR 라벨 조회, 배포 대상 판단, 소스 패키징, Publish Over SSH 전송 |
+| `deploy_backend.sh` | FastAPI 서버 (`test`) | 릴리스 설치, 가상환경 준비, 재시작, 헬스 체크, 실패 시 롤백 |
+| `setup_backend_server.sh` | FastAPI 서버 (`sudo`, 최초 1회) | 배포 디렉터리, `.env`, systemd 서비스, sudoers 설정 |
+
+## 배포 흐름
+
+1. `main`에 새 커밋이 생기면 빌드가 시작됩니다.
+   - GitHub 웹훅(`/github-webhook/`, push 이벤트)을 받거나, 2분마다 저장소를 확인(`pollSCM`)합니다.
+2. 직전 성공 빌드 이후 `main`에 들어온 커밋(최대 20개)을 GitHub API
+   `GET /repos/{저장소}/commits/{커밋}/pulls`로 조회해 머지된 PR과 라벨을 찾습니다.
+   공개 저장소라 인증 없이 호출합니다 (IP당 시간당 60회 제한).
+3. 라벨로 배포 대상을 정하고, 대상이 있으면 `python3 -m compileall`로 문법을 검사합니다.
+4. `backend/`를 `tests`, `.env` 를 제외하고 `backend_release.tar.gz`로 묶습니다.
+5. Publish Over SSH로 `omni_backend/incoming/<빌드번호-커밋>/`에 전송한 뒤 `deploy_backend.sh`를 실행합니다.
+6. 서버에서 다음 순서로 처리합니다.
+   - `releases/<릴리스>`에 압축 해제, `shared/.env` 연결
+   - `requirements.txt`가 같으면 기존 가상환경 재사용, 다르면 새로 생성
+   - `import app.main` 검사 실패 시 현재 서비스를 그대로 두고 종료
+   - `current` 링크 전환 후 `systemctl restart omni_backend`
+   - `GET /health` 응답과 8000번 포트를 연 프로세스가 서비스인지 확인 (최대 30초)
+   - 실패하면 직전 릴리스로 되돌리고 Jenkins 빌드를 실패 처리
+   - 성공하면 최근 릴리스 5개만 남기고 정리
+
+서버 디렉터리 구성은 다음과 같습니다.
+
+```text
+/home/test/omni_backend/
+├── current -> releases/<릴리스>
+├── releases/<빌드번호-커밋>/   # app/, requirements.txt, venv -> shared/venvs/<해시>, .env -> shared/.env
+├── incoming/                  # Jenkins 전송 파일 (성공 시 삭제)
+└── shared/
+    ├── .env                   # DB 접속 정보 (권한 600, Git에 올리지 않음)
+    └── venvs/<requirements 해시>/
+```
+
+## 최초 설정
+
+### 1. FastAPI 서버 (127, 128 각각)
+
+현재 수동으로 실행 중인 `uvicorn main:app`(root)을 종료하고 systemd 서비스로 바꿉니다.
+한 서버씩 진행하고, 설정 직후 해당 서버 배포를 실행해야 다운타임이 짧습니다.
+
+```sh
+scp infra/jenkins/backend/setup_backend_server.sh test@192.168.0.127:/tmp/
+ssh test@192.168.0.127
+sudo bash /tmp/setup_backend_server.sh
+vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
+```
+
+수동 uvicorn을 유지하려면 `sudo STOP_LEGACY=0 bash /tmp/setup_backend_server.sh`로 실행합니다.
+이 경우 8000번 포트가 겹쳐 배포가 실패하므로 첫 배포 전에 직접 종료해야 합니다.
+
+### 2. Jenkins
+
+작업 `mlo-01/backend`의 Pipeline script에 `Jenkinsfile` 내용을 넣어 두었습니다 (2026-12-17).
+`Jenkinsfile`을 수정하면 Jenkins 작업에도 같은 내용을 반영해야 합니다.
+
+- 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper (모두 설치되어 있음)
+- 사용 Credential: `github-credentials` (기존 등록된 저장소 체크아웃용)
+- Publish Over SSH 서버 `mlo-01-fastapi-blue`, `mlo-01-fastapi-green`의 Remote Directory는
+  `/home/test`(또는 비움)로 가정합니다. 다르면 `REMOTE_DEPLOY_DIR`, `REMOTE_DEPLOY_ROOT`를 수정합니다.
+- Jenkins 에이전트에는 `python3`만 있고 `python3-venv`가 없어서, Jenkins에서는 가상환경 없이
+  문법 검사만 합니다. 패키지 설치와 import 검사는 배포 서버에서 합니다.
+- `deploy_backend.sh`는 체크아웃한 `main`에서 가져오므로, 이 폴더가 `main`에 머지되어야 배포됩니다.
+
+### 3. GitHub 웹훅 (선택)
+
+웹훅이 없어도 2분 간격 확인으로 동작합니다. 바로 배포하려면 저장소 Settings → Webhooks에서 추가합니다.
+
+- Payload URL: `http://<GitHub에서 접근 가능한 Jenkins 주소>/github-webhook/`
+- Content type: `application/json`
+- Events: `Just the push event`
+
+`192.168.0.251`은 사설 IP라 GitHub에서 직접 접근할 수 없습니다.
+외부에서 접근할 수 있는 주소(포트포워딩, 리버스 프록시, 터널)가 있을 때만 설정합니다.
+
+## 확인 및 수동 롤백
+
+```sh
+systemctl status omni_backend
+journalctl -u omni_backend -n 50
+readlink /home/test/omni_backend/current
+cat /home/test/omni_backend/current/REVISION
+```
+
+직전 릴리스로 직접 되돌릴 때는 다음과 같이 실행합니다.
+
+```sh
+ln -sfn /home/test/omni_backend/releases/<이전 릴리스> /home/test/omni_backend/current
+sudo systemctl restart omni_backend
+curl -i http://127.0.0.1:8000/health
+```

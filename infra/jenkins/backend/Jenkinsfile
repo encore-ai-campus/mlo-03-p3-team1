@@ -1,0 +1,241 @@
+// FastAPI 백엔드 Blue-Green 서버 자동 배포 파이프라인 (Jenkins 작업: mlo-01/backend)
+//
+// 동작 조건
+//   main 브랜치에 새 커밋이 들어오면(PR 머지) GitHub API로 머지된 PR의 라벨을 조회한다.
+//   PR 라벨에 Backend가 있고 Blue 또는 Green 라벨이 있을 때만 배포한다.
+//     Backend + Blue          -> mlo-01-fastapi-blue
+//     Backend + Green         -> mlo-01-fastapi-green
+//     Backend + Blue + Green  -> blue 배포 성공 후 green 배포
+//   라벨은 이모지를 제외한 영문 단어로 판단한다. (예: "⚙️ Backend", "🔵 Blue")
+//
+// 트리거: GitHub 웹훅(push, /github-webhook/) 또는 2분 간격 저장소 확인(pollSCM)
+// 필요한 Jenkins 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper
+// 서버 준비: infra/jenkins/backend/setup_backend_server.sh 를 각 서버에서 한 번 실행
+// 트래픽 전환(HAProxy)은 이 파이프라인에서 수행하지 않는다.
+
+def DEPLOY_TARGETS = [
+    blue : 'mlo-01-fastapi-blue',
+    green: 'mlo-01-fastapi-green',
+]
+
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        skipDefaultCheckout(true)
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '30'))
+    }
+
+    triggers {
+        githubPush()
+        pollSCM('H/2 * * * *')
+    }
+
+    environment {
+        GITHUB_REPO = 'encore-ai-campus/mlo-03-p3-team1'
+        REPO_URL = 'https://github.com/encore-ai-campus/mlo-03-p3-team1.git'
+        REPO_BRANCH = 'main'
+        // Publish Over SSH 서버 설정의 Remote Directory(/home/test) 기준 상대 경로
+        REMOTE_DEPLOY_DIR = 'omni_backend'
+        // 배포 서버의 절대 경로
+        REMOTE_DEPLOY_ROOT = '/home/test/omni_backend'
+        PACKAGE_DIR = 'deploy_package'
+    }
+
+    stages {
+        stage('소스 체크아웃') {
+            steps {
+                script {
+                    def scmInfo = checkout([
+                        $class: 'GitSCM',
+                        branches: [[name: "*/${env.REPO_BRANCH}"]],
+                        userRemoteConfigs: [[
+                            url: env.REPO_URL,
+                            credentialsId: 'github-credentials'
+                        ]]
+                    ])
+                    env.COMMIT_ID = scmInfo.GIT_COMMIT
+                    env.PREVIOUS_COMMIT = scmInfo.GIT_PREVIOUS_SUCCESSFUL_COMMIT ?: ''
+                    echo "커밋: ${env.COMMIT_ID} (직전 성공 커밋: ${env.PREVIOUS_COMMIT ?: '없음'})"
+                }
+            }
+        }
+
+        stage('배포 대상 판단') {
+            steps {
+                // 직전 성공 빌드 이후 main에 들어온 커밋(최대 20개)의 머지 PR과 라벨을 조회한다.
+                sh '''
+                    set -eu
+                    export PYTHONIOENCODING=utf-8
+                    python3 - <<'PY'
+import json
+import os
+import subprocess
+import urllib.request
+
+repo = os.environ["GITHUB_REPO"]
+branch = os.environ["REPO_BRANCH"]
+head = os.environ["COMMIT_ID"]
+previous = os.environ.get("PREVIOUS_COMMIT", "")
+
+commits = [head]
+if previous and previous != head:
+    result = subprocess.run(
+        ["git", "rev-list", "--first-parent", "--max-count=20", previous + ".." + head],
+        capture_output=True, text=True,
+    )
+    if result.returncode == 0 and result.stdout.split():
+        commits = result.stdout.split()
+
+prs = {}
+for sha in commits:
+    request = urllib.request.Request(
+        "https://api.github.com/repos/" + repo + "/commits/" + sha + "/pulls",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "jenkins-backend-deploy"},
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        for pr in json.load(response):
+            if pr.get("merged_at") and pr["base"]["ref"] == branch:
+                prs[pr["number"]] = [label["name"] for label in pr.get("labels", [])]
+
+# 한 줄에 PR 하나: "#번호|라벨1 라벨2 ..." (소문자)
+with open("deploy_info.txt", "w", encoding="utf-8") as info:
+    for number in sorted(prs):
+        info.write("#" + str(number) + "|" + " ".join(prs[number]).lower() + "\\n")
+
+for number in sorted(prs):
+    print("PR #" + str(number) + " labels: " + ", ".join(prs[number]))
+if not prs:
+    print("머지된 PR을 찾지 못했습니다. (커밋 " + str(len(commits)) + "개 확인)")
+PY
+                '''
+                script {
+                    // PR마다 따로 판단해서, 서로 다른 PR의 라벨이 섞여 배포되지 않게 한다.
+                    def deployPrs = []
+                    def wantBlue = false
+                    def wantGreen = false
+                    for (line in readFile(file: 'deploy_info.txt', encoding: 'UTF-8').split('\n')) {
+                        if (!line.contains('|')) {
+                            continue
+                        }
+                        def prNumber = line.substring(0, line.indexOf('|'))
+                        def labels = line.substring(line.indexOf('|') + 1)
+                        if (!(labels ==~ /.*\bbackend\b.*/)) {
+                            continue
+                        }
+                        def blue = labels ==~ /.*\bblue\b.*/
+                        def green = labels ==~ /.*\bgreen\b.*/
+                        if (blue || green) {
+                            deployPrs << prNumber
+                        }
+                        wantBlue = wantBlue || blue
+                        wantGreen = wantGreen || green
+                    }
+
+                    def targets = []
+                    if (wantBlue) {
+                        targets << DEPLOY_TARGETS.blue
+                    }
+                    if (wantGreen) {
+                        targets << DEPLOY_TARGETS.green
+                    }
+                    def prNumbers = deployPrs.join(',')
+
+                    env.DEPLOY_TARGETS = targets.join(',')
+                    if (targets) {
+                        env.RELEASE_ID = "${env.BUILD_NUMBER}-${env.COMMIT_ID.substring(0, 7)}"
+                        currentBuild.description = "PR ${prNumbers} -> ${targets.join(', ')}"
+                        echo "배포 대상: ${env.DEPLOY_TARGETS} / 릴리스: ${env.RELEASE_ID}"
+                    } else {
+                        currentBuild.description = "PR ${prNumbers ?: '-'} 배포 대상 아님"
+                        echo 'Backend 라벨과 Blue/Green 라벨이 함께 있는 머지 PR이 없어 배포를 건너뜁니다.'
+                    }
+                }
+            }
+        }
+
+        stage('문법 검사') {
+            when { expression { return env.DEPLOY_TARGETS ? true : false } }
+            steps {
+                sh 'python3 -m compileall -q backend/app'
+            }
+        }
+
+        stage('배포 파일 생성') {
+            when { expression { return env.DEPLOY_TARGETS ? true : false } }
+            steps {
+                sh '''
+                    set -eu
+                    if [ ! -f infra/jenkins/backend/deploy_backend.sh ]; then
+                        echo "infra/jenkins/backend/deploy_backend.sh 가 main 에 없습니다. 배포 스크립트 PR을 먼저 머지하세요." >&2
+                        exit 1
+                    fi
+
+                    rm -rf "$PACKAGE_DIR"
+                    mkdir -p "$PACKAGE_DIR"
+
+                    tar -czf "$PACKAGE_DIR/backend_release.tar.gz" \
+                        --exclude='./tests' \
+                        --exclude='./.env' \
+                        --exclude='__pycache__' \
+                        --exclude='*.pyc' \
+                        -C backend .
+
+                    cp infra/jenkins/backend/deploy_backend.sh "$PACKAGE_DIR/"
+                    echo "$COMMIT_ID" > "$PACKAGE_DIR/REVISION"
+                    ls -l "$PACKAGE_DIR"
+                '''
+            }
+        }
+
+        stage('서버 배포') {
+            when { expression { return env.DEPLOY_TARGETS ? true : false } }
+            steps {
+                script {
+                    for (target in env.DEPLOY_TARGETS.split(',')) {
+                        stage("배포: ${target}") {
+                            sshPublisher(
+                                failOnError: true,
+                                continueOnError: false,
+                                publishers: [
+                                    sshPublisherDesc(
+                                        configName: target,
+                                        verbose: true,
+                                        transfers: [
+                                            sshTransfer(
+                                                sourceFiles: "${env.PACKAGE_DIR}/**",
+                                                removePrefix: env.PACKAGE_DIR,
+                                                remoteDirectory: "${env.REMOTE_DEPLOY_DIR}/incoming/${env.RELEASE_ID}",
+                                                execCommand: "bash ${env.REMOTE_DEPLOY_ROOT}/incoming/${env.RELEASE_ID}/deploy_backend.sh ${env.RELEASE_ID}",
+                                                execTimeout: 600000
+                                            )
+                                        ]
+                                    )
+                                ]
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            script {
+                if (env.DEPLOY_TARGETS) {
+                    echo "배포 완료: ${env.DEPLOY_TARGETS} (${env.RELEASE_ID}). HAProxy 트래픽 전환은 별도로 진행하세요."
+                }
+            }
+        }
+        failure {
+            echo "배포 실패: ${env.DEPLOY_TARGETS ?: '-'} (${env.RELEASE_ID ?: '-'}). 서버에서 직전 릴리스로 자동 롤백했는지 로그를 확인하세요."
+        }
+        always {
+            deleteDir()
+        }
+    }
+}
