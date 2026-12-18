@@ -52,6 +52,14 @@ Jenkins 프론트엔드 배포(`infra/jenkins/frontend/Jenkinsfile`)가 서버�
 
 모든 서버에 같은 `index.html`이 배포되므로 번호는 HTML이 아니라 이 파일에서 읽습니다. 배포할 때마다 Jenkins가 다시 만들므로 서버에서 직접 고치지 않고, `frontend/public/`에도 추가하지 않습니다.
 
+배포 후에는 각 서버에 직접 요청해 번호 파일과 배포된 빌드를 확인합니다.
+
+```sh
+curl http://192.168.0.125/server_number.txt   # 1 125
+curl http://192.168.0.126/server_number.txt   # 2 126
+curl -s http://192.168.0.125/ | grep -o '<!-- omni [^ ]* -->'   # 배포된 커밋-빌드 번호
+```
+
 ## 디렉터리 구성
 
 | 경로 | 역할 |
