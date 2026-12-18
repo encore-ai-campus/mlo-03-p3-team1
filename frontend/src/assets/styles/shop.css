@@ -1,0 +1,124 @@
+@font-face{font-family:Shop;src:url('pretendard/dist/web/variable/woff2/PretendardVariable.woff2') format('woff2');font-weight:100 900;font-display:swap}
+main:has(.shop){max-width:none;padding:0}
+.shop{background:white;color:#171a1d;font:400 16px/1.45 Shop,sans-serif;letter-spacing:-.035em;min-height:100vh;--accent:#008568}
+.shop :is(button,select,input){font:inherit;letter-spacing:inherit;border:0;background:none;color:inherit;padding:0}
+.shop button,.shop select{cursor:pointer}
+.shop button{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.shop button:hover,.shop button.active{color:var(--accent)}
+.shop button:disabled{opacity:.38;cursor:default}
+.shop input{min-width:0;outline-color:var(--accent)}
+.shop header{position:relative;z-index:2;border-bottom:1px solid #eceef1;background:#fff}
+.shop .wrap{width:min(1240px,91%);margin:auto}
+.shop .top,.shop nav,.shop .tools,.shop .search,.shop .row,.shop .title,.shop .actions,.shop .line,.shop .pager{display:flex;align-items:center;justify-content:space-between}
+.shop .top{padding:26px 0 18px;gap:5%}
+.shop .wordmark{font:1000 46px/.95 Arial,sans-serif;letter-spacing:-.076em;position:relative;color:#101515;transform:scaleX(1.07);transform-origin:left}
+.shop .wordmark i{width:10px;height:10px;border-radius:100%;background:#00af83;align-self:flex-end;margin:0 0 5px -2px}
+.shop .search{border:2px solid #00a678;border-radius:32px;width:43%;max-width:510px;padding:0 19px 0 23px;min-height:49px;margin-left:4%}
+.shop .search input{flex:1;outline:none;font-size:15px}
+.shop .search:focus-within{box-shadow:0 0 0 3px #d9f6ed}
+.shop .search input::placeholder{color:#868e90}
+.shop .search button{color:#008f6c}
+.shop .tools{gap:24px}
+.shop .tools button{position:relative;white-space:nowrap}
+.shop .tools svg{width:26px;height:26px}
+.shop .location{font-size:15px;font-weight:650}
+.shop .location svg{width:21px;color:#009c73}
+.shop .tools b{position:absolute;top:-7px;right:-9px;font-size:11px;color:#fff;background:#008568;border-radius:16px;padding:1px 5px}
+.shop nav{gap:23px;overflow:auto;scrollbar-width:none;white-space:nowrap}
+.shop nav button{padding:15px 0 17px;font-weight:600;letter-spacing:-.04em}
+.shop nav .all{font-weight:750;margin-right:4px}
+.shop .all:after{content:'';height:16px;width:1px;background:#ddd;margin-left:20px}
+.shop .all svg{width:21px}
+.shop .mega{position:absolute;top:100%;left:0;right:0;background:#fff;padding:30px;display:grid;grid-template-columns:repeat(6,1fr);gap:25px;box-shadow:0 12px 24px #00152515;max-height:73vh;overflow:auto}
+.shop .mega button{display:flex;font-size:14px;margin-bottom:6px;color:#52575b}
+.shop .mega button:first-child{font-size:17px;font-weight:750;color:#111;margin-bottom:12px}
+.shop .mega button:hover{color:var(--accent)}
+.shop .mega svg,.shop .title svg,.shop .branch svg:last-child{width:16px}
+.shop .hero{margin-top:24px;border-radius:20px;aspect-ratio:3.08;position:relative;display:flex;align-items:center;background:center/cover no-repeat;overflow:hidden}
+.shop .water{background-image:url('/shop/water.png');background-color:#c1e4ff}
+.shop .lip{background-image:url('/shop/lip.png');background-color:#ffd7df}
+.shop .leaf{background-image:url('/shop/leaf.png');background-color:#e5efdb}
+.shop .heroText{position:relative;padding-left:7.1%;color:#10283c}
+.shop .kicker{font-size:clamp(13px,1.15vw,17px);font-weight:800;letter-spacing:.09em}
+.shop .kicker span{margin:0 3px;font-weight:500}
+.shop .hero h1{font-size:clamp(34px,3.62vw,54px);font-weight:780;line-height:1.15;letter-spacing:-.055em;margin:15px 0}
+.shop .hero p{font-size:clamp(16px,1.35vw,21px);margin:0;font-weight:480}
+.shop .heroText button{margin-top:clamp(16px,2vw,32px);padding:12px 22px;background:#132537;color:white;border-radius:30px;gap:18px;font-weight:600;font-size:15px}
+.shop .heroText button:hover{background:#007d63}
+.shop .heroText svg{width:19px;height:19px}
+.shop .pager{position:absolute;right:24px;bottom:22px;border-radius:30px;padding:5px 7px;background:#11263883;color:#fff;font-size:14px;font-weight:500;gap:8px;backdrop-filter:blur(8px);letter-spacing:.01em}
+.shop .pager span{font-weight:750}
+.shop .pager em{font-style:normal;opacity:.6}
+.shop .pager svg{width:15px;height:15px}
+.shop .pager button{width:24px;height:24px;color:#fff}
+.shop .title{margin:48px 0 22px}
+.shop h2{margin:0;font-size:29px;letter-spacing:-.045em;font-weight:760}
+.shop .title button{font-size:15px;color:#595f63;gap:4px;font-weight:500}
+.shop .grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:38px 20px}
+.shop article{position:relative;min-width:0}
+.shop .card{width:100%;display:block;text-align:left}
+.shop .photo{width:100%;aspect-ratio:1;position:relative;background:#f5f5f5;overflow:hidden;border-radius:14px;display:grid;place-items:center;margin-bottom:15px}
+.shop .pack{background-image:url('/shop/goods.png');background-size:400% 400%;width:100%;aspect-ratio:1;transition:transform .25s}
+.shop .photo .pack{width:85%}
+.shop .card:hover .pack{transform:scale(1.04)}
+.shop .photo b{position:absolute;left:0;top:0;border-radius:0 0 12px;background:#162023;color:#fff;font-size:16px;min-width:34px;padding:5px 8px;text-align:center}
+.shop .heart{position:absolute;top:13px;right:13px;color:#697073}
+.shop .heart svg{width:23px;stroke-width:1.55}
+.shop [aria-pressed=true] svg{fill:#f25768;stroke:#f25768}
+.shop .name{margin:4px 0 6px;font-size:16px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.shop .price{font-size:20px;font-weight:750;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.shop .price em{color:#ec4c5b;font-style:normal}
+.shop del{color:#909498;font-size:14px;font-weight:400}
+.shop .quick,.shop .chips button,.shop .actions>button:first-child{border:1px solid #ddd;border-radius:9px;padding:9px 16px;font-size:15px}
+.shop .quick{width:100%;margin-top:13px;font-weight:550}
+.shop .quick svg{width:17px;height:17px}
+.shop .crumb{margin:30px 0;color:#72767a}
+.shop small{color:var(--accent);margin-left:10px;font-size:18px}
+.shop .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:26px}
+.shop .chips .selected,.shop .primary{background:#111;color:#fff;border-color:#111}
+.shop footer{margin-top:70px;padding:28px 0 50px;border-top:1px solid #eee;color:#74787b;font-size:14px}
+
+.shop .sheet{padding:26px}
+.shop .detail{width:215px;margin:0 auto 14px;border-radius:14px}
+.shop h3{margin:6px 0 12px;font-size:20px}
+.shop .branch,.shop .store{width:100%;padding:14px 4px;border-bottom:1px solid #eee}
+.shop .branch{margin:18px 0;background:#f4f7f7;border-radius:10px;justify-content:flex-start;padding:14px}
+.shop .branch svg:last-child{margin-left:auto}
+.shop .store.chosen{color:var(--accent);font-weight:700}
+.shop .primary{display:flex;padding:15px;width:100%;border-radius:10px;font-weight:650;margin-top:20px;background:#008568;color:white}
+.shop .primary:hover{color:#fff;background:#006950}
+.shop .step{display:inline-flex;align-items:center;gap:8px;border:1px solid #ddd;border-radius:8px}
+.shop .step button{width:32px;height:32px;font-size:20px}
+.shop .actions{gap:10px;margin-top:22px;align-items:stretch}
+.shop .actions .primary{margin:0}
+.shop .sheet label{display:block;font-size:14px;font-weight:650;margin-top:16px}
+.shop .sheet input,.shop .sheet select{width:100%;padding:13px;margin:7px 0;border:1px solid #ccc;border-radius:9px;font-weight:450;font-size:16px}
+.shop .line,.shop .order{padding:14px 0;border-bottom:1px solid #eee;gap:12px;font-size:15px}
+.shop .line>div:nth-child(2){flex:1}
+.shop .line .step{display:flex;width:max-content;margin-top:8px}
+.shop .mini{width:75px;border-radius:8px}
+.shop .hint{color:#60696c;font-size:14px}
+.shop .empty{padding:65px 0;margin:auto;text-align:center;max-width:250px}
+@media(max-width:1100px){
+.shop .tools{gap:16px}.shop .top{gap:3%}.shop .search{margin:0;width:39%}.shop .hero{aspect-ratio:2.7}.shop .mega{grid-template-columns:repeat(4,1fr)}.shop .grid{gap:28px 12px}.shop .price{font-size:18px}.shop .heroText{padding-left:5%}.shop .hero h1{margin:9px 0}}
+@media(max-width:850px){
+.shop .wrap{width:93%}.shop .grid{grid-template-columns:repeat(3,minmax(0,1fr))}.shop .top{flex-wrap:wrap;gap:14px;padding:16px 0 4px}.shop .wordmark{font-size:34px}.shop .wordmark i{width:8px;height:8px;margin-bottom:3px}
+.shop .search{order:3;width:100%;max-width:none;min-height:43px}.shop .hero{aspect-ratio:2.4}.shop .hero p{font-size:15px}.shop .title{margin:32px 0 16px}.shop h2{font-size:24px}.shop .heroText button{padding:9px 15px;font-size:13px}.shop .pager{right:12px;bottom:12px;font-size:12px;gap:4px}.shop .hero h1{font-size:30px}.shop .tools svg{width:22px}.shop .location{font-size:14px}
+}
+@media(max-width:600px){
+.shop .wrap{width:92%}.shop .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.shop .mega{grid-template-columns:repeat(2,1fr);padding:18px;gap:18px}.shop .tools{gap:12px}.shop .location{font-size:13px;gap:2px}.shop .location svg{width:17px}.shop .wordmark{font-size:29px}.shop .search input{font-size:14px}
+.shop nav{gap:17px}.shop nav button{font-size:14px;padding:13px 0}.shop .all:after{margin-left:8px}.shop .hero{aspect-ratio:auto;height:255px;margin-top:14px;border-radius:15px;background-size:155% auto;background-position:90% 100%;align-items:flex-start}
+.shop .heroText{padding:24px 0 0 18px}.shop .hero h1{font-size:26px}.shop .hero p{font-size:13px;max-width:132px;word-break:keep-all}.shop .heroText button{font-size:12px;padding:8px 12px;gap:5px}.shop .kicker{font-size:11px}.shop h2{font-size:21px}.shop .title button{font-size:13px}
+.shop .hero:before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,#fff9,transparent 76%)}.shop .pager{padding:2px 4px}
+.shop .photo b{min-width:27px;font-size:13px}.shop .heart{right:8px;top:7px}.shop .heart svg{width:20px}.shop .name,.shop .card strong{font-size:14px}.shop del{font-size:12px}.shop .sheet{padding:20px}
+}
+@media(max-width:600px){
+.shop .hero{background-size:cover;background-position:69% center}
+.shop .hero:before{background:linear-gradient(90deg,#ffffffb8, #ffffff69 45%, transparent 80%)}
+.shop .heroText{padding-top:30px}
+.shop .heroText h1{font-size:clamp(22px,6.4vw,30px)}
+.shop .heroText button{margin-top:18px}
+}
+@media(max-width:365px){
+.shop .tools{gap:8px}.shop .location svg{display:none}.shop .tools svg{width:20px}
+}
