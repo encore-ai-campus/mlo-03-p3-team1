@@ -38,6 +38,19 @@ npm run dev
 
 브라우저 탭과 본문에 **물류 관리**가 표시되면 정상입니다. 현재 홈 화면은 API 요청을 보내지 않습니다.
 
+### 배포 서버 구분 (탭 제목)
+
+`index.html`은 로드 시 `/server_id.txt`를 읽어, 내용이 `서버번호 IP뒷자리`(예: `1 125`) 형식이면 탭 제목 끝에 `(OMNI #1 · .125)`를 붙입니다. 서버 번호만 있으면 `(OMNI #1)`을 붙이고, 파일이 없거나 형식이 다르면 제목을 그대로 둡니다(로컬 개발 환경 포함).
+
+모든 Nginx 서버에 같은 `index.html`이 배포되므로 번호 파일은 저장소에 넣지 않고 각 서버에 한 번만 만듭니다. Jenkins 배포는 `cp -R`로 덮어쓰기만 하므로 배포 후에도 유지됩니다.
+
+| 서버 | IP | 명령 | 탭 제목 |
+| --- | --- | --- | --- |
+| Nginx-01 (Blue) | 192.168.0.125 | `echo "1 125" \| sudo tee /var/www/html/server_id.txt` | `물류 관리 테스트 Frontend (OMNI #1 · .125)` |
+| Nginx-02 (Green) | 192.168.0.126 | `echo "2 126" \| sudo tee /var/www/html/server_id.txt` | `물류 관리 테스트 Frontend (OMNI #2 · .126)` |
+
+`frontend/public/`에 `server_id.txt`를 추가하면 배포 때 서버의 파일을 덮어쓰므로 추가하지 않습니다.
+
 ## 디렉터리 구성
 
 | 경로 | 역할 |
