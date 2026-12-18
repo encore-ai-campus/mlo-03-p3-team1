@@ -1,7 +1,5 @@
-import { h } from 'vue'
+import Home from '../views/home/ServerNumber.vue'
 import { createRouter, createWebHistory } from 'vue-router'
-
-const Home = { render: () => h('h1', '물류 관리') }
 
 export default createRouter({
   history: createWebHistory(),
