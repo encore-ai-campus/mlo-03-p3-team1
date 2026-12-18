@@ -2,6 +2,7 @@
 import { ref, computed, watch, onUnmounted } from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 const route=useRoute(),router=useRouter()
+import SignupForm from './SignupForm.vue'
 import Icon from '../../components/common/ShopIcon.vue'
 import { products, stores, campaigns, categories } from '../../services/catalog'
 import '../../assets/styles/shop.css'
@@ -294,6 +295,7 @@ function place() {
           <button aria-label="검색"><Icon name="search" /></button>
         </form>
         <div class="tools">
+          <button aria-label="회원가입" @click="show('회원가입')"><Icon name="join" />회원가입</button>
           <button aria-label="찜한 상품" @click="browse('찜한 상품')"><Icon name="heart" />찜</button>
           <button aria-label="주문 내역" @click="show('주문 내역')"><Icon name="user" />주문내역</button>
           <button aria-label="장바구니" @click="show('장바구니')">
@@ -434,6 +436,7 @@ function place() {
 <section v-else class="sheet" :class="{wide:['상품 상세','최근 본 상품','브랜드관','뷰티 추천','매장 재고 찾기'].includes(panel),productPage:panel==='상품 상세'}">
 <div class="crumb"><button @click="browse()">홈</button> / <template v-if="panel==='상품 상세'"><button @click="browse(categories[current.group].name,current.group)">{{categories[current.group].name}}</button> / <button @click="browse(categories[current.group].name,current.group,current.sub)">{{current.sub}}</button></template><template v-else>{{panel}}</template></div>
 <h2 v-if="panel!=='매장 재고 찾기' && panel!=='상품 상세'">{{panel}}</h2>
+      <SignupForm v-if="panel==='회원가입'" @home="browse()" />
       <div v-if="menu" class="mega">
         <section v-for="(c, i) in categories" :key="c.name">
           <button @click="browse(c.name, i)">{{ c.name }} <Icon name="next" /></button>

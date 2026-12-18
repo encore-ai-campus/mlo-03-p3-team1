@@ -11,3 +11,4 @@ Node.js 24에서 frontend 디렉터리로 이동한 뒤 npm ci, npm run dev를 �
 - 기존 탭 제목 및 배포 확인 스크립트는 유지했습니다.
 - 지도는 매장 인근 역 좌표를 Google 지도에 표시합니다. 실매장 주소와 재고 API는 아직 연동하지 않았습니다.
 - 배포 파이프라인은 `infra/jenkins/frontend/Jenkinsfile`을 사용합니다.
+- 회원가입은 [고객 가입 API](../backend/signup.md)를 사용합니다. 로컬 통합 테스트에는 같은 출처의 /api 프록시 또는 FastAPI 정적 파일 서빙이 필요합니다.
