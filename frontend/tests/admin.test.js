@@ -18,15 +18,35 @@ test('지도와 분석이 동일한 거점 ID를 사용한다', () => {
 })
 
 test('전국 지도는 중앙센터만 표시하고 모든 시도를 물류 권역에 연결한다', () => {
-  assert.deepEqual(placesIn().map(p => p.id), ['DC-01'])
+  assert.equal(placesIn().length, 6)
+  assert.equal(new Set(placesIn().map(p => regionOf(p.id))).size, 6)
+  assert.ok(placesIn().every(p => p.type === '중앙 물류센터'))
   assert.equal(korea.features.length, 17)
   assert.ok(korea.features.every(f => regionForFeature(f)))
   assert.equal(new Set(korea.features.map(regionForFeature)).size, regions.length)
   assert.ok(places.every(p => regionOf(p.id) && positions[p.id] && !p.type.includes('창고')))
   for (const region of regions) {
     const local = placesIn(region)
+    assert.equal(local.filter(p => p.type === '중앙 물류센터').length, 1)
+    assert.ok(local.some(p => p.type === '오프라인 매장'))
     assert.ok(local.some(p => p.type === '지역 물류센터'))
     assert.ok(routes.some(t => local.includes(t.from) && local.includes(t.to)))
+  }
+})
+
+test('모의 거점 수량과 도로 경로의 출발·도착 좌표를 검증한다', () => {
+  assert.equal(places.filter(p => p.type === '지역 물류센터').length, 25)
+  assert.equal(places.filter(p => p.type === '오프라인 매장').length, 1360)
+  assert.equal(new Set(places.map(p => p.id)).size, places.length)
+  for (const {from,to,path} of routes) {
+    assert.deepEqual(path[0], positions[from.id])
+    assert.deepEqual(path.at(-1), positions[to.id])
+    assert.equal(regionOf(from.id).hub === 'DC-06', regionOf(to.id).hub === 'DC-06')
+    assert.ok(path.every(([x,y]) => Number.isFinite(x) && Number.isFinite(y)))
+  }
+  for (const r of regions) {
+    assert.ok(routes.some(t => t.from.id === r.hub))
+    assert.ok(routes.some(t => regionOf(t.from.id) === r && t.to.type === '오프라인 매장'))
   }
 })
 
