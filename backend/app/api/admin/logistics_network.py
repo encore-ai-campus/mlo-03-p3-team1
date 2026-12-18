@@ -41,9 +41,8 @@ def list_facilities(
     facility_type: FacilityType | None = None,
     region: Annotated[str | None, Query(max_length=50)] = None,
     keyword: Annotated[str | None, Query(max_length=100)] = None,
-    include_children: bool = False,
 ):
-    return ok(service.list_facilities(facility_type, region, keyword, include_children))
+    return ok(service.list_facilities(facility_type, region, keyword))
 
 
 @router.get("/facilities/{facility_id}", response_model=ApiResponse[FacilityDetailResponse])

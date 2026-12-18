@@ -35,7 +35,7 @@
 | --- | --- |
 | `app/main.py`, `app/api/router.py` | 앱 생성, 예외 처리기·라우터 등록 |
 | `app/api/admin/router.py` | 두 기능 라우터 등록 (이미 등록되어 있어 보통 수정할 일이 없습니다) |
-| `app/common/enums.py` | 공유 값: `FacilityType`(WAREHOUSE, DISTRIBUTION_CENTER, HUB, TERMINAL, STORE), `AlertLevel`(NORMAL, WARNING, CRITICAL), `TransportType` |
+| `app/common/enums.py` | 공유 값: `FacilityType`(CENTRAL_DC, REGIONAL_DC, HUB, TERMINAL, STORE — 2026-12-18 회의록 기준), `AlertLevel`(NORMAL, WARNING, CRITICAL), `TransportType` |
 | `app/core/config.py` | 환경변수 설정 (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`) |
 | `app/core/exceptions.py` | `AppException`, `InvalidRequestException`(400), `NotFoundException`(404), `ConflictException`(409) |
 | `app/common/response.py` | 공통 성공 응답 `ApiResponse`, `ok()` |
@@ -92,8 +92,8 @@ API(라우터) → 서비스 → Repository → MariaDB
 | 메서드 | 경로 | 설명 |
 | --- | --- | --- |
 | GET | `/overview` | 지도 상단 요약 (물류 거점 수, 운행 중 차량, 처리 지연) |
-| GET | `/facilities?facility_type=&region=&keyword=&include_children=` | 지도 마커 목록. 기본값은 내부 창고(`parent_facility_id` 있음) 제외 |
-| GET | `/facilities/{facility_id}` | 시설 상세 (없으면 404) |
+| GET | `/facilities?facility_type=&region=&keyword=` | 지도 마커 목록 (창고는 거점이 아니라 센터 내부 보관 구역이므로 포함되지 않음) |
+| GET | `/facilities/{facility_id}` | 시설 상세 (없으면 404). `has_detail_view`는 중앙·지역 물류센터만 `true` |
 | GET | `/facilities/{facility_id}/summary` | 시설 선택 패널 (보유 재고, 오늘 입고·출고) |
 | GET | `/routes?origin_facility_id=&destination_facility_id=` | 운송 경로와 좌표 배열 (출발=도착이면 400) |
 | GET | `/vehicles?status=` | 차량 목록과 최신 위치 |

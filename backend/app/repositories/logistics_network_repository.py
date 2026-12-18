@@ -17,9 +17,7 @@ def find_facilities(
     facility_type: str | None = None,
     region: str | None = None,
     keyword: str | None = None,
-    include_children: bool = False,
 ) -> list[dict[str, Any]]:
-    # include_children=False이면 parent_facility_id가 있는 내부 창고는 전국 지도 마커에서 제외한다.
     return []
 
 

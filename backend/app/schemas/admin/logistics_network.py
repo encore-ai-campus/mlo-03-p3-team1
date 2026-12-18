@@ -32,7 +32,7 @@ class FacilityMarkerResponse(BaseModel):
 class FacilityDetailResponse(FacilityMarkerResponse):
     address: str | None = None
     capacity: int | None = None
-    parent_facility_id: str | None = None  # 물류센터 내부 창고이면 상위 시설 ID, 독립 시설이면 None
+    has_detail_view: bool = False  # 센터 상세 화면 진입 가능 여부 (중앙·지역 물류센터만 True)
 
 
 class FacilitySummaryResponse(BaseModel):
