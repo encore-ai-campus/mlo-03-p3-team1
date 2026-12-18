@@ -1,19 +1,65 @@
 # [기능 B 소유] Level 4. 데이터 분석 요청·응답 스키마를 정의합니다.
-# 물류 네트워크(logistics_network) 모듈의 스키마를 import하지 않습니다. 센터는 center_id 값으로만 참조합니다.
-from datetime import date
+# 물류센터별 생산성, 배송 지연, 재고 조달 효율, 수요 예측, 이상 상황 분석을 다룹니다.
+# 물류 네트워크(logistics_network) 모듈의 스키마를 import하지 않습니다. 시설은 facility_id 값으로만 참조합니다.
+from datetime import date, datetime
+from typing import Generic, TypeVar
 
 from pydantic import BaseModel
 
+from ...common.enums import FacilityType
 
-class MetricItem(BaseModel):
-    key: str
-    label: str
-    value: float
-    unit: str | None = None
+ItemT = TypeVar("ItemT")
 
 
-class AnalyticsOverviewResponse(BaseModel):
+class AnalyticsFilter(BaseModel):
+    # 모든 분석 API에 공통으로 적용하는 조회 조건
     start_date: date
     end_date: date
-    center_id: int | None = None
-    metrics: list[MetricItem]
+    facility_id: str | None = None
+    facility_type: FacilityType | None = None
+    region: str | None = None
+
+
+class AnalyticsResult(BaseModel, Generic[ItemT]):
+    filter: AnalyticsFilter
+    items: list[ItemT]
+
+
+class FacilityProductivityItem(BaseModel):
+    facility_id: str
+    processed_orders: int
+    inbound_quantity: int
+    outbound_quantity: int
+    avg_processing_minutes: float | None = None
+
+
+class DeliveryDelayItem(BaseModel):
+    facility_id: str
+    total_shipments: int
+    delayed_shipments: int
+    delay_rate: float
+    avg_delay_minutes: float | None = None
+
+
+class ReplenishmentEfficiencyItem(BaseModel):
+    store_facility_id: str
+    source_facility_id: str | None = None
+    request_count: int
+    avg_lead_time_hours: float | None = None
+    stockout_count: int
+
+
+class DemandForecastItem(BaseModel):
+    facility_id: str
+    sku_id: str
+    forecast_date: date
+    forecast_quantity: float
+
+
+class AnomalyItem(BaseModel):
+    anomaly_type: str  # 운송 지연, 시설 과부하, 재고 부족 등
+    severity: str  # INFO, WARNING, CRITICAL
+    facility_id: str | None = None
+    vehicle_id: str | None = None
+    detected_at: datetime
+    description: str

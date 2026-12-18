@@ -6,56 +6,77 @@ import pytest
 from app.api.admin.analytics import get_analytics_service
 from app.core.exceptions import InvalidRequestException
 from app.main import app
-from app.repositories import analytics_repository
+from app.repositories import analytics_repository as repository
+from app.schemas.admin.analytics import AnalyticsFilter
 from app.services.admin.analytics_service import AnalyticsService
 
-METRIC_ROW = {"key": "order_count", "label": "접수 주문 수", "value": 120, "unit": "건"}
+BASE_URL = "/api/v1/admin/analytics"
+PERIOD = {"start_date": "2026-12-01", "end_date": "2026-12-18"}
 
 
-def test_overview_api(client, fake_engine, monkeypatch):
-    received = {}
-
-    def fake_fetch(conn, start_date, end_date, center_id=None):
-        received.update(start_date=start_date, end_date=end_date, center_id=center_id)
-        return [METRIC_ROW]
-
-    monkeypatch.setattr(analytics_repository, "fetch_overview_metrics", fake_fetch)
+@pytest.fixture
+def use_fake_service(fake_engine):
     app.dependency_overrides[get_analytics_service] = lambda: AnalyticsService(fake_engine)
 
-    response = client.get(
-        "/api/v1/admin/analytics/overview",
-        params={"start_date": "2026-12-01", "end_date": "2026-12-18", "center_id": 1},
-    )
+
+@pytest.mark.parametrize(
+    ("path", "fetcher"),
+    [
+        ("facility-productivity", "fetch_facility_productivity"),
+        ("delivery-delays", "fetch_delivery_delays"),
+        ("replenishment-efficiency", "fetch_replenishment_efficiency"),
+        ("demand-forecast", "fetch_demand_forecast"),
+        ("anomalies", "fetch_anomalies"),
+    ],
+)
+def test_each_analysis_endpoint_passes_filter(client, use_fake_service, monkeypatch, path, fetcher):
+    received = {}
+
+    def fake_fetch(conn, condition):
+        received["condition"] = condition
+        return []
+
+    monkeypatch.setattr(repository, fetcher, fake_fetch)
+
+    response = client.get(f"{BASE_URL}/{path}", params={**PERIOD, "facility_id": "DC-001", "region": "수도권"})
 
     assert response.status_code == 200
     body = response.json()
     assert body["success"] is True
-    assert body["data"]["metrics"] == [{**METRIC_ROW, "value": 120.0}]
-    assert received == {"start_date": date(2026, 12, 1), "end_date": date(2026, 12, 18), "center_id": 1}
+    assert body["data"]["items"] == []
+    assert body["data"]["filter"]["facility_id"] == "DC-001"
+    assert received["condition"].start_date == date(2026, 12, 1)
+    assert received["condition"].region == "수도권"
 
 
-def test_overview_api_invalid_period(client, fake_engine):
-    app.dependency_overrides[get_analytics_service] = lambda: AnalyticsService(fake_engine)
+def test_delivery_delays_items(client, use_fake_service, monkeypatch):
+    row = {"facility_id": "DC-001", "total_shipments": 200, "delayed_shipments": 10, "delay_rate": 0.05}
+    monkeypatch.setattr(repository, "fetch_delivery_delays", lambda conn, condition: [row])
 
+    response = client.get(f"{BASE_URL}/delivery-delays", params=PERIOD)
+
+    assert response.json()["data"]["items"] == [{**row, "avg_delay_minutes": None}]
+
+
+def test_invalid_period_returns_400(client, use_fake_service):
     response = client.get(
-        "/api/v1/admin/analytics/overview",
-        params={"start_date": "2026-12-18", "end_date": "2026-12-01"},
+        f"{BASE_URL}/facility-productivity", params={"start_date": "2026-12-18", "end_date": "2026-12-01"}
     )
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_PERIOD"
 
 
-def test_overview_api_requires_period(client, fake_engine):
-    app.dependency_overrides[get_analytics_service] = lambda: AnalyticsService(fake_engine)
-
-    response = client.get("/api/v1/admin/analytics/overview")
+def test_period_is_required(client, use_fake_service):
+    response = client.get(f"{BASE_URL}/anomalies")
 
     assert response.status_code == 422
 
 
-def test_overview_service_rejects_long_period(fake_engine):
+def test_demand_forecast_limits_period(fake_engine):
+    condition = AnalyticsFilter(start_date=date(2026, 12, 1), end_date=date(2027, 6, 1))
+
     with pytest.raises(InvalidRequestException) as exc_info:
-        AnalyticsService(fake_engine).get_overview(date(2025, 1, 1), date(2026, 12, 31))
+        AnalyticsService(fake_engine).get_demand_forecast(condition)
 
     assert exc_info.value.code == "PERIOD_TOO_LONG"

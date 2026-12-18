@@ -3,7 +3,7 @@
 
 HAProxy가 사용하는 `GET /health`는 DB 연결 없이 FastAPI가 요청에 응답하는지 확인합니다.
 
-Level 1. 전국 물류 네트워크와 Level 4. 데이터 분석 기능의 골격 API가
+Level 1. 전국 물류 네트워크(지도 기반 시설·경로·차량)와 Level 4. 데이터 분석(생산성·지연·조달·수요 예측·이상 감지) 골격 API가
 `/api/v1/admin/logistics-network/*`, `/api/v1/admin/analytics/*`에 등록되어 있습니다.
 두 기능의 파일 소유권과 import 경계는 [`docs/backend_feature_modules.md`](../docs/backend_feature_modules.md)를 따릅니다.
 

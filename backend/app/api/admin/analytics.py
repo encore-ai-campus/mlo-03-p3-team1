@@ -6,9 +6,18 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import Engine
 
+from ...common.enums import FacilityType
 from ...common.response import ApiResponse, ok
 from ...database.dependencies import get_db_engine
-from ...schemas.admin.analytics import AnalyticsOverviewResponse
+from ...schemas.admin.analytics import (
+    AnalyticsFilter,
+    AnalyticsResult,
+    AnomalyItem,
+    DeliveryDelayItem,
+    DemandForecastItem,
+    FacilityProductivityItem,
+    ReplenishmentEfficiencyItem,
+)
 from ...services.admin.analytics_service import AnalyticsService
 
 router = APIRouter()
@@ -18,14 +27,46 @@ def get_analytics_service(engine: Annotated[Engine, Depends(get_db_engine)]) -> 
     return AnalyticsService(engine)
 
 
-ServiceDep = Annotated[AnalyticsService, Depends(get_analytics_service)]
-
-
-@router.get("/overview", response_model=ApiResponse[AnalyticsOverviewResponse])
-def get_overview(
-    service: ServiceDep,
+def get_analytics_filter(
     start_date: Annotated[date, Query()],
     end_date: Annotated[date, Query()],
-    center_id: Annotated[int | None, Query(ge=1)] = None,
-):
-    return ok(service.get_overview(start_date, end_date, center_id))
+    facility_id: Annotated[str | None, Query(max_length=30)] = None,
+    facility_type: FacilityType | None = None,
+    region: Annotated[str | None, Query(max_length=50)] = None,
+) -> AnalyticsFilter:
+    return AnalyticsFilter(
+        start_date=start_date,
+        end_date=end_date,
+        facility_id=facility_id,
+        facility_type=facility_type,
+        region=region,
+    )
+
+
+ServiceDep = Annotated[AnalyticsService, Depends(get_analytics_service)]
+FilterDep = Annotated[AnalyticsFilter, Depends(get_analytics_filter)]
+
+
+@router.get("/facility-productivity", response_model=ApiResponse[AnalyticsResult[FacilityProductivityItem]])
+def get_facility_productivity(service: ServiceDep, condition: FilterDep):
+    return ok(service.get_facility_productivity(condition))
+
+
+@router.get("/delivery-delays", response_model=ApiResponse[AnalyticsResult[DeliveryDelayItem]])
+def get_delivery_delays(service: ServiceDep, condition: FilterDep):
+    return ok(service.get_delivery_delays(condition))
+
+
+@router.get("/replenishment-efficiency", response_model=ApiResponse[AnalyticsResult[ReplenishmentEfficiencyItem]])
+def get_replenishment_efficiency(service: ServiceDep, condition: FilterDep):
+    return ok(service.get_replenishment_efficiency(condition))
+
+
+@router.get("/demand-forecast", response_model=ApiResponse[AnalyticsResult[DemandForecastItem]])
+def get_demand_forecast(service: ServiceDep, condition: FilterDep):
+    return ok(service.get_demand_forecast(condition))
+
+
+@router.get("/anomalies", response_model=ApiResponse[AnalyticsResult[AnomalyItem]])
+def get_anomalies(service: ServiceDep, condition: FilterDep):
+    return ok(service.get_anomalies(condition))
