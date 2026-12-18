@@ -1,0 +1,3 @@
+-- [기능 A 소유] Level 1. 전국 물류 네트워크 테이블을 정의합니다.
+-- 대상(초안): facilities, facility_capabilities, transport_routes, route_points, vehicles, transport_trips, trip_stops, vehicle_location_events
+-- ERD 확정 및 팀 승인 후 작성합니다. 데이터 분석 모듈이 SELECT로 읽을 수 있으므로 구조 변경 시 기능 B 리뷰가 필요합니다.

@@ -1,1 +1,11 @@
 # /api/v1/admin 경로에 관리자 API를 통합합니다. 관리자 권한 검증을 적용합니다.
+# 기능 모듈 라우터는 여기서 한 번만 등록합니다. 각 기능의 엔드포인트 추가는 기능 파일 안에서만 합니다.
+# TODO: 관리자 인증(core/permissions.py) 구현 후 dependencies=[Depends(...)]로 권한 검증을 적용한다.
+from fastapi import APIRouter
+
+from .analytics import router as analytics_router
+from .logistics_network import router as logistics_network_router
+
+router = APIRouter()
+router.include_router(logistics_network_router, prefix="/logistics-network", tags=["Level 1. 전국 물류 네트워크"])
+router.include_router(analytics_router, prefix="/analytics", tags=["Level 4. 데이터 분석"])

@@ -1,8 +1,11 @@
 ## 백엔드 README.md 파일 1 (Blue 배포 머지 테스트, SCM Jenkinsfile)
 # FastAPI 백엔드
 
-현재 구현된 API는 HAProxy가 사용하는 `GET /health` 하나입니다.
-DB 연결 없이 FastAPI가 요청에 응답하는지 확인합니다.
+HAProxy가 사용하는 `GET /health`는 DB 연결 없이 FastAPI가 요청에 응답하는지 확인합니다.
+
+Level 1. 전국 물류 네트워크(지도 기반 시설·경로·차량)와 Level 4. 데이터 분석(생산성·지연·조달·수요 예측·이상 감지) 골격 API가
+`/api/v1/admin/logistics-network/*`, `/api/v1/admin/analytics/*`에 등록되어 있습니다.
+두 기능의 파일 소유권과 import 경계는 [`docs/backend_feature_modules.md`](../docs/backend_feature_modules.md)를 따릅니다.
 
 ## 설치 및 실행
 
@@ -62,6 +65,16 @@ HAProxy에서도 각 서버의 8000번 포트로 `GET /health`를 요청합니�
 | `app/database/` | MariaDB 연결 및 커넥션 풀 |
 | `app/core/`, `app/middleware/`, `app/common/` | 설정, 인증, 요청 처리 및 공통 도구 |
 | `sql/`, `scripts/`, `tests/` | 스키마와 초기 데이터, 더미 데이터 생성, 테스트 |
+| `sql/modules/` | 기능 모듈별 테이블 정의 (물류 네트워크, 데이터 분석) |
+
+## 테스트
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pytest
+```
+
+`tests/test_module_boundaries.py`는 물류 네트워크와 데이터 분석 모듈이 서로 import하지 않는지 검사합니다.
 
 헬스 체크와 앱 구동에 필요한 코드 외에는 파일별 역할만 주석으로 작성했습니다.
 DB 연동 시 PyMySQL과 SQLAlchemy Core를 사용합니다. 서비스가 `engine.begin()`으로
