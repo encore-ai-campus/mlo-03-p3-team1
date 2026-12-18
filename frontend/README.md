@@ -3,6 +3,12 @@
 Node.js 24 환경에서 `frontend/`로 이동해 최초 한 번 `npm ci`를 실행합니다.
 `npm run dev`로 개발 서버를 시작하고 `npm test`로 빌드와 테스트를 실행합니다.
 
+## 화면별 소스 위치
+
+- `src/stores/` — 엄니도영 고객 쇼핑몰의 화면, 컴포넌트, 스타일 및 서비스. 정적 이미지는 기존 URL을 유지하기 위해 `public/shop/`에 둡니다.
+- `src/admin/` — 관리자 네트워크와 분석 화면
+- `src/router/index.js` — 공통 라우터. 배포 확인용 `/server` 화면은 `src/views/home/ServerNumber.vue`에 둡니다.
+
 ## 관리자 화면 공동 작업
 
 [관리자 홈](http://localhost:5173/admin)은 전국 물류 네트워크로 연결됩니다. `/`는 [엄니도영 고객용 스토어](shop_guide.md)이며 배포 서버 번호는 `/server`에서 확인합니다.

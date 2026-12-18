@@ -3,10 +3,10 @@ import { ref, computed, watch, onUnmounted } from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 const route=useRoute(),router=useRouter()
 import SignupForm from './SignupForm.vue'
-import Icon from '../../components/common/ShopIcon.vue'
-import { products, stores, campaigns, categories } from '../../services/catalog'
-import '../../assets/styles/shop.css'
-import '../../assets/styles/play.css'
+import Icon from '../components/ShopIcon.vue'
+import { products, stores, campaigns, categories } from '../services/catalog'
+import '../styles/shop.css'
+import '../styles/play.css'
 
 const money = (n) => n.toLocaleString('ko-KR') + '원'
 const validId = id => Number.isInteger(id) && Boolean(products[id])
