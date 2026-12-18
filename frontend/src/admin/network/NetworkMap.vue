@@ -1,70 +1,206 @@
 <script setup>
-import { computed, ref } from 'vue'
-import { positions } from './routes'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { Deck, WebMercatorViewport } from '@deck.gl/core'
+import { GeoJsonLayer, LineLayer, ScatterplotLayer } from '@deck.gl/layers'
+import korea from './korea.json'
+import { central, positions, regionForFeature, regions } from './routes'
 
-const props = defineProps(['places', 'trips', 'selected'])
-defineEmits(['select'])
-const zoom = ref(1)
-const view = computed(() => {
-  const [x,y] = positions[props.selected.id]
-  const w = 500 / zoom.value
-  const h = 420 / zoom.value
-  return [Math.max(60,Math.min(560-w,x-w/2)), Math.max(0,Math.min(420-h,y-h/2)), w, h].join(' ')
-})
-function path(trip) {
-  const [x,y] = positions[trip.from.id]
-  const [endX,endY] = positions[trip.to.id]
-  return 'M' + x + ' ' + y + ' Q' + ((x+endX)/2+14) + ' ' + ((y+endY)/2-18) + ' ' + endX + ' ' + endY
+const props = defineProps(['region', 'places', 'trips', 'selected'])
+const emit = defineEmits(['region', 'select'])
+const root = ref(null)
+const canvas = ref(null)
+const fallback = ref(false)
+const camera = shallowRef(null)
+const hover = shallowRef(null)
+const viewport = computed(() => camera.value && new WebMercatorViewport(camera.value))
+let deck, observer, animation
+let minZoom = 5
+
+function fit(animate = true) {
+  const { clientWidth: width, clientHeight: height } = root.value
+  if (!width || !height) return
+  const base = new WebMercatorViewport({ width, height })
+  const national = base.fitBounds([[124.5,33.12],[131.1,38.72]], { padding: 32 })
+  minZoom = national.zoom
+  let target = national
+  if (props.region) {
+    const points = props.region.ids.map(id => positions[id])
+    const xs = points.map(p => p[0])
+    const ys = points.map(p => p[1])
+    target = base.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]],
+      { padding: Math.min(105, width * 0.26), maxZoom: 10 })
+  }
+  const { longitude, latitude, zoom } = target
+  move({ width, height, longitude, latitude, zoom, minZoom, maxZoom: 12 }, animate)
 }
-const left = ['WH-01','ST-01','DC-03','ST-02','HB-01']
+
+function move(target, animate = true) {
+  cancelAnimationFrame(animation)
+  const start = camera.value
+  if (!start || !animate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    camera.value = target
+    return
+  }
+  const time = performance.now()
+  function frame(now) {
+    const t = Math.min(1, Math.max(0, (now - time) / 620))
+    const progress = t * t * (3 - 2 * t)
+    const next = { ...target }
+    for (const key of ['longitude','latitude','zoom']) {
+      next[key] = start[key] + (target[key] - start[key]) * progress
+    }
+    camera.value = next
+    if (t < 1) animation = requestAnimationFrame(frame)
+  }
+  animation = requestAnimationFrame(frame)
+}
+
+function zoomBy(amount) {
+  const current = camera.value
+  move({ ...current, zoom: Math.max(minZoom, Math.min(12, current.zoom + amount)) })
+}
+
+function color(feature) {
+  const region = regionForFeature(feature)
+  if (hover.value === region) return [145, 193, 254]
+  if (props.region) return props.region === region ? [197, 221, 255] : [232, 238, 245]
+  return [[167,203,251],[193,220,246],[178,214,241],[197,225,243],[175,205,247],[163,211,239]][regions.indexOf(region)]
+}
+
+function updateLayers() {
+  if (!deck || fallback.value) return
+  deck.setProps({ layers: [
+    new GeoJsonLayer({
+      id: 'provinces', data: korea, pickable: true,
+      getFillColor: color, getLineColor: [255,255,255], lineWidthMinPixels: 1.4,
+      updateTriggers: { getFillColor: [props.region, hover.value] },
+      onHover: ({object}) => { hover.value = object ? regionForFeature(object) : null },
+      onClick: ({object}) => { if (object) emit('region', regionForFeature(object)) },
+    }),
+    new LineLayer({
+      id: 'routes', data: props.trips, getWidth: 3, getColor: [46,107,224],
+      getSourcePosition: d => positions[d.from.id], getTargetPosition: d => positions[d.to.id],
+    }),
+    new ScatterplotLayer({
+      id: 'locations', data: props.places, getPosition: d => positions[d.id],
+      radiusUnits: 'pixels', getRadius: d => d === props.selected ? 24 : 15,
+      getFillColor: [36,91,223,50], updateTriggers: { getRadius: props.selected },
+    }),
+  ] })
+}
+
+function locate(point) {
+  const [x,y] = viewport.value.project(point)
+  return { left: x + 'px', top: y + 'px' }
+}
+
+// WebGL2가 없는 환경에서도 같은 경계와 투영 좌표를 사용한다.
+function outline(feature) {
+  const { type, coordinates } = feature.geometry
+  const rings = type === 'Polygon' ? coordinates : coordinates.flat()
+  return rings.map(ring => 'M' + ring.map(p => viewport.value.project(p).join(',')).join('L') + 'Z').join('')
+}
+
+onMounted(() => {
+  fit(false)
+  observer = new ResizeObserver(() => fit(false))
+  observer.observe(root.value)
+  if (!canvas.value.getContext('webgl2')) {
+    fallback.value = true
+    return
+  }
+  deck = new Deck({
+    canvas: canvas.value, viewState: camera.value, controller: { dragRotate: false, touchRotate: false },
+    getCursor: ({isDragging, isHovering}) => isDragging ? 'grabbing' : isHovering ? 'pointer' : 'grab',
+    onViewStateChange: ({viewState: { longitude, latitude, zoom }}) => {
+      cancelAnimationFrame(animation)
+      // 초기 캔버스 크기 대신 컨테이너 실측 크기로 HTML 마커를 투영한다.
+      camera.value = { ...camera.value, longitude, latitude, zoom }
+    },
+    onError: error => {
+      console.error(error)
+      fallback.value = true
+    },
+  })
+  updateLayers()
+})
+watch(camera, viewState => deck?.setProps({viewState}))
+watch([() => props.region, () => props.places, () => props.trips, () => props.selected, hover], updateLayers)
+watch(() => props.region, () => {
+  hover.value = null
+  fit()
+})
+onUnmounted(() => {
+  cancelAnimationFrame(animation)
+  observer?.disconnect()
+  deck?.finalize()
+})
 </script>
 
 <template>
-  <div class="map">
-    <svg :viewBox="view" aria-label="대한민국 물류 거점과 운송 경로 개략도">
-      <path class="land" d="M180 43L210 50 229 28 259 32 278 21 320 25 361 5 373 39 395 71 426 103 442 130 448 165 443 198 453 224 445 247 454 252 432 279 411 297 396 293 383 310 366 302 356 316 341 305 322 320 309 310 294 339 282 326 260 350 244 341 220 357 215 335 192 340 209 309 199 291 215 282 207 256 224 232 215 217 232 208 205 198 214 178 185 158 205 133 225 140 236 119 218 111 223 91 199 83 206 67Z M190 394Q225 365 257 379Q253 399 207 405Z"/>
-      <path class="boundary" d="M278 21L282 54 316 80 309 122 345 143 393 123 442 130M225 140L264 133 309 122M345 143L321 169 336 202 301 221 315 257 294 279 309 310M215 217L254 209 301 221M207 256L251 266 294 279M315 257L366 245 392 253 445 247M236 119L265 102 282 54"/>
-      <g class="sea"><text x="96" y="207">서해</text><text x="505" y="155">동해</text><text x="328" y="373">남해</text></g>
-      <g v-for="trip in trips" :key="trip.vehicle">
-        <path :d="path(trip)" fill="none" stroke="#5287e9" stroke-width="2" stroke-dasharray="5 3"/>
-        <g class="truck">
-          <title>{{ trip.vehicle }} · {{ trip.from.name }} → {{ trip.to.name }}</title>
-          <circle r="9" fill="#183c77"/>
-          <path fill="white" d="M-6 -4H1V2H-6ZM2 -2H4L6 0V2H2Z"/>
-          <circle cx="-3" cy="3" r="1.3" fill="white"/><circle cx="4" cy="3" r="1.3" fill="white"/>
-          <animateMotion :path="path(trip)" dur="14s" begin="-7s" repeatCount="indefinite"/>
-        </g>
-      </g>
-      <g v-for="place in places" :key="place.id" :transform="'translate('+positions[place.id]+')'"
-        class="pin" role="button" tabindex="0" :aria-label="place.name+' '+place.status"
-        @click="$emit('select',place)" @keydown.enter="$emit('select',place)" @keydown.space.prevent="$emit('select',place)">
-        <circle v-if="selected.id === place.id" r="18" fill="#2764ee33" stroke="#2465ef"/>
-        <circle r="10" :fill="{'정상':'#098a79','주의':'#ee9915','위험':'#e74a5d'}[place.status]" stroke="white" stroke-width="3"/>
-        <text :x="left.includes(place.id)?-17:17" :y="place.id==='DC-01'?17:5"
-          :text-anchor="left.includes(place.id)?'end':'start'">{{ place.name }}</text>
-      </g>
-    </svg>
-    <div class="controls">
-      <button aria-label="확대" :disabled="zoom>=2" @click="zoom+=0.5">+</button>
-      <button aria-label="축소" :disabled="zoom<=1" @click="zoom-=0.5">−</button>
-    </div>
-    <small>거점 위치 개략도</small>
+  <div ref="root" class="map" aria-label="전국 물류 권역 지도">
+    <canvas ref="canvas" v-show="!fallback" />
+    <template v-if="camera">
+      <svg v-if="fallback" width="100%" height="100%">
+        <path v-for="f in korea.features" :key="f.properties.shapeISO" :d="outline(f)"
+          :fill="'rgb('+color(f)+')'" stroke="white" stroke-width="1.4"
+          @click="emit('region',regionForFeature(f))" @mouseenter="hover=regionForFeature(f)" @mouseleave="hover=null"/>
+        <line v-for="trip in trips" :key="trip.vehicle" stroke="#306dea" stroke-width="3"
+          :x1="locate(positions[trip.from.id]).left" :y1="locate(positions[trip.from.id]).top"
+          :x2="locate(positions[trip.to.id]).left" :y2="locate(positions[trip.to.id]).top"/>
+      </svg>
+      <template v-if="!region">
+        <button v-for="r in regions" :key="r.name" class="area" :style="locate(r.center)"
+          @mouseenter="hover=r" @mouseleave="hover=null" @click="emit('region',r)">{{ r.name }}</button>
+      </template>
+      <span v-for="trip in trips" :key="trip.vehicle" class="truck" :title="trip.vehicle"
+        :style="{ ...locate(positions[trip.from.id]), '--x':locate(positions[trip.to.id]).left, '--y':locate(positions[trip.to.id]).top }">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+          <path d="M2 17V5H15V17H8M15 9H19L22 13V17H21M15 17H16"/><circle cx="6" cy="17" r="2.5"/><circle cx="18" cy="17" r="2.5"/>
+        </svg>
+      </span>
+      <button v-for="p in places" :key="p.id" class="pin" :style="locate(positions[p.id])"
+        :class="{ active: p === selected, main: p === central, national: !region }" :data-state="p.status"
+        @click="region ? emit('select', p) : emit('region', regions[0])">
+        <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8">
+          <path v-if="p.type==='오프라인 매장'" d="M3 10L5 4H19L21 10ZM5 10V20H19V10M10 20V14H14V20"/>
+          <path v-else d="M2 21V8L12 3L22 8V21ZM7 21V11H17V21M7 14H17M7 17H17"/>
+        </svg>
+        <span>{{ p.name }}</span>
+      </button>
+      <div class="tools">
+        <button aria-label="확대" @click="zoomBy(1)">+</button>
+        <button aria-label="축소" @click="zoomBy(-1)">−</button>
+        <button aria-label="지도 위치 초기화" @click="fit()">◎</button>
+      </div>
+      <small>Natural Earth · geoBoundaries {{ fallback ? '· 2D' : '· deck.gl' }}</small>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.map { position:relative; background-color:#e6f1fc; background-image:radial-gradient(#c6dbf1 1px,transparent 1px); background-size:17px 17px }
-svg { width:100%; height:clamp(420px,52vh,540px); display:block }
-@media(max-width:600px){ svg { height:350px } .map { overflow:hidden } }
-.land { fill:#fafdff; stroke:#abc4da; stroke-width:1.5 }
-.boundary { fill:none; stroke:#d4e1ec; stroke-width:1.5 }
-.sea { font-size:13px; letter-spacing:6px; fill:#7594b2 }
-.pin { cursor:pointer }
-.pin text { font-size:14px; fill:#193353; font-weight:700; stroke:white; stroke-width:4px; paint-order:stroke }
-.pin:hover text { fill:#235cda }
-.controls { position:absolute; right:16px; bottom:16px; display:grid; gap:4px }
-.controls button { font-size:19px; padding:2px 11px }
-button:disabled { opacity:.5 }
-small { position:absolute; bottom:14px; left:16px }
-@media(prefers-reduced-motion:reduce){ .truck { display:none } }
+.map { position:relative; overflow:hidden; background:radial-gradient(#d1e1f0 1px,transparent 1px) 0 0/18px 18px,#eef6fc }
+canvas, .map > svg { position:absolute; inset:0 }
+path { cursor:pointer }
+.map .area, .map .pin, .truck { position:absolute; transform:translate(-50%,-50%) }
+.map .area { background:none; border:none; color:#264d76; padding:5px; font-size:14px; font-weight:700; text-shadow:0 1px white }
+.map .area:hover { color:#123aaf; text-decoration:underline }
+.map .pin { display:grid; place-items:center; padding:0; width:32px; height:32px; border:2px solid white; border-radius:50%; color:white; background:#078578; box-shadow:0 3px 9px #14325338 }
+.pin[data-state="위험"] { background:#d43c5a }
+.pin[data-state="주의"] { background:#c76b08 }
+.map .main { background:#235cda }
+.pin.active { outline:5px solid #255af02a; z-index:1 }
+.pin span { position:absolute; top:34px; white-space:nowrap; color:#183755; font-size:13px; font-weight:700; background:white; border-radius:6px; padding:4px 8px; box-shadow:0 2px 8px #14325320 }
+.active span { background:#193764; color:white }
+.map .national span { top:0; left:38px }
+.tools { position:absolute; bottom:24px; right:20px; display:grid; gap:4px; z-index:2 }
+.tools button { padding:2px 10px; font-size:20px }
+small { position:absolute; bottom:8px; left:12px; font-size:11px }
+.truck { display:grid; place-items:center; background:#173866; padding:4px; border-radius:6px; animation:drive 12s linear infinite; animation-delay:-6s }
+@keyframes drive { to { left:var(--x); top:var(--y) } }
+@media(prefers-reduced-motion:reduce){ .truck { animation-play-state:paused } }
+@media(max-width:600px){
+  .map .area { font-size:12px }
+  .map .national span { font-size:11px; left:32px }
+}
 </style>
