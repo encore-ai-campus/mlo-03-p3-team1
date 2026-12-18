@@ -35,7 +35,7 @@
 | --- | --- |
 | `app/main.py`, `app/api/router.py` | 앱 생성, 예외 처리기·라우터 등록 |
 | `app/api/admin/router.py` | 두 기능 라우터 등록 (이미 등록되어 있어 보통 수정할 일이 없습니다) |
-| `app/common/enums.py` | 공유 값: `FacilityType`(WAREHOUSE, DISTRIBUTION_CENTER, HUB, STORE), `TransportType` |
+| `app/common/enums.py` | 공유 값: `FacilityType`(WAREHOUSE, DISTRIBUTION_CENTER, HUB, TERMINAL, STORE), `AlertLevel`(NORMAL, WARNING, CRITICAL), `TransportType` |
 | `app/core/config.py` | 환경변수 설정 (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`) |
 | `app/core/exceptions.py` | `AppException`, `InvalidRequestException`(400), `NotFoundException`(404), `ConflictException`(409) |
 | `app/common/response.py` | 공통 성공 응답 `ApiResponse`, `ok()` |
@@ -105,14 +105,14 @@ API(라우터) → 서비스 → Repository → MariaDB
 
 | 메서드 | 경로 | 설명 |
 | --- | --- | --- |
-| GET | `/facility-productivity` | 물류센터별 생산성 (처리 주문, 입출고량, 평균 처리 시간) |
+| GET | `/facility-productivity` | 물류센터별 생산성 (출고량 ÷ 작업 인시, 입출고량, 평균 처리 시간) |
 | GET | `/delivery-delays` | 배송 지연 (전체·지연 건수, 지연율) |
-| GET | `/replenishment-efficiency` | 매장 재고 조달 효율 (요청 수, 리드타임, 결품) |
-| GET | `/demand-forecast` | 시설·SKU별 수요 예측 |
+| GET | `/replenishment-efficiency` | 매장 재고 조달 효율 (충족률, 리드타임, 결품) |
+| GET | `/demand-forecast` | 시설별(선택 시 SKU별) 일자 실제 수요와 예측 수요 |
 | GET | `/anomalies` | 이상 상황 (운송 지연, 시설 과부하, 재고 부족) |
 
 Repository는 ERD 확정 전이라 SQL 없이 빈 결과를 반환합니다(`TODO` 표시).
-응답 필드는 초안이며, 지표 산식과 ERD가 확정되면 각 담당자가 자기 스키마에서 수정합니다.
+응답 필드는 초안이며 프론트 관리자 화면(`frontend/src/admin/`)의 시뮬레이션 데이터 구조를 참고했습니다. 지표 산식과 ERD가 확정되면 각 담당자가 자기 스키마에서 수정합니다.
 테이블 생성 SQL은 ERD 확정 후 **팀 승인을 받고** 작성·적용합니다.
 
 ## 6. 작업 흐름

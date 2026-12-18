@@ -30,6 +30,8 @@ class FacilityProductivityItem(BaseModel):
     processed_orders: int
     inbound_quantity: int
     outbound_quantity: int
+    work_hours: float  # 투입 작업 인시
+    outbound_per_hour: float | None = None  # 생산성 = 출고량 / 작업 인시
     avg_processing_minutes: float | None = None
 
 
@@ -45,15 +47,19 @@ class ReplenishmentEfficiencyItem(BaseModel):
     store_facility_id: str
     source_facility_id: str | None = None
     request_count: int
+    requested_quantity: int
+    fulfilled_quantity: int
+    fill_rate: float | None = None  # 충족률 = 충족 수량 / 요청 수량
     avg_lead_time_hours: float | None = None
     stockout_count: int
 
 
 class DemandForecastItem(BaseModel):
     facility_id: str
-    sku_id: str
+    sku_id: str | None = None  # None이면 시설 전체 합계
     forecast_date: date
-    forecast_quantity: float
+    actual_quantity: float | None = None  # 과거 일자는 실제 수요, 미래 일자는 None
+    forecast_quantity: float | None = None
 
 
 class AnomalyItem(BaseModel):

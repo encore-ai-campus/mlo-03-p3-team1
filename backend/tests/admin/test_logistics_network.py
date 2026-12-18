@@ -45,6 +45,7 @@ def test_list_facilities_passes_map_filters(client, use_fake_service, monkeypatc
     assert response.status_code == 200
     data = response.json()["data"]
     assert data[0]["facility_id"] == "DC-001"
+    assert data[0]["alert_level"] == "NORMAL"
     assert "parent_facility_id" not in data[0]  # 마커 응답에는 상세 정보를 싣지 않는다
     assert received == {
         "facility_type": "DISTRIBUTION_CENTER",

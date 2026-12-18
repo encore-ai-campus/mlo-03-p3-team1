@@ -5,7 +5,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from ...common.enums import FacilityType
+from ...common.enums import AlertLevel, FacilityType
 
 
 class NetworkOverviewResponse(BaseModel):
@@ -25,7 +25,8 @@ class FacilityMarkerResponse(BaseModel):
     latitude: float
     longitude: float
     region: str | None = None
-    status: str
+    status: str  # 운영 상태 (ACTIVE, INACTIVE 등)
+    alert_level: AlertLevel = AlertLevel.NORMAL  # 재고 부족·배송 지연 기준 정상·주의·위험
 
 
 class FacilityDetailResponse(FacilityMarkerResponse):
