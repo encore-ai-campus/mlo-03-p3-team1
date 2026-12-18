@@ -1,42 +1,23 @@
-# Vue 3 프론트엔드
+# OMNI Vue 3 프론트엔드
 
-사용자 화면을 구성하고 사용자 입력을 처리하는 코드를 관리합니다. 현재 구현된 화면은 홈(`/`) 하나입니다. Vue Router가 홈 경로를 처리하고 화면에 **물류 관리**라는 제목을 표시합니다. 백엔드나 DB를 실행하지 않아도 확인할 수 있습니다.
+Node.js 24 환경에서 `frontend/`로 이동해 최초 한 번 `npm ci`를 실행합니다.
+`npm run dev`로 개발 서버를 시작하고 `npm test`로 빌드와 테스트를 실행합니다.
 
-## 설치 및 실행
+## 관리자 화면 공동 작업
 
-현재 저장소에는 `package.json`과 Vite 설정 파일이 없습니다. 아래는 로컬에서 처음 실행하기 위해 두 파일을 만들고 개발 환경을 구성하는 방법입니다.
+[관리자 홈](http://localhost:5173/admin)은 전국 물류 네트워크로 연결됩니다. 기존 `/`는 배포 서버 확인용입니다.
 
-Node.js 24와 npm을 설치한 뒤 `frontend/`에서 다음 명령을 실행합니다.
+| 담당 | 경로 | 전용 디렉터리 | 작업 범위 |
+| --- | --- | --- | --- |
+| A · Level 1 | `/admin/network` | `src/admin/network/` | 거점 지도, 차량과 경로, 검색, 알림, 거점 요약 |
+| B · Level 4 | `/admin/analytics` | `src/admin/analytics/` | 지표 집계, 수요 추이와 예측, 이상 징후, 거점 비교 |
 
-```sh
-npm init -y
-npm install vue@3 vue-router@4
-npm install -D vite@7 @vitejs/plugin-vue@6
-npm pkg set scripts.dev=vite
-```
-
-Vue 단일 파일 컴포넌트(`.vue`)를 사용할 수 있도록 `frontend/vite.config.mjs`를 만들고 다음 내용을 작성합니다.
-
-```js
-import { defineConfig } from 'vite'
-import vue from '@vitejs/plugin-vue'
-
-export default defineConfig({
-  plugins: [vue()],
-})
-```
-
-초기 설정을 마치면 다음 명령으로 개발 서버를 실행합니다. 이후에는 이 명령만 실행하면 됩니다.
-
-```sh
-npm run dev
-```
-
-## 동작 확인
-
-브라우저에서 [http://localhost:5173/](http://localhost:5173/)를 엽니다. 포트가 이미 사용 중이면 터미널의 `Local` 항목에 표시된 주소를 사용합니다.
-
-브라우저 탭과 본문에 **물류 관리**가 표시되면 정상입니다. 현재 홈 화면은 API 요청을 보내지 않습니다.
+- 동일한 기준 커밋에서 각자 브랜치를 만들고 전용 디렉터리 안에 컴포넌트, 로직, 스타일을 추가합니다. 개별 테스트는 해당 디렉터리에 두고 서로의 화면 모듈을 직접 가져오지 않습니다.
+- 공통 메뉴는 `src/admin/AdminLayout.vue`, 스타일은 `admin.css`, 라우팅은 `src/router/index.js`에서 관리합니다. 공통 변경은 별도 PR로 조율합니다.
+- 두 화면은 `src/admin/shared/simulation.js`의 읽기 전용 거점 목록과 `MetricStrip.vue`를 공유합니다. 선택한 거점은 `?facility=DC-02`처럼 ID로 전달합니다. ID가 없거나 유효하지 않으면 지도는 첫 거점을, 분석은 전국을 표시합니다.
+- 예시 수치와 SVG 개략도를 사용합니다. 차량은 경로당 한 대로 가정합니다. 수요는 거점별 처리 수요이며 전국 합계에는 여러 거점에서 처리한 물량이 중복될 수 있습니다. 내일 수요는 최근 3일 평균입니다.
+- 관리자 인증 API가 준비되기 전까지 라우트 가드는 개발 서버에서만 관리자 화면을 허용합니다. 운영 빌드는 홈으로 이동합니다. 실제 연동 시 서버에서 관리자 권한을 검증하고 `/api/v1/admin` 요청은 별도 서비스 모듈로 분리합니다.
+- 통합 확인은 원주 센터 선택 → 거점 데이터 분석 → 비교표의 원주 센터 클릭 순서로 진행합니다. 두 화면에서 같은 거점이 선택되어야 합니다.
 
 ### 배포 서버 구분 (`server_number.txt`)
 
