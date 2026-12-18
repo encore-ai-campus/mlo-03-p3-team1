@@ -367,8 +367,8 @@ test "$(realpath "$stage")" = "$stage"
 test -z "$(find "$stage" ! -type d ! -type f -print -quit)"
 echo "$2  $stage/omni-$1.html" | sha256sum -c -
 case " $(hostname -I) " in
-    *" 192.168.0.125 "*) echo 1 > "$stage/server_number.txt" ;;
-    *" 192.168.0.126 "*) echo 2 > "$stage/server_number.txt" ;;
+    *" 192.168.0.125 "*) echo '1 125' > "$stage/server_number.txt" ;;
+    *" 192.168.0.126 "*) echo '2 126' > "$stage/server_number.txt" ;;
     *) exit 1 ;;
 esac
 chmod 644 "$stage/server_number.txt"
