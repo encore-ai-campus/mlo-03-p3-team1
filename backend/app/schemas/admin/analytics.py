@@ -1,7 +1,7 @@
 # [기능 B 소유] Level 4. 데이터 분석 요청·응답 스키마를 정의합니다.
 # 물류센터별 생산성, 배송 지연, 재고 조달 효율, 수요 예측, 이상 상황 분석을 다룹니다.
 # 물류 네트워크(logistics_network) 모듈의 스키마를 import하지 않습니다. 시설은 facility_id 값으로만 참조합니다.
-from datetime import date, datetime
+from datetime import date
 from typing import Generic, TypeVar
 
 from pydantic import BaseModel
@@ -58,14 +58,15 @@ class DemandForecastItem(BaseModel):
     facility_id: str
     sku_id: str | None = None  # None이면 시설 전체 합계
     forecast_date: date
-    actual_quantity: float | None = None  # 과거 일자는 실제 수요, 미래 일자는 None
-    forecast_quantity: float | None = None
+    actual_quantity: float | None = None  # 조회 기간 일자는 실제 수요, 예측 일자는 None
+    forecast_quantity: float | None = None  # 예측 일자에만 값이 있음
 
 
 class AnomalyItem(BaseModel):
-    anomaly_type: str  # 운송 지연, 시설 과부하, 재고 부족 등
-    severity: str  # INFO, WARNING, CRITICAL
-    facility_id: str | None = None
-    vehicle_id: str | None = None
-    detected_at: datetime
+    anomaly_type: str  # THROUGHPUT_SPIKE, THROUGHPUT_DROP, DELIVERY_DELAY, STOCKOUT
+    severity: str  # WARNING, CRITICAL
+    facility_id: str
+    detected_on: date
+    metric_value: float  # 판단에 쓴 값 (출고량, 지연율, 결품 수)
+    baseline: float | None = None  # 비교 기준 (처리량 급변: 직전 기간 평균)
     description: str

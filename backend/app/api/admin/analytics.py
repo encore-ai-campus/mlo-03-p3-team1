@@ -63,8 +63,14 @@ def get_replenishment_efficiency(service: ServiceDep, condition: FilterDep):
 
 
 @router.get("/demand-forecast", response_model=ApiResponse[AnalyticsResult[DemandForecastItem]])
-def get_demand_forecast(service: ServiceDep, condition: FilterDep):
-    return ok(service.get_demand_forecast(condition))
+def get_demand_forecast(
+    service: ServiceDep,
+    condition: FilterDep,
+    horizon_days: Annotated[int, Query(ge=1, le=30)] = 7,
+    sku_id: Annotated[str | None, Query(max_length=50)] = None,
+):
+    # start_date~end_date는 과거 실적 기간(최대 90일), 예측은 end_date 다음 날부터 horizon_days일
+    return ok(service.get_demand_forecast(condition, horizon_days, sku_id))
 
 
 @router.get("/anomalies", response_model=ApiResponse[AnalyticsResult[AnomalyItem]])
