@@ -1,5 +1,7 @@
 # 프론트엔드 Jenkins 자동 배포
 
+도메인 분리 시 [Nginx 전환 절차](../../nginx/README.md)를 먼저 확인합니다. 기존 작업은 `OMNI_SPLIT_FRONTEND=true`일 때 사용자 전용 빌드를 배포하며, 미설정 시 기존 통합 빌드를 유지합니다. 관리자 전용 수동 작업은 `infra/jenkins/frontend/admin/Jenkinsfile`을 사용합니다. 두 작업은 같은 시간에 실행하지 않습니다.
+
 GitHub PR이 `main`에 머지되면 Jenkins 작업 `mlo-01/frontend`(`192.168.0.251:8080`)가 머지된 PR의 라벨을 확인합니다.
 라벨에 맞는 Nginx 서버에 Vue 빌드 결과를 배포하고, 필요하면 HAProxy(`192.168.0.124`) 트래픽을 전환합니다.
 

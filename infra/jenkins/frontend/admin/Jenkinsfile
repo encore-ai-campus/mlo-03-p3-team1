@@ -1,0 +1,59 @@
+// Separate manual Pipeline from SCM, without the www webhook or HAProxy writes.
+pipeline {
+    agent any
+    options {
+        disableConcurrentBuilds()
+        disableRestartFromStage()
+        skipDefaultCheckout(true)
+    }
+    stages {
+        stage('Build admin') {
+            steps {
+                deleteDir()
+                checkout scm
+                script {
+                    env.RELEASE = sh(script: 'git rev-parse HEAD', returnStdout: true).trim() + "-${env.BUILD_NUMBER}"
+                    if (!(env.RELEASE ==~ /[0-9a-f]{40}-[0-9]+/)) { error('Invalid release') }
+                }
+                sh '''
+                    set -eu
+                    . infra/jenkins/frontend/node_runtime.sh
+                    cd frontend
+                    npm ci
+                    npm run build:admin
+                    cd dist_admin
+                    test -s index.html
+                    test ! -e shop
+                    test -z "$(find . ! -type f ! -type d -print -quit)"
+                    echo "<!-- omni-admin $RELEASE -->" >> index.html
+                    sha256sum index.html assets/* > manifest.sha256
+                '''
+                script {
+                    env.MANIFEST_HASH = sh(script: 'sha256sum frontend/dist_admin/manifest.sha256 | cut -d " " -f1', returnStdout: true).trim()
+                    if (!(env.MANIFEST_HASH ==~ /[0-9a-f]{64}/)) { error('Invalid manifest') }
+                }
+            }
+        }
+        stage('Publish admin') {
+            steps {
+                script {
+                    def inactive = sh(script: 'python3 infra/jenkins/frontend/inactive_color.py', returnStdout: true).trim()
+                    if (!(inactive in ['blue','green'])) { error('Unexpected HAProxy state') }
+                    for (color in [inactive, inactive == 'blue' ? 'green' : 'blue']) {
+                        def ip = color == 'blue' ? '192.168.0.125' : '192.168.0.126'
+                        def command = "bash -s -- ${ip} ${env.RELEASE} ${env.MANIFEST_HASH} <<'OMNI_ADMIN'\n" +
+                            readFile('infra/jenkins/frontend/admin/publish.sh') + "\nOMNI_ADMIN"
+                        sshPublisher(failOnError: true, continueOnError: false, publishers: [
+                            sshPublisherDesc(configName: "mlo-01-nginx-${color}", transfers: [
+                                sshTransfer(sourceFiles: 'frontend/dist_admin/**', removePrefix: 'frontend/dist_admin',
+                                    remoteDirectory: "omni-admin-${env.RELEASE}", execCommand: command,
+                                    execTimeout: 300000, usePty: false, flatten: false, cleanRemote: false)
+                            ])
+                        ])
+                        if (currentBuild.currentResult != 'SUCCESS') { error("Admin deploy failed: ${ip}") }
+                    }
+                }
+            }
+        }
+    }
+}

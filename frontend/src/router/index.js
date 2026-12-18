@@ -1,12 +1,14 @@
-import Home from '../stores/views/BeautyShop.vue'
 import { createRouter, createWebHistory } from 'vue-router'
 
+// 별도 빌드에서는 상대 앱의 라우트와 청크를 제외한다. 기본 개발 환경은 둘 다 제공한다.
 export default createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', name: 'home', component: Home },
+    ...(import.meta.env.MODE === 'admin'
+      ? [{ path: '/', redirect: { name: 'network' } }]
+      : [{ path: '/', name: 'home', component: () => import('../stores/views/BeautyShop.vue') }]),
     { path: '/server', component: () => import('../views/home/ServerNumber.vue') },
-    {
+    ...(import.meta.env.MODE === 'user' ? [] : [{
       path: '/admin',
       // 현재는 공개 시뮬레이션이며 실제 관리자 데이터 연동 시 권한 검증이 필요하다.
       component: () => import('../admin/AdminLayout.vue'),
@@ -21,6 +23,6 @@ export default createRouter({
           component: () => import('../admin/analytics/AnalyticsPage.vue'),
         },
       ],
-    },
+    }]),
   ],
 })

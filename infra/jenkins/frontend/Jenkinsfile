@@ -1,18 +1,5 @@
 def readInactiveColor() {
-    return sh(returnStdout: true, script: '''
-python3 - <<'STATS'
-import subprocess,csv
-raw=subprocess.check_output(['curl','--noproxy','*','-fsS','--max-time','8','http://192.168.0.124:9000/stats;csv'])
-rows=csv.DictReader(raw.decode().lstrip('# ').splitlines())
-states={r['svname']:r['status'] for r in rows if r['pxname']=='nginx-server' and r['svname']!='BACKEND'}
-if states=={'Nginx-01':'UP','Nginx-02':'MAINT'}:
-    print('green')
-elif states=={'Nginx-01':'MAINT','Nginx-02':'UP'}:
-    print('blue')
-else:
-    raise RuntimeError(str(states))
-STATS
-''').trim()
+    return sh(returnStdout: true, script: 'python3 infra/jenkins/frontend/inactive_color.py').trim()
 }
 
 def publishTo(String server, String cmd, String file = '') {
@@ -282,28 +269,18 @@ LABELS
             steps {
                 sh '''
                     set -eu
-                    usable_node() {
-                        command -v npm >/dev/null && node -e 'const [m,n]=process.versions.node.split(".").map(Number); process.exit((m===20&&n>=19)||(m===22&&n>=12)||m>=24?0:1)'
-                    }
-                    for bin in "$HOME"/tools/*NodeJS*/*/bin "$HOME"/.nvm/versions/node/*/bin /opt/node*/bin; do
-                        if usable_node; then break; fi
-                        if [ -x "$bin/npm" ] && [ -x "$bin/node" ]; then export PATH="$bin:$PATH"; fi
-                    done
-                    if ! usable_node; then
-                        test "$(uname -sm)" = "Linux x86_64"
-                        runtime=$(mktemp -d "$WORKSPACE/.node.XXXXXXXX")
-                        trap 'rm -rf -- "$runtime"' EXIT
-                        archive="$runtime/node.tar.xz"
-                        curl -fsSL --retry 2 --max-time 120 https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz -o "$archive"
-                        echo "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2  $archive" | sha256sum -c -
-                        tar -xJf "$archive" -C "$runtime" --strip-components=1
-                        export PATH="$runtime/bin:$PATH"
-                    fi
-                    node -v
-                    npm -v
+                    . infra/jenkins/frontend/node_runtime.sh
                     cd frontend
                     npm ci
-                    npm run build
+                    # DNS, TLS 및 두 가상 호스트를 준비한 뒤에만 분리 빌드를 사용한다.
+                    case "${OMNI_SPLIT_FRONTEND:-false}" in
+                        true)
+                            npm run build:user
+                            mv dist_user dist
+                            ;;
+                        false) npm run build ;;
+                        *) echo "Invalid OMNI_SPLIT_FRONTEND" >&2; exit 1 ;;
+                    esac
                     test -s dist/index.html
                     test ! -L dist
                     test -z "$(find dist ! -type f ! -type d -print -quit)"
@@ -323,6 +300,9 @@ LABELS
             when { expression { env.COLORS != 'skip' } }
             steps {
                 script {
+                    if (env.OMNI_SPLIT_FRONTEND == 'true') {
+                        sh 'bash infra/jenkins/frontend/check_admin.sh'
+                    }
                     ha('inspect','none')
                     def inactive = readInactiveColor()
                     if (!(inactive in ['blue','green'])) { error('Unexpected stats') }
@@ -412,6 +392,9 @@ OMNI_DEPLOY
                         }
                         if (!live && completed.size() == 0) {
                             stage("Switch to ${color} with rollback") {
+                                if (env.OMNI_SPLIT_FRONTEND == 'true') {
+                                    sh 'bash infra/jenkins/frontend/check_admin.sh'
+                                }
                                 ha('switch',env.TARGET_IP)
                                 echo "Verified HTTPS www.omni.o-r.kr -> ${env.DEST} ${env.RELEASE}"
                             }
