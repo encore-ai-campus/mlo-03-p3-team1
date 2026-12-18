@@ -21,8 +21,10 @@ Node.js 24 환경에서 `frontend/`로 이동해 최초 한 번 `npm ci`를 실�
 - 동일한 기준 커밋에서 각자 브랜치를 만들고 전용 디렉터리 안에 컴포넌트, 로직, 스타일을 추가합니다. 개별 테스트는 해당 디렉터리에 두고 서로의 화면 모듈을 직접 가져오지 않습니다.
 - 공통 메뉴는 `src/admin/AdminLayout.vue`, 스타일은 `admin.css`, 라우팅은 `src/router/index.js`에서 관리합니다. 공통 변경은 별도 PR로 조율합니다.
 - 두 화면은 `src/admin/shared/simulation.js`의 읽기 전용 거점 정보를 공유합니다. 선택한 거점은 `?facility=DC-02`처럼 ID로 전달합니다. ID가 없거나 유효하지 않으면 지도는 전국의 중앙센터를, 분석은 전국 집계를 표시합니다.
-- 네트워크는 Deck.gl로 17개 시도를 6개 물류 권역으로 표시합니다. 전국에서는 이천 중앙센터만 표시하며 지도나 목록에서 권역을 선택하면 권역 내 거점과 차량 경로를 볼 수 있습니다. 전국 보기로 돌아가면 권역 간 경로도 표에서 조회할 수 있습니다. WebGL2 미지원 시 SVG 지도로 전환됩니다.
-- 경계는 [geoBoundaries gbOpen KOR ADM1](https://www.geoboundaries.org/api/current/gbOpen/KOR/ADM1/)의 Natural Earth 2021 자료(공개 도메인, KOR-ADM1-68945753)를 `src/admin/network/korea.json`에 저장했습니다. 좌표와 경로는 시뮬레이션 예시이며 차량은 경로당 한 대입니다.
+- 네트워크는 Deck.gl의 WebMercatorViewport와 Canvas 2D로 17개 시도와 도로망을 표시합니다. 권역을 누르면 지역센터와 매장이 나타납니다. 운송 탭에서 차량을 선택해 개별 노선을 확대할 수 있습니다. 재생 속도는 모의 시간 기준이며 동작 줄이기 설정 시 정지 상태로 시작합니다.
+- [올리브영 국내 매장 수](https://corp.oliveyoung.com/ko/about/business)와 [2026년 7월 MFC 현황](https://corp.oliveyoung.com/ko/newsroom/press/132)을 참고해 매장 1,360개와 지역센터 25개를 배치했습니다. 권역별 중앙센터 6개와 기존 대전 허브·부산 터미널은 별도입니다. 거점별 배분·좌표·차량은 모의 데이터이며 실제 매장 주소나 실시간 GPS 정보가 아닙니다.
+- `korea.json` 경계는 [geoBoundaries gbOpen KOR ADM1](https://www.geoboundaries.org/api/current/gbOpen/KOR/ADM1/)의 Natural Earth 2021 자료(공개 도메인, KOR-ADM1-68945753)입니다. `terrain.webp`는 [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)의 고도값으로 생성한 음영 기복도입니다. [출처 및 이용 조건](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
+- `roads.json`과 `network.json`은 [Geofabrik 대한민국 추출본](https://download.geofabrik.de/asia/south-korea.html)을 가공한 데이터로 © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright)이 적용됩니다. 2026-12-18 기준 주요 도로의 연결성과 일방통행을 반영해 거점을 도로 노드에 배치하고 도로 등급별 가중치와 최단 경로로 노선을 구성했습니다. 회전 제한, 공사, 실시간 교통은 반영하지 않으며 내비게이션 용도로 사용할 수 없습니다.
 - 네트워크에서 인천은 지역 물류센터로 분류하고 분석 연동 ID `WH-01`을 유지합니다. 강릉·천안·제주·서귀포는 네트워크 전용 예시로 분석 링크가 없습니다. 수요는 거점별 처리 수요이며 전국 합계에는 여러 거점에서 처리한 물량이 중복될 수 있습니다. 내일 수요는 최근 3일 평균입니다.
 - `npm run build:user`는 `dist_user/`에 쇼핑몰만, `npm run build:admin`은 `dist_admin/`에 관리자만 빌드합니다. 관리자 전용 도메인의 루트는 `/admin/network`로 연결됩니다. 기존 통합 모드와 [Nginx 전환 절차](../infra/nginx/README.md)를 구분합니다. 현재 관리자 시뮬레이션은 공개 화면이며 실제 데이터 연동 시 서버에서 관리자 권한을 검증해야 합니다.
 - 통합 확인은 원주 센터 선택 → 거점 데이터 분석 → 비교표의 원주 센터 클릭 순서로 진행합니다. 두 화면에서 같은 거점이 선택되어야 합니다.

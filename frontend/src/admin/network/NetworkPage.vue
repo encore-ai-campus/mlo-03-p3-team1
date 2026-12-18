@@ -1,170 +1,173 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { format, getFacility } from '../shared/simulation'
 import NetworkMap from './NetworkMap.vue'
-import { central, places, placesIn, regionOf, regions, routes } from './routes'
+import { findPlace, places, placesIn, regionOf, regions, routesIn } from './routes'
+import './network.css'
 
 const route = useRoute()
 const router = useRouter()
+const map = ref()
 const search = ref('')
 const type = ref('')
 const from = ref('')
 const to = ref('')
+const speed = ref(matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1)
+const tab = ref('거점')
+const focus = ref(null)
 const region = computed(() => regionOf(route.query.facility))
-const selected = computed(() => places.find(p => p.id === route.query.facility) ?? central)
-const local = computed(() => placesIn(region.value))
+const selected = computed(() => findPlace(route.query.facility) ?? findPlace('DC-01'))
+const local = computed(() => region.value ? placesIn(region.value) : places)
 const visible = computed(() => local.value.filter(p => !type.value || p.type === type.value))
-const matches = computed(() => places.filter(p => p.name.includes(search.value.trim())))
-const endpoints = computed(() => region.value ? visible.value : places)
-const trips = computed(() => routes.filter(t =>
-  endpoints.value.includes(t.from) && endpoints.value.includes(t.to) &&
+const matches = computed(() => places.filter(p => p.name.includes(search.value.trim()) ||
+  p.id.includes(search.value.trim().toUpperCase())).slice(0,50))
+const fleet = computed(() => routesIn(region.value))
+const origins = computed(() => [...new Set(fleet.value.map(t => t.from))])
+const destinations = computed(() => [...new Set(fleet.value.filter(t => !from.value || t.from.id === from.value).map(t => t.to))])
+const trips = computed(() => fleet.value.filter(t =>
   (!from.value || t.from.id === from.value) && (!to.value || t.to.id === to.value)))
-const alerts = computed(() => (region.value ? local.value : places).filter(p => p.status !== '정상'))
-
-function resetRoutes() {
-  from.value = ''
-  to.value = ''
+const alerts = computed(() => local.value.filter(p => p.status && p.status !== '정상'))
+const counts = computed(() => ['중앙 물류센터','지역 물류센터','오프라인 매장'].map(type =>
+  local.value.filter(p => p.type === type).length))
+const list = ref()
+function clearFocus() {
+  focus.value = null
+  from.value = to.value = ''
+  nextTick(() => map.value.fit())
 }
-
 function select(id) {
   search.value = ''
-  if (!visible.value.some(p => p.id === id)) type.value = ''
-  router.push({ name:'network', query: id ? { facility:id } : {} })
+  if (type.value !== findPlace(id)?.type) type.value = ''
+  tab.value = '거점'
+  if (focus.value || from.value || to.value || !id || id === region.value?.hub) clearFocus()
+  router.push({name:'network',query:id ? { facility:id } : {}})
 }
-
-function openRegion(r) {
+function track(t) {
+  tab.value = '운송'
+  focus.value = t
+  from.value = t.from.id
+  to.value = t.to.id
+}
+function changeTab(value) {
+  if (tab.value === '운송') clearFocus()
   type.value = ''
-  resetRoutes()
-  select(r?.ids[0])
+  tab.value = value
 }
-
 watch(region, () => {
-  type.value = ''
-  resetRoutes()
-})
-watch(selected, p => {
-  if (type.value && type.value !== p.type) type.value = ''
+  type.value = from.value = to.value = ''
+  focus.value = null
+  tab.value = '거점'
 })
 watch(type, () => {
-  resetRoutes()
-  if (!visible.value.includes(selected.value) && visible.value.length) select(visible.value[0].id)
+  if (type.value && !visible.value.includes(selected.value)) select(visible.value[0]?.id)
 })
+watch([tab,region,type], () => { if (list.value) list.value.scrollTop = 0 })
 </script>
 
 <template>
-  <div class="row">
-    <div class="row">
-      <h1>전국 물류 네트워크</h1>
-      <button v-if="region" class="back" @click="openRegion()">← 전국 보기</button>
-    </div>
-    <div class="row summary">
-      <span>전체 거점 <b>{{ places.length }}</b></span>
-      <span>운행 차량 <b>{{ routes.length }}</b></span>
-      <span>배송 지연 <b>{{ places.reduce((n,p)=>n+(p.delayed ?? 0),0) }}건</b></span>
-    </div>
-  </div>
-  <div class="network panel">
-    <NetworkMap :region="region" :places="visible" :selected="selected" :trips="region ? trips : []"
-      @region="openRegion" @select="select($event.id)"/>
-    <aside>
-      <div class="search">
-        <input v-model="search" type="search" aria-label="전체 거점 검색" placeholder="거점명 검색"
-          @keydown.esc="search=''" @keydown.enter="matches.length && select(matches[0].id)">
-        <div v-if="search.trim()" class="results">
-          <button v-for="p in matches" :key="p.id" class="entry" @click="select(p.id)">
-            {{ p.name }} <small>{{ regionOf(p.id).name }}</small>
-          </button>
-          <p v-if="!matches.length">일치하는 거점이 없습니다.</p>
-        </div>
-      </div>
-      <template v-if="!region">
-        <h2>물류 권역</h2>
-        <p class="hint">지도나 목록에서 권역을 선택해 확대하세요.</p>
-        <button v-for="r in regions" :key="r.name" class="entry" @click="openRegion(r)">
-          {{ r.name }} <small>{{ r.ids.length }}개 거점　›</small>
-        </button>
-      </template>
-      <template v-else>
-        <div class="row">
-          <h2>{{ region.name }}</h2>
-          <select v-model="type" aria-label="거점 유형">
-            <option value="">전체 유형</option>
-            <option v-for="value in new Set(local.map(p=>p.type))" :key="value">{{ value }}</option>
-          </select>
-        </div>
-        <button v-for="p in visible" :key="p.id" class="entry" :class="{ chosen: selected===p }" @click="select(p.id)">
-          {{ p.name }} <span class="status" :data-state="p.status">{{ p.status }}</span>
-        </button>
-      </template>
-      <div class="detail">
-        <div class="row">
-          <small>{{ selected.type }}</small>
-          <span class="status" :data-state="selected.status">{{ selected.status }}</span>
-        </div>
-        <h2>{{ selected.name }}</h2>
-        <div class="row">
-          <div v-for="[label,value] in [['보유 재고',selected.stock],['입고·도착',selected.inbound],['출고·판매',selected.outbound]]" :key="label">
-            <small>{{ label }}</small><strong>{{ format(value) }}</strong>
+  <section class="command">
+    <NetworkMap ref="map" :region="region" :places="visible" :selected="selected"
+      :trips="trips" :speed="speed" :focus="focus" @region="select($event.hub)"
+      @select="select" @track="track"/>
+    <aside class="console">
+      <div class="heading">
+        <button v-if="region" class="return" @click="select()">← 전국 보기</button>
+        <h1>{{ region?.name ?? '전국' }} 물류 네트워크 <small>시뮬레이션</small></h1>
+        <div class="stats">
+          <div v-for="(label,i) in ['중앙센터','지역센터','매장']" :key="label">
+            <span>{{label}}</span><strong>{{format(counts[i])}}</strong>
           </div>
         </div>
-        <RouterLink v-if="getFacility(selected.id)" :to="{name:'analytics',query:{facility:selected.id}}">거점 데이터 분석 →</RouterLink>
+        <div class="lookup">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/>
+          </svg>
+          <input type="search" v-model="search" placeholder="거점명 또는 ID 검색" aria-label="전체 거점 검색"
+            @keydown.esc="search=''" @keydown.enter="matches.length && select(matches[0].id)">
+          <div class="results" v-if="search.trim()">
+            <button v-for="p in matches" :key="p.id" @click="select(p.id)">{{p.name}} <small>{{regionOf(p.id).name}}</small></button>
+            <p v-if="!matches.length">검색 결과가 없습니다.</p>
+          </div>
+        </div>
+      </div>
+      <div class="tabs">
+        <button v-for="name in ['거점','운송','알림']" :key="name" :aria-pressed="tab===name" @click="changeTab(name)">
+          {{name==='거점' && !region ? '권역' : name}}
+          <small v-if="name==='알림'">{{alerts.length}}</small>
+        </button>
+      </div>
+      <div class="entries" ref="list">
+        <template v-if="tab==='거점'">
+          <template v-if="!region">
+            <button class="area" v-for="r in regions" :key="r.hub" @click="select(r.hub)">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M3 21V8L12 3 21 8V21H3ZM7 21V11H17V21M7 14H17M7 17H17"/>
+              </svg>
+              <b>{{r.name}}</b><small>{{findPlace(r.hub).name}}</small><i>›</i>
+            </button>
+          </template>
+          <template v-else>
+            <div class="facility">
+              <small>{{selected.type}} · {{selected.id}}</small>
+              <h2>{{selected.name}}</h2>
+              <template v-if="getFacility(selected.id)">
+                <p>재고 {{format(selected.stock)}}　입고 {{format(selected.inbound)}}　출고 {{format(selected.outbound)}}</p>
+                <RouterLink :to="{name:'analytics',query:{facility:selected.id}}">거점 데이터 분석 →</RouterLink>
+              </template>
+            </div>
+            <select v-model="type" aria-label="거점 유형">
+              <option value="">전체 유형</option>
+              <option v-for="value in new Set(local.map(p=>p.type))" :key="value">{{value}}</option>
+            </select>
+            <button v-for="p in visible" :key="p.id" :aria-pressed="p.id===selected.id" @click="select(p.id)">
+              {{p.name}}<small>{{p.status ?? p.id}}</small>
+            </button>
+          </template>
+        </template>
+        <template v-if="tab==='운송'">
+          <div class="filters">
+            <select v-model="from" aria-label="출발지" @change="to=''; focus=null; map.fit()">
+              <option value="">전체 출발지</option>
+              <option v-for="p in origins" :key="p.id" :value="p.id">{{p.name}}</option>
+            </select>
+            <select v-model="to" aria-label="목적지" @change="focus=null; map.fit()">
+              <option value="">전체 목적지</option>
+              <option v-for="p in destinations" :key="p.id" :value="p.id">{{p.name}}</option>
+            </select>
+          </div>
+          <button v-if="from||to" class="return" @click="clearFocus">← 전체 운송 경로</button>
+          <button class="trip" v-for="t in trips" :key="t.vehicle" @click="track(t)">
+            <small>{{t.vehicle}} · {{t.label}}</small>{{t.from.name}} → {{t.to.name}}
+          </button>
+          <p v-if="!trips.length">조건에 맞는 운송 경로가 없습니다.</p>
+        </template>
+        <template v-if="tab==='알림'">
+          <button v-for="p in alerts" :key="p.id" @click="select(p.id)">
+            {{p.name}}<small>{{p.delayed ? '배송 지연 '+p.delayed+'건' : '재고 부족'}}</small>
+          </button>
+          <p v-if="!alerts.length">현재 운영 알림이 없습니다.</p>
+        </template>
       </div>
     </aside>
-  </div>
-  <section class="panel">
-    <div class="row pad">
-      <h2>{{ region ? '권역 내' : '전국' }} 운송 경로 · {{ trips.length }}대</h2>
-      <div class="row">
-        <select v-model="from" aria-label="출발지">
-          <option value="">전체 출발지</option>
-          <option v-for="p in endpoints" :key="p.id" :value="p.id">{{ p.name }}</option>
-        </select> →
-        <select v-model="to" aria-label="목적지">
-          <option value="">전체 목적지</option>
-          <option v-for="p in endpoints" :key="p.id" :value="p.id">{{ p.name }}</option>
-        </select>
-      </div>
+    <div class="playback">
+      <button :aria-label="speed?'일시 정지':'재생'" @click="speed=speed?0:1">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor">
+          <path :d="speed?'M4 3H8V17H4ZM12 3H16V17H12Z':'M4 2L18 10L4 18Z'"/>
+        </svg>
+      </button>
+      <span>{{speed?'운행 중':'일시 정지'}} <b>{{trips.length}}대</b></span>
+      <button v-for="v in [1,2,4]" :key="v" :aria-pressed="speed===v" @click="speed=v">{{v}}×</button>
     </div>
-    <div v-if="trips.length" class="scroll">
-      <table>
-        <thead><tr><th>차량</th><th>운송 유형</th><th>출발지</th><th>목적지</th></tr></thead>
-        <tbody><tr v-for="trip in trips" :key="trip.vehicle">
-          <td>{{ trip.vehicle }}</td><td>{{ trip.label }}</td><td>{{ trip.from.name }}</td><td>{{ trip.to.name }}</td>
-        </tr></tbody>
-      </table>
+    <div class="key">
+      <span class="line">간선 운송</span>
+      <span v-if="region || focus" class="line delivery">매장 배송</span>
+      <span v-if="region" class="square">지역 거점</span>
+      <span v-if="region" class="dot">매장</span>
     </div>
-    <p v-else class="pad">조건에 맞는 운송 경로가 없습니다.</p>
-  </section>
-  <section v-if="alerts.length" class="panel pad">
-    <h2>운영 알림 · {{ alerts.length }}</h2>
-    <button v-for="p in alerts" :key="p.id" class="entry" @click="select(p.id)">
-      <span class="status" :data-state="p.status">{{ p.name }}</span>
-      {{ p.delayed ? '배송 지연 '+p.delayed+'건' : '재고 부족 · 발주 필요' }} ›
-    </button>
+    <div class="credits">
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+      · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen Terrain</a>
+    </div>
   </section>
 </template>
-
-<style scoped>
-.network { display:grid; grid-template-columns:minmax(0,1fr) 316px; height:max(515px,calc(100dvh - 160px)) }
-aside { border-left:1px solid var(--line); padding:16px; overflow:auto }
-.summary { gap:24px; color:var(--muted); font-size:13px }
-.summary b { margin-left:5px; color:#142b4a; font-size:17px }
-.search { position:relative; margin-bottom:12px }
-.search input { width:100%; padding:11px }
-.results { position:absolute; background:white; z-index:3; width:100%; max-height:300px; overflow:auto; box-shadow:0 6px 20px #19365524; padding:8px }
-.hint { margin:4px 0 12px }
-.admin .entry { width:100%; display:flex; justify-content:space-between; padding:8px; border:0; border-bottom:1px solid var(--line); border-radius:0; font-weight:600 }
-.entry small { font-weight:400 }
-.admin .chosen { color:var(--blue); background:#eff6ff }
-.detail { margin-top:12px; padding:12px; background:#f4f8fc; border-radius:10px }
-.detail h2 { margin:4px 0 8px }
-strong { display:block; font-size:17px }
-.detail a { display:block; color:var(--blue); margin-top:14px; text-decoration:none; font-weight:600 }
-.admin .back { color:var(--blue) }
-@media(max-width:850px){
-  .network { height:auto; grid-template-columns:minmax(0,1fr); grid-template-rows:max(440px,64dvh) auto }
-  aside { border:0; padding:15px }
-  .summary { gap:12px }
-}
-</style>
