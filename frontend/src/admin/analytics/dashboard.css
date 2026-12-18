@@ -1,0 +1,154 @@
+/* 데이터 분석 하위 탭과 대시보드(지도 연동 관제, 운영 계획 그리드). 기본 패널·표 스타일은 admin.css를 따른다. */
+.admin .subtabs { display:flex; gap:4px; flex-wrap:wrap; border-bottom:1px solid var(--line) }
+.admin .subtabs a {
+  display:flex; align-items:center; gap:8px; padding:12px 16px 10px; min-height:44px; box-sizing:border-box;
+  color:var(--muted); font-weight:700; text-decoration:none; border-bottom:3px solid transparent; margin-bottom:-1px;
+}
+.admin .subtabs a span { font-size:12px; padding:2px 7px; border-radius:6px; background:#eef2f8 }
+.admin .subtabs a.router-link-active { color:var(--muted); border-color:transparent } /* 상단 메뉴용 활성 스타일 해제 */
+.admin .subtabs a.current { color:#1d3f9e; border-color:#1d3f9e }
+.admin .subtabs a.current span { background:#1d3f9e; color:white }
+
+.admin .dash { display:grid; gap:16px; grid-template-columns:minmax(0,1fr) }
+.admin .dash h3 { margin:0; font-size:14px }
+.admin .dash .board { display:flex; flex-wrap:wrap; gap:16px; align-items:stretch }
+.admin .dash .board > * { flex:1 1 320px; min-width:0 }
+.admin .dash .chip { font-size:12px; font-weight:700; padding:3px 10px; border-radius:999px; background:#e3f5f1; color:#0a6e5f; white-space:nowrap }
+.admin .dash .chip[data-state="주의"] { background:#fff1dc; color:#8a4b00 }
+.admin .dash .chip[data-state="위험"] { background:#fde8ea; color:#b3263a }
+.admin .dash .sub { border-top:1px solid var(--line); padding-top:12px; display:grid; gap:8px }
+.admin .dash button:disabled { opacity:.5; cursor:default }
+
+/* 지도 연동 관제 */
+.admin .monitor .banner {
+  background:#1d3f9e; color:white; border-radius:14px; padding:14px 22px;
+  display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
+}
+.admin .monitor .banner h1 { margin:0; font-size:22px }
+.admin .monitor .banner p { margin:2px 0 0; font-size:13px; color:#c9d6f5 }
+.admin .monitor .banner label { font-size:13px; color:#c9d6f5; font-weight:600 }
+.admin .monitor .banner select { min-height:44px; border:none; color:#10223d }
+.admin .monitor .banner button { min-height:44px; background:transparent; color:white; border-color:#8fa8e8; font-weight:600 }
+.admin .monitor .banner button:hover:not(:disabled) { background:#ffffff1a }
+.admin .monitor .map-panel { flex:1.3 1 380px }
+.admin .monitor .trend, .admin .monitor .map-panel, .admin .monitor .detail { display:flex; flex-direction:column; gap:12px }
+.admin .monitor svg text { font-size:10px; fill:var(--muted) }
+.admin .monitor .axis { stroke:var(--line) }
+.admin .monitor .guide { stroke:#edf1f7 }
+.admin .monitor .average { stroke:#e08a1e; stroke-width:1.5; stroke-dasharray:5 4 }
+.admin .monitor .line { fill:none; stroke:var(--blue); stroke-width:2.5; stroke-linejoin:round }
+.admin .monitor .dot { fill:white; stroke:var(--blue); stroke-width:2 }
+.admin .monitor .bars { height:92px; display:flex; align-items:flex-end; gap:4px; border-bottom:1px solid var(--line) }
+.admin .monitor .bars div { flex:1; border-radius:3px 3px 0 0; background:#8fa8e8 }
+.admin .monitor .bars .mid { background:#e08a1e }
+.admin .monitor .bars .high { background:#c63847 }
+.admin .monitor .legend { display:flex; gap:12px }
+.admin .monitor .map-frame { height:540px; display:flex; justify-content:center; background:#f4f8fd; border-radius:10px }
+.admin .monitor .map-box { position:relative; height:100% }
+.admin .monitor .korea { position:absolute; inset:0; width:100%; height:100% }
+.admin .monitor .link { stroke:#235cda; stroke-width:1.6; stroke-linecap:round }
+.admin .monitor .link.dashed { stroke-dasharray:4 3 }
+.admin .monitor .link.on { stroke-width:3 }
+.admin .monitor .link.off { stroke:#b9c8ea }
+.admin .monitor .marker {
+  position:absolute; transform:translate(-50%,-50%); padding:0; min-width:0; border-radius:50%;
+  --state:#119a86; border:3px solid white; background:var(--state); box-shadow:0 2px 6px #10223d59; transition:transform .15s;
+}
+.admin .monitor .marker[data-state="주의"] { --state:#e08a1e }
+.admin .monitor .marker[data-state="위험"] { --state:#c63847 }
+.admin .monitor .marker.store { border-radius:4px }
+.admin .monitor .marker.on { border:4px solid #10223d }
+.admin .monitor .marker:hover { transform:translate(-50%,-50%) scale(1.15); background:var(--state) }
+.admin .monitor .marker-label {
+  position:absolute; pointer-events:none; white-space:nowrap;
+  font-size:11.5px; font-weight:700; color:#3b4d66; padding:1px 6px; border-radius:6px; background:#ffffffd9;
+}
+.admin .monitor .marker-label.on { color:#10223d }
+.admin .monitor .detail .top { align-items:flex-start }
+.admin .monitor .detail h2 { font-size:20px }
+.admin .monitor .kpis { margin:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+.admin .monitor .kpis div { background:#f6f8fc; border-radius:10px; padding:10px 12px }
+.admin .monitor .kpis dd { margin:2px 0 0; font-size:19px; font-weight:700 }
+.admin .monitor .kpis dd small { font-size:12px; font-weight:500 }
+.admin .monitor .alerts { list-style:none; margin:0; padding:0; max-height:230px; overflow-y:auto }
+.admin .monitor .alerts li { display:grid; grid-template-columns:auto minmax(0,1fr); gap:2px 10px; padding:9px 0; border-bottom:1px solid var(--line) }
+.admin .monitor .alerts .chip { grid-row:span 2; align-self:start }
+.admin .monitor .facility-table { min-width:1100px }
+.admin .monitor .facility-table td, .admin .monitor .facility-table th { padding:8px 12px }
+.admin .monitor .facility-table :is(th,td):is(:nth-child(2),:nth-child(3)) { text-align:left }
+.admin .monitor .facility-table tbody th { background:none }
+.admin .monitor .facility-table td:last-child, .admin .monitor .facility-table th:last-child { text-align:center }
+.admin .monitor .facility-table .strong { font-weight:700 }
+.admin .monitor .facility-table .bad { color:#c63847; font-weight:700 }
+.admin .monitor .facility-table tr.active { background:#eef4ff }
+.admin .monitor .link-button { border:none; background:none; padding:6px 0; min-height:36px; color:var(--blue); font-weight:700 }
+.admin .monitor .spark { display:flex; align-items:flex-end; gap:2px; height:26px; width:120px }
+.admin .monitor .spark i { flex:1; background:#a9bce6; border-radius:2px 2px 0 0 }
+.admin .monitor .spark i.today { background:#1d3f9e }
+
+/* 운영 계획 그리드 */
+.admin .plan .notice { margin:0; background:white; border:1px solid #c9d6f5; border-radius:12px; padding:13px 20px }
+.admin .plan .notice small { display:block; margin-top:2px }
+.admin .plan .board.two > :first-child { flex:3 1 640px }
+.admin .plan button.primary { background:#1d3f9e; color:white; border-color:#1d3f9e; font-weight:700 }
+.admin .plan .plan-table { min-width:900px; text-align:left }
+.admin .plan .plan-table th, .admin .plan .plan-table td { padding:6px 8px }
+.admin .plan .plan-table td:first-child { text-align:center; color:var(--muted) }
+.admin .plan .plan-table :is(input,select) { width:100%; box-sizing:border-box; border-color:transparent; background:transparent; min-height:36px }
+.admin .plan .plan-table :is(input,select):hover { border-color:#ccd7e6; background:white }
+.admin .plan .plan-table input[type=number] { text-align:right; min-width:96px }
+.admin .plan .plan-table td:nth-child(2) input { min-width:140px }
+.admin .plan .plan-table select { min-width:96px }
+.admin .plan .plan-table input[type=date] { min-width:136px }
+.admin .plan .plan-table tr.invalid { background:#fff7f8 }
+.admin .plan .plan-table [aria-invalid=true] { color:#b3263a; border-color:#e7a1ab }
+.admin .plan .remove { color:#b3263a; border-color:#f1c4ca; background:#fff5f6; min-width:40px; font-weight:700 }
+.admin .plan .warn { margin:0; font-size:13px; color:#b3263a; border-top:1px solid var(--line) }
+.admin .plan .card { display:flex; flex-direction:column; gap:10px }
+.admin .plan .card h2 { display:flex; align-items:baseline; gap:10px }
+.admin .plan .card h2 b { font-size:26px; color:#b9c8ea }
+.admin .plan .budget { display:flex; align-items:center; gap:18px; flex-wrap:wrap }
+.admin .plan .ring { position:relative; width:150px; height:150px }
+.admin .plan .ring svg { width:100%; height:100% }
+.admin .plan .ring > div { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center }
+.admin .plan .ring strong { font-size:30px; color:#1d3f9e }
+.admin .plan .ring span { font-size:12px; color:var(--muted) }
+.admin .plan :is(.ring,.gauge) .track { fill:none; stroke:#e7eefb; stroke-width:14 }
+.admin .plan :is(.ring,.gauge) .value { fill:none; stroke:#1d3f9e; stroke-width:14; stroke-linecap:round }
+.admin .plan .ring .value.over { stroke:#c63847 }
+.admin .plan .gauge { width:150px }
+.admin .plan .gauge .value { stroke:#119a86 }
+.admin .plan .gauge text { font-size:24px; font-weight:800; fill:#10223d }
+.admin .plan .row.start { justify-content:flex-start }
+.admin .plan .total { flex:1 1 140px; border:1.5px dashed #9fb6dc; border-radius:12px; padding:14px; display:grid; gap:4px }
+.admin .plan .total span { font-size:13px; color:var(--muted) }
+.admin .plan .total strong { font-size:22px; color:#1d3f9e }
+.admin .plan .charts { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)) }
+.admin .plan .gantt { display:grid; gap:8px; margin-top:4px }
+.admin .plan .gantt-row { display:grid; grid-template-columns:92px minmax(0,1fr); align-items:center; gap:8px }
+.admin .plan .gantt-row > span { font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.admin .plan .gantt .track {
+  position:relative; height:26px; border-radius:4px;
+  background:repeating-linear-gradient(to right,#f3f6fb 0 calc(100%/12 - 1px),#e3e9f3 calc(100%/12 - 1px) calc(100%/12));
+}
+.admin .plan .gantt .track i { position:absolute; top:3px; bottom:3px; border-radius:5px }
+.admin .plan .gantt .months > div { display:flex }
+.admin .plan .gantt .months small { flex:1; font-size:11px; text-align:center }
+.admin .plan .bubble-map { height:330px; display:flex; justify-content:center }
+.admin .plan .bubble-map svg { height:100%; width:auto }
+.admin .plan .bubble-map text { font-size:17px; font-weight:700; fill:white }
+.admin .plan .pie-row { display:flex; align-items:center; gap:16px; flex-wrap:wrap; flex:1 }
+.admin .plan .pie-row > svg, .admin .plan .donut { width:180px; height:180px }
+.admin .plan .donut { position:relative }
+.admin .plan .donut svg { width:100%; height:100% }
+.admin .plan .donut > div { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center }
+.admin .plan .legend-list { list-style:none; margin:0; padding:0; display:grid; gap:7px; font-size:13px }
+.admin .plan .legend-list li { display:flex; align-items:center; gap:8px }
+.admin .plan .legend-list i { width:11px; height:11px; border-radius:3px }
+.admin .plan .podium { flex:1; display:flex; align-items:flex-end; justify-content:center; gap:8px; min-height:220px }
+.admin .plan .podium > div { flex:1; max-width:120px; display:flex; flex-direction:column; align-items:center; gap:6px; text-align:center }
+.admin .plan .podium .step { width:100%; border-radius:8px 8px 0 0; display:flex; justify-content:center; padding-top:8px; font-size:30px; font-weight:800; background:#e3eafb; color:#1d3f9e }
+.admin .plan .podium .rank1 .step { height:130px; background:#1d3f9e; color:white }
+.admin .plan .podium .rank2 .step { height:96px }
+.admin .plan .podium .rank3 .step { height:70px }
+@media(max-width:600px){ .admin .monitor .map-frame { height:420px } }

@@ -22,7 +22,7 @@ Node.js 24 환경에서 `frontend/`로 이동해 최초 한 번 `npm ci`를 실�
 | 담당 | 경로 | 전용 디렉터리 | 작업 범위 |
 | --- | --- | --- | --- |
 | A · Level 1 | `/admin/network` | `src/admin/network/` | 거점 지도, 차량과 경로, 검색, 알림, 거점 요약 |
-| B · Level 4 | `/admin/analytics` | `src/admin/analytics/` | 지표 집계, 수요 추이와 예측, 이상 징후, 거점 비교 |
+| B · Level 4 | `/admin/analytics` | `src/admin/analytics/` | 하위 탭 3개: 분석 요약(`/admin/analytics`), 지도 연동 관제(`/monitor`), 운영 계획 그리드(`/plan`) |
 
 - 동일한 기준 커밋에서 각자 브랜치를 만들고 전용 디렉터리 안에 컴포넌트, 로직, 스타일을 추가합니다. 개별 테스트는 해당 디렉터리에 두고 서로의 화면 모듈을 직접 가져오지 않습니다.
 - 공통 메뉴는 `src/admin/AdminLayout.vue`, 스타일은 `admin.css`, 라우팅은 `src/router/index.js`에서 관리합니다. 공통 변경은 별도 PR로 조율합니다.
@@ -33,6 +33,7 @@ Node.js 24 환경에서 `frontend/`로 이동해 최초 한 번 `npm ci`를 실�
 - `roads.json`과 `network.json`은 [Geofabrik 대한민국 추출본](https://download.geofabrik.de/asia/south-korea.html)을 가공한 데이터로 © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright)이 적용됩니다. 2026-12-18 기준 주요 도로의 연결성과 일방통행을 반영해 거점을 도로 노드에 배치하고 도로 등급별 가중치와 최단 경로로 노선을 구성했습니다. 회전 제한, 공사, 실시간 교통은 반영하지 않으며 내비게이션 용도로 사용할 수 없습니다.
 - 네트워크에서 인천은 지역 물류센터로 분류하고 분석 연동 ID `WH-01`을 유지합니다. 강릉·천안·제주·서귀포는 네트워크 전용 예시로 분석 링크가 없습니다. 수요는 거점별 처리 수요이며 전국 합계에는 여러 거점에서 처리한 물량이 중복될 수 있습니다. 내일 수요는 최근 3일 평균입니다.
 - `npm run build:user`는 `dist_user/`에 쇼핑몰만, `npm run build:admin`은 `dist_admin/`에 관리자만 빌드합니다. 관리자 전용 도메인의 루트는 `/admin/network`로 연결됩니다. 기존 통합 모드와 [Nginx 전환 절차](../infra/nginx/README.md)를 구분합니다. 현재 관리자 시뮬레이션은 공개 화면이며 실제 데이터 연동 시 서버에서 관리자 권한을 검증해야 합니다.
+- 지도 연동 관제는 `simulation.js` 거점의 최근 7일 값 앞에 거점 ID로 고정한 난수 7일을 붙여 14일 추이를 보여 주고, 지도 경계와 좌표는 네트워크 화면의 `korea.json`·`routes.js`를 씁니다. 운영 계획 그리드의 계획 값과 물류비 예산(2억 5천만 원)은 시연용이며 화면에서만 바뀌고 저장되지 않습니다. 백엔드 분석 API를 연동할 때는 `dashboard_data.js`의 반환 형태만 맞춰 교체합니다.
 - 통합 확인은 원주 센터 선택 → 거점 데이터 분석 → 비교표의 원주 센터 클릭 순서로 진행합니다. 두 화면에서 같은 거점이 선택되어야 합니다.
 
 ### 배포 서버 구분 (`server_number.txt`)

@@ -1,5 +1,5 @@
 import { WebMercatorViewport } from '@deck.gl/core'
-import korea from './korea.json'
+import korea from './korea.json' with { type: 'json' }
 import roadsUrl from './roads.json?url'
 import { positions, regionForFeature, routes } from './routes'
 

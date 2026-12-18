@@ -16,7 +16,8 @@ import './admin.css'
         </strong>
         <nav aria-label="관리자 메뉴">
           <RouterLink v-for="(label, name) in {network:'전국 물류 네트워크', analytics:'데이터 분석'}"
-            :key="name" :to="{ name, query: { facility: getFacility($route.query.facility)?.id } }">
+            :key="name" :to="{ name, query: { facility: getFacility($route.query.facility)?.id } }"
+            :class="{ 'router-link-active': $route.path.startsWith(`/admin/${name}`) }">
             {{ label }}
           </RouterLink>
         </nav>
