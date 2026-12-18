@@ -2,6 +2,7 @@
 import { ref, computed, watch, onUnmounted } from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 const route=useRoute(),router=useRouter()
+import { searchProducts } from '../services/search'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
 import { products, stores, campaigns, categories } from '../services/catalog'
@@ -115,13 +116,42 @@ const stockSearch = ref(''),
 const key = (s) => s.toLowerCase().replaceAll(' ', '')
 const match = (p, s) => p.keywords.includes(key(s))
 const rank = (p) => (themes.전체.includes(p.id) ? themes.전체.indexOf(p.id) : 100 + p.id)
+const searchIds = ref(null)
+const searchStatus = ref('')
+watch(term, async (keyword, _, cleanup) => {
+  searchIds.value = null
+  searchStatus.value = ''
+  if (!keyword) return
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 10000)
+  let stale = false
+  cleanup(() => {
+    stale = true
+    clearTimeout(timer)
+    controller.abort()
+  })
+  searchStatus.value = 'loading'
+  try {
+    const ids = await searchProducts(keyword, controller.signal)
+    if (!stale) {
+      searchIds.value = ids
+      searchStatus.value = ''
+    }
+  } catch {
+    if (!stale) searchStatus.value = 'fallback'
+  } finally {
+    clearTimeout(timer)
+  }
+})
 const listing = computed(() => {
   const list = products.filter(
     (p) =>
       (group.value < 0 || p.group === group.value) &&
       (!sub.value || p.sub === sub.value) &&
       (!route.query.brand || p.brand === route.query.brand) &&
-      match(p, term.value) &&
+      (!term.value || (searchStatus.value === 'fallback'
+        ? match(p, term.value)
+        : searchIds.value?.has(p.id))) &&
       (view.value !== '찜한 상품' || likes.value.includes(p.id)),
   )
   if (view.value === '랭킹' && sort.value === '인기순') list.sort((a, b) => rank(a) - rank(b))
@@ -287,7 +317,7 @@ function place() {
         <form class="search" @submit.prevent="search(query)">
           <input
             type="search"
-            aria-label="상품 검색"
+            aria-label="상품 검색" maxlength="80"
             v-model="query"
             placeholder="상품명, 브랜드, 카테고리 검색"
 
@@ -402,6 +432,8 @@ function place() {
           {{ v || '전체' }}
         </button>
       </div>
+      <p v-if="searchStatus === 'loading'" role="status">상품을 검색하고 있어요.</p>
+      <p v-if="searchStatus === 'fallback'" role="status">검색 서버에 연결할 수 없어 기본 상품 목록에서 검색했어요.</p>
       <div class="grid">
         <article v-for="(p, i) in view === 'home' ? picks : listing" :key="p.id">
           <button class="card" @click="show('상품 상세', p)">
@@ -428,7 +460,7 @@ function place() {
           </button>
         </article>
       </div>
-      <div class="empty" v-if="!listing.length">
+      <div class="empty" v-if="!listing.length && searchStatus !== 'loading'" >
         {{ view === '찜한 상품' ? '아직 찜한 상품이 없어요.' : '조건에 맞는 상품이 없어요.'
         }}<button class="primary" @click="browse('전체 상품')">전체 상품 보기</button>
       </div>

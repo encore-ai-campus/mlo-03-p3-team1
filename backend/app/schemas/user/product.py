@@ -1,1 +1,5 @@
-# 상품 목록 및 상세 조회와 검색 요청과 응답의 Pydantic 모델을 정의합니다.
+from pydantic import BaseModel
+
+
+class SearchResults(BaseModel):
+    product_ids: list[int]
