@@ -1,9 +1,25 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { summarize } from '../src/admin/analytics/metrics.js'
+import { roadTurn, routeLength, travel } from '../src/admin/network/drive_motion.js'
 import { places, placesIn, positions, regionForFeature, regionOf, regions, routes } from '../src/admin/network/routes.js'
 import korea from '../src/admin/network/korea.json' with { type: 'json' }
 import { facilities, getFacility } from '../src/admin/shared/simulation.js'
+
+test('주행 거리는 미터 기준이며 정지와 도착 시 차량은 이동하지 않는다', () => {
+  assert.ok(routes.every(t => routeLength(t.path) > 0))
+  assert.ok(Math.abs(routeLength([[127,37],[127,37.01]]) - 1112) < 1)
+  assert.equal(travel(80,100,0).distance,80)
+  assert.ok(travel(80,100,1).distance > 80)
+  assert.deepEqual(travel(99,100,1),{distance:100,kph:0})
+})
+
+test('화면 좌표의 좌우 회전과 직진, 중복 지점을 구별한다', () => {
+  assert.ok(roadTurn([0,1],[0,0],[1,0]) > 0)
+  assert.ok(roadTurn([0,1],[0,0],[-1,0]) < 0)
+  assert.equal(roadTurn([0,1],[0,0],[0,-1]),0)
+  assert.equal(roadTurn([0,1],[0,1],[1,0]),0)
+})
 
 test('지도와 분석이 동일한 거점 ID를 사용한다', () => {
   assert.equal(new Set(facilities.map(p => p.id)).size, facilities.length)

@@ -91,3 +91,28 @@
   .command h1 {font-size:19px}
   .command h1 small {display:inline;color:var(--accent);font-size:11px}
 }
+
+/* Driving and map modes share the same controls and visual hierarchy. */
+.admin:has(.command) header {background:#080e1c}
+.admin:has(.command) .brand svg path:first-child {fill:#bcdcff}
+.admin:has(.command) .brand svg path:nth-child(2) {fill:#4d96ff}
+.admin:has(.command) nav .router-link-active {border-color:#72aeff}
+.admin:has(.command) .demo {color:#afccf7}
+.admin .command {--accent:#8ac1ff;--glass:#0d1525ed;--muted:#b9c6da}
+.command .modes {position:absolute;top:24px;right:24px;z-index:4;display:flex;gap:3px;background:#080e1dcc;border:1px solid #ffffff24;padding:5px;border-radius:36px;backdrop-filter:blur(16px)}
+.command .modes button {background:transparent;display:flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:30px;padding:9px 16px;font-size:13px;font-weight:600;color:#dbe6f7}
+.command .modes button[aria-pressed=true] {background:#f4f7ff;color:#101d34}
+.command .modes button:hover {background:#437dd0;color:white}
+.command .modes button:disabled {opacity:.45;cursor:default}
+.command .atlas .nav-tools {top:96px}
+.command .entries .follow {background:#2968bd;color:white}
+.command .fallback {position:absolute;right:26px;top:78px;z-index:1;font-size:12px}
+.admin .command.driving {height:calc(100dvh - 63px);min-height:510px;padding:0;overflow:hidden;display:block}
+@media(max-width:859px){
+  .admin .command.driving {height:calc(100dvh - 57px)}
+  .command .modes {top:12px;right:50%;transform:translateX(50%);width:max-content;max-width:98%}
+  .command .modes button {padding:8px 12px;gap:5px;font-size:12px}
+  .command .atlas .nav-tools {top:72px}
+  .command .navigator .atlas .nav-tools {top:10px}
+}
+@media(max-width:370px){ .command .modes button {padding:7px} }
