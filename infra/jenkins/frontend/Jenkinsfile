@@ -272,6 +272,7 @@ LABELS
                     . infra/jenkins/frontend/node_runtime.sh
                     cd frontend
                     npm ci
+                    npm run build:admin
                     # DNS, TLS 및 두 가상 호스트를 준비한 뒤에만 분리 빌드를 사용한다.
                     case "${OMNI_SPLIT_FRONTEND:-false}" in
                         true)
@@ -296,13 +297,21 @@ LABELS
                 }
             }
         }
+        stage('Deploy admin') {
+            when { expression { env.COLORS != 'skip' } }
+            steps {
+                script {
+                    ha('inspect','none')
+                    def admin = load 'infra/jenkins/frontend/admin/deploy.groovy'
+                    admin.publish()
+                    sh 'bash infra/jenkins/frontend/check_admin.sh frontend/dist_admin/index.html'
+                }
+            }
+        }
         stage('Deploy labelled servers') {
             when { expression { env.COLORS != 'skip' } }
             steps {
                 script {
-                    if (env.OMNI_SPLIT_FRONTEND == 'true') {
-                        sh 'bash infra/jenkins/frontend/check_admin.sh'
-                    }
                     ha('inspect','none')
                     def inactive = readInactiveColor()
                     if (!(inactive in ['blue','green'])) { error('Unexpected stats') }
@@ -392,9 +401,7 @@ OMNI_DEPLOY
                         }
                         if (!live && completed.size() == 0) {
                             stage("Switch to ${color} with rollback") {
-                                if (env.OMNI_SPLIT_FRONTEND == 'true') {
-                                    sh 'bash infra/jenkins/frontend/check_admin.sh'
-                                }
+                                sh 'bash infra/jenkins/frontend/check_admin.sh frontend/dist_admin/index.html'
                                 ha('switch',env.TARGET_IP)
                                 echo "Verified HTTPS www.omni.o-r.kr -> ${env.DEST} ${env.RELEASE}"
                             }
