@@ -1,0 +1,123 @@
+# 프론트엔드 Jenkins 자동 배포
+
+GitHub PR이 `main`에 머지되면 Jenkins 작업 `mlo-01/frontend`(`192.168.0.251:8080`)가 머지된 PR의 라벨을 확인합니다.
+라벨에 맞는 Nginx 서버에 Vue 빌드 결과를 배포하고, 필요하면 HAProxy(`192.168.0.124`) 트래픽을 전환합니다.
+
+| PR 라벨 | 배포 대상 (Publish Over SSH 이름) |
+| --- | --- |
+| `🖥️ Frontend` + `🔵 Blue` | `mlo-01-nginx-blue` (Nginx-01, `192.168.0.125`) |
+| `🖥️ Frontend` + `🟢 Green` | `mlo-01-nginx-green` (Nginx-02, `192.168.0.126`) |
+| `🖥️ Frontend` + `🔵 Blue` + `🟢 Green` | 대기 서버 배포 → 트래픽 전환 → 기존 활성 서버 배포 |
+| 그 외 | 빌드·배포하지 않음 (빌드 설명에 `Frontend + Blue/Green 라벨 없음 · 배포 생략` 표시) |
+
+| 배포 대상 | 순서와 HAProxy 트래픽 |
+| --- | --- |
+| 대기 서버 한 대 | 배포 → 검증 → 그 서버로 전환 |
+| 활성 서버 한 대 | 트래픽을 받는 상태에서 배포 → 도메인 응답까지 검증. 전환하지 않음 |
+| blue와 green 모두 | ① 대기 서버 배포·검증 → ② 대기 서버로 전환 → ③ 기존 활성 서버 배포·검증 |
+| 배포 실패 | 해당 서버를 직전 파일로 복구하고, 그 뒤 단계는 진행하지 않음 |
+
+라벨 이름은 이모지까지 정확히 일치해야 합니다. backend 작업처럼 영문 단어만 보지 않습니다.
+PR마다 따로 판단하므로 다른 PR의 라벨이 섞이지 않습니다. 예를 들어 Backend+Blue PR은 프론트엔드 배포 대상이 아닙니다.
+
+## Jenkins 작업 설정
+
+2026-12-18부터 backend 작업과 같이 **Pipeline script from SCM**으로 이 폴더의 `Jenkinsfile`을 읽습니다.
+
+| 항목 | 값 |
+| --- | --- |
+| Definition | Pipeline script from SCM |
+| SCM / Repository URL | Git / `https://github.com/encore-ai-campus/mlo-03-p3-team1` |
+| Credentials | 없음 (공개 저장소) |
+| Branch Specifier | `*/main` |
+| Script Path | `infra/jenkins/frontend/Jenkinsfile` |
+| Lightweight checkout | 사용 |
+
+- 배포 스크립트를 바꾸려면 `Jenkinsfile`을 수정해 PR로 머지합니다. Jenkins 화면에서 직접 고치지 않습니다.
+- 빌드 콘솔 첫 부분에 `Obtained infra/jenkins/frontend/Jenkinsfile from git …`이 보이면 저장소 파일로 실행된 것입니다.
+- 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline
+- Publish Over SSH 서버: `mlo-01-nginx-blue`, `mlo-01-nginx-green`, `mlo-01-haproxy`(root, backend 작업과 같이 사용)
+
+## 파일
+
+| 파일 | 역할 |
+| --- | --- |
+| `Jenkinsfile` | PR 라벨 조회, Vue 빌드, Nginx 배포·검증, HAProxy 트래픽 전환 |
+| `test_labels.py` | `Jenkinsfile`의 라벨 판단 코드를 꺼내 실행하는 테스트 (`python infra/jenkins/frontend/test_labels.py`) |
+
+## 배포 흐름
+
+1. **빌드 시작**: `main`에 새 커밋이 생기면 GitHub 웹훅(`githubPush`)이나 5분마다 저장소 확인(`pollSCM`)으로 빌드가 시작됩니다. 빌드는 동시에 하나만 실행됩니다.
+2. **Checkout main**: `main`을 체크아웃하고 릴리스 이름 `<커밋>-<빌드번호>`를 정합니다.
+3. **Select frontend PR labels**: 직전 성공 빌드 이후 `main`에 들어온 커밋(first-parent, 최대 20개)마다 GitHub API `GET /repos/{저장소}/commits/{커밋}/pulls`를 인증 없이 호출해, 머지된 PR의 라벨로 배포 대상을 정합니다.
+4. **Vue build**
+   - Node.js 20.19+, 22.12+, 24+ 중 하나를 찾습니다. 없으면 Node 22.24.0을 내려받아 SHA-256을 확인한 뒤 사용합니다.
+   - `npm ci`, `npm run build`를 실행합니다.
+   - `dist/index.html` 끝에 `<!-- omni <릴리스> -->`를 붙이고, 이 파일의 SHA-256을 `HTML_HASH`로 기록합니다.
+   - 업로드할 때는 `index.html`을 `omni-<릴리스>.html`이라는 이름으로 보냅니다.
+5. **Deploy labelled servers**: HAProxy stats(`http://192.168.0.124:9000/stats;csv`)에서 `nginx-server`의 대기 서버(`MAINT`)를 확인해 배포 순서를 정합니다. 그다음 서버마다 아래 단계를 실행합니다.
+
+| 단계 | 내용 |
+| --- | --- |
+| `Check <색>` | HAProxy 상태를 다시 확인하고, 대상 서버의 IP 일치, `/var/www/html` 쓰기 권한, 심볼릭 링크 없음, `nginx -t`, nginx 동작 여부를 확인 |
+| `Deploy <색>` | 업로드 파일의 해시 확인 → `server_number.txt` 생성 → 현재 파일 백업 → `cp -R`로 덮어쓰기 → `omni-<릴리스>.html`을 `index.html`로 교체 → 서버 안에서 모든 파일 응답 비교. 실패하면 백업으로 복구 |
+| `Verify <색>` | Jenkins에서 대상 서버로 `dist`의 모든 파일을 요청해 빌드 결과와 같은지 비교 |
+| `Switch to <색> with rollback` | 대기 서버에 처음 배포했을 때만 실행. 아래 [HAProxy 트래픽 전환](#haproxy-트래픽-전환) 참고 |
+
+6. **빌드 설명 기록**: 두 서버를 모두 배포하면 빌드 설명에 배포 서버와 배포 후 응답 서버를 남깁니다. HAProxy 상태를 읽지 못하면 `확인 불가 (서버)`로 남깁니다.
+   - 예: `PR #38 -> mlo-01-vue-blue, mlo-01-vue-green (배포) | mlo-01-vue-blue (서버)`
+
+배포는 기존 파일을 지우지 않고 덮어쓰기만 합니다. 저장소에서 삭제한 파일은 서버에 그대로 남습니다.
+
+### 서버 번호 파일 (`server_number.txt`)
+
+`Deploy` 단계에서 서버 IP를 보고 `/var/www/html/server_number.txt`를 `서버번호 IP뒷자리` 형식으로 만듭니다.
+
+| 서버 | 내용 |
+| --- | --- |
+| Nginx-01 (`192.168.0.125`) | `1 125` |
+| Nginx-02 (`192.168.0.126`) | `2 126` |
+
+프론트엔드가 이 파일을 읽어 브라우저 탭 제목(`(OMNI #1 · .125)`)과 홈 화면 번호(`1`)를 표시합니다. 자세한 내용은 [`frontend/README.md`](../../../frontend/README.md#배포-서버-구분-server_numbertxt)를 참고하세요.
+배포할 때마다 다시 만들므로 서버에서 직접 고치지 않습니다.
+
+## HAProxy 트래픽 전환
+
+Publish Over SSH `mlo-01-haproxy`(root)에서 Python 스크립트를 heredoc으로 실행합니다. 스크립트 파일은 서버에 올리지 않습니다.
+
+- `/etc/haproxy/haproxy.cfg`의 `backend nginx-server`에 `Nginx-01`, `Nginx-02` 두 서버가 있고, 그중 한 대에만 `disabled`가 붙어 있어야 합니다. 형식이 다르면 실패합니다.
+- 배포를 시작할 때 현재 상태를 `/run/omni-frontend-<릴리스>.json`에 기록합니다. 단계마다 이 기록과 비교해서, 그사이 상태가 바뀌었으면 `Stale plan`으로 중단합니다.
+- 전환 순서
+  1. 기존 활성 서버, 도메인, 대상 서버의 HTML을 비교해 대상 서버만 새 버전인지 확인
+  2. `haproxy.cfg.omni-<ns>.bak` 백업 생성 후 `disabled` 위치를 바꾼 설정을 `haproxy -c`로 검사
+  3. 설정 교체, `systemctl reload haproxy`
+  4. 도메인 응답이 새 HTML 해시와 같은지, HTML에 `Cache-Control: no-store`가 붙는지 확인 (최대 10번)
+  5. 실패하면 백업 설정으로 되돌리고 기존 서버 응답까지 확인한 뒤 빌드를 실패 처리
+- `nginx-server` 백엔드에 캐시 규칙이 없으면 전환할 때 함께 넣습니다. HTML은 `no-store`, 그 외 파일은 `no-cache`이고, `/assets/` 밖의 조건부 요청 헤더는 지웁니다.
+- backend 작업도 같은 HAProxy 설정을 바꾸므로 `/run/omni-frontend.lock`과 상태 파일로 동시에 수정하지 않게 합니다. backend 쪽 동작은 [`../backend/README.md`](../backend/README.md#haproxy-트래픽-전환)를 참고하세요.
+
+## 배포 확인
+
+```sh
+curl http://192.168.0.125/server_number.txt                       # 1 125
+curl http://192.168.0.126/server_number.txt                       # 2 126
+curl -s http://192.168.0.125/ | grep -o '<!-- omni [^ ]* -->'     # 배포된 커밋-빌드 번호
+```
+
+- 도메인(`https://www.omni.o-r.kr/`)으로 접속하면 현재 활성 서버가, IP로 접속하면 그 서버가 응답합니다.
+- 배포 대상 없이 Jenkins 설정만 확인하려면 Frontend 라벨이 없는 PR이 마지막으로 머지된 상태에서 "지금 빌드"를 실행합니다. `Vue build`와 `Deploy labelled servers`는 건너뜁니다.
+
+## 변경 이력
+
+| 날짜 | PR | 내용 |
+| --- | --- | --- |
+| 2026-12-18 | #32 | PR 라벨로 Nginx 배포 대상 선택 및 검증 (`Jenkinsfile`, `test_labels.py` 추가) |
+| 2026-12-18 | #35 | 배포 때 서버별 `server_number.txt`(`1`/`2`) 생성 |
+| 2026-12-18 | #36 | `server_number.txt` 내용을 `1 125` / `2 126`으로 변경 (탭 제목에 IP 뒷자리 표시) |
+| 2026-12-18 | #37 | Jenkins 화면에만 있던 변경(`readInactiveColor()` 분리, 배포 후 빌드 설명 기록)을 저장소에 반영 |
+| 2026-12-18 | – | Jenkins 작업을 Pipeline script에서 Pipeline script from SCM으로 전환 (빌드 #31 시험 실행, #32 배포 확인) |
+
+### Jenkins 작업 설정 되돌리기
+
+SCM 방식에 문제가 생기면 Jenkins 작업 설정에서 Definition을 **Pipeline script**로 바꾸고, `main`의 `Jenkinsfile` 내용을 붙여 넣습니다.
+이렇게 붙여 넣은 뒤에는 저장소 변경이 반영되지 않습니다. 문제를 해결하면 다시 SCM 방식으로 돌려 둡니다.
