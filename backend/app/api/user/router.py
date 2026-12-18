@@ -1,1 +1,6 @@
-# /api/v1/user 경로에 사용자 API를 통합합니다.
+from fastapi import APIRouter
+
+from .auth import router as auth_router
+
+router = APIRouter()
+router.include_router(auth_router, prefix="/auth")

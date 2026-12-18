@@ -1,1 +1,8 @@
-# 회원 관련 SQL을 SQLAlchemy text()로 작성하고 전달받은 연결에서 실행합니다.
+from sqlalchemy import Connection, text
+
+
+def insert_customer(connection: Connection, email: str, digest: str) -> None:
+    connection.execute(
+        text("INSERT INTO customer_accounts (email, password_hash) VALUES (:email, :digest)"),
+        {"email": email, "digest": digest},
+    )

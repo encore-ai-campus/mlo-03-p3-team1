@@ -3,3 +3,5 @@ uvicorn
 python-dotenv
 SQLAlchemy>=2.0,<3
 PyMySQL
+argon2-cffi
+email-validator
