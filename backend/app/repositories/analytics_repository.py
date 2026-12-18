@@ -130,3 +130,19 @@ def fetch_daily_stockouts(conn: Connection, condition: AnalyticsFilter) -> list[
         ORDER BY store_facility_id, stat_date
     """
     return _fetch(conn, sql, _params(condition))
+
+
+def fetch_facility_directory(conn: Connection, condition: AnalyticsFilter) -> list[dict[str, Any]]:
+    # 거점별 비교용: 조회 기간에 집계 데이터가 있는 거점과 유형·지역
+    sql = f"""
+        SELECT facility_id, MAX(facility_type) AS facility_type, MAX(region) AS region
+        FROM (
+            SELECT facility_id, facility_type, region FROM analytics_facility_daily WHERE {_FACILITY_FILTER}
+            UNION
+            SELECT facility_id, facility_type, region FROM analytics_delivery_daily WHERE {_FACILITY_FILTER}
+            UNION
+            SELECT facility_id, facility_type, region FROM analytics_demand_daily WHERE {_FACILITY_FILTER}
+        ) facilities
+        GROUP BY facility_id
+    """
+    return _fetch(conn, sql, _params(condition))

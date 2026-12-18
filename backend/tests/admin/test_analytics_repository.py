@@ -159,3 +159,42 @@ def test_anomalies_service_detects_throughput_spike(engine):
     result = AnalyticsService(engine).get_anomalies(AnalyticsFilter(start_date=DAY, end_date=DAY, facility_id="DC-09"))
 
     assert [(item.anomaly_type, item.detected_on) for item in result.items] == [("THROUGHPUT_SPIKE", DAY)]
+
+
+def test_facility_directory_sql_lists_facilities_with_type(engine):
+    with engine.connect() as conn:
+        rows = repository.fetch_facility_directory(conn, condition())
+        central = repository.fetch_facility_directory(conn, condition(facility_type=FacilityType.CENTRAL_DC))
+
+    assert {row["facility_id"]: row["facility_type"] for row in rows} == {"DC-01": "CENTRAL_DC", "DC-02": "REGIONAL_DC"}
+    assert [row["facility_id"] for row in central] == ["DC-01"]
+
+
+def test_summary_service_sums_before_ratio(engine):
+    summary = AnalyticsService(engine).get_summary(condition())
+
+    assert (summary.outbound_quantity, summary.work_hours) == (5510, 90.0)
+    assert summary.outbound_per_hour == 61.22  # 5510 / 90, 거점별 생산성의 평균이 아님
+    assert (summary.total_shipments, summary.delayed_shipments, summary.delay_rate) == (500, 9, 0.018)
+    assert (summary.requested_quantity, summary.fulfilled_quantity, summary.fill_rate) == (440, 270, 0.6136)
+    assert summary.forecast_date == DAY + timedelta(days=3)
+    assert summary.forecast_quantity == 50.0  # 마지막 7일 이동평균 (150 + 0 + 200) / 7, 데이터 없는 날은 0
+    assert summary.critical_anomalies >= 2
+
+
+def test_summary_service_returns_none_without_data(engine):
+    empty = AnalyticsService(engine).get_summary(condition(region="제주"))
+
+    assert (empty.outbound_per_hour, empty.delay_rate, empty.fill_rate, empty.forecast_quantity) == (None,) * 4
+    assert (empty.critical_anomalies, empty.warning_anomalies) == (0, 0)
+
+
+def test_facility_comparison_service_merges_metrics(engine):
+    items = AnalyticsService(engine).get_facility_comparison(condition()).items
+
+    assert [item.facility_id for item in items] == ["DC-01", "DC-02"]  # 중앙센터 → 지역센터 순
+    dc01, dc02 = items
+    assert (dc01.outbound_quantity, dc01.outbound_per_hour, dc01.delay_rate) == (4000, 66.67, 0.0)
+    assert dc01.forecast_quantity is not None
+    assert (dc02.delay_rate, dc02.critical_anomalies, dc02.forecast_quantity) == (0.45, 1, None)
+    assert dc02.fill_rate is None  # 매장 지표는 센터에 없음

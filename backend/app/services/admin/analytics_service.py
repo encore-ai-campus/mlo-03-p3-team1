@@ -13,7 +13,9 @@ from ...schemas.admin.analytics import (
     AnalyticsResult,
     AnomalyItem,
     DeliveryDelayItem,
+    AnalyticsSummary,
     DemandForecastItem,
+    FacilityComparisonItem,
     FacilityProductivityItem,
     ReplenishmentEfficiencyItem,
 )
@@ -22,7 +24,9 @@ from . import analytics_calculator as calc
 MAX_PERIOD_DAYS = 366
 MAX_FORECAST_HISTORY_DAYS = 90
 MAX_FORECAST_HORIZON_DAYS = 30
+SUMMARY_FORECAST_HISTORY_DAYS = 14  # 요약·비교의 다음 날 예측에 쓰는 최근 실적 일수
 SEVERITY_ORDER = {"CRITICAL": 0, "WARNING": 1}
+FACILITY_TYPE_ORDER = {"CENTRAL_DC": 0, "REGIONAL_DC": 1, "HUB": 2, "TERMINAL": 3, "STORE": 4}
 
 
 def _to_date(value: Any) -> date:
@@ -129,6 +133,91 @@ class AnalyticsService:
                 for offset, value in enumerate(forecasts)
             )
         return AnalyticsResult(filter=condition, items=items)
+
+    def get_summary(self, condition: AnalyticsFilter) -> AnalyticsSummary:
+        # 화면 상단 지표: 조회 조건 전체를 합산한 뒤 비율을 계산한다. (거점별 비율의 평균이 아님)
+        self._validate_period(condition, MAX_PERIOD_DAYS)
+        with self._engine.begin() as conn:
+            productivity = repository.fetch_facility_productivity(conn, condition)
+            delivery = repository.fetch_delivery_delays(conn, condition)
+            replenishment = repository.fetch_replenishment_efficiency(conn, condition)
+        outbound = sum(int(row["outbound_quantity"]) for row in productivity)
+        work_hours = sum(float(row["work_hours"]) for row in productivity)
+        shipments = sum(int(row["total_shipments"]) for row in delivery)
+        delayed = sum(int(row["delayed_shipments"]) for row in delivery)
+        requested = sum(int(row["requested_quantity"]) for row in replenishment)
+        fulfilled = sum(int(row["fulfilled_quantity"]) for row in replenishment)
+
+        forecasts = self._next_day_forecasts(condition)
+        anomalies = self.get_anomalies(condition).items
+        return AnalyticsSummary(
+            filter=condition,
+            outbound_quantity=outbound,
+            work_hours=round(work_hours, 2),
+            outbound_per_hour=calc.safe_ratio(outbound, work_hours, digits=2),
+            total_shipments=shipments,
+            delayed_shipments=delayed,
+            delay_rate=calc.safe_ratio(delayed, shipments),
+            requested_quantity=requested,
+            fulfilled_quantity=fulfilled,
+            fill_rate=calc.safe_ratio(fulfilled, requested),
+            forecast_date=condition.end_date + timedelta(days=1),
+            forecast_quantity=round(sum(forecasts.values()), 2) if forecasts else None,
+            critical_anomalies=sum(item.severity == "CRITICAL" for item in anomalies),
+            warning_anomalies=sum(item.severity == "WARNING" for item in anomalies),
+        )
+
+    def get_facility_comparison(self, condition: AnalyticsFilter) -> AnalyticsResult[FacilityComparisonItem]:
+        # 거점별 비교 표: 거점 유형 순(중앙센터 → 매장), 같은 유형은 facility_id 순
+        self._validate_period(condition, MAX_PERIOD_DAYS)
+        with self._engine.begin() as conn:
+            directory = repository.fetch_facility_directory(conn, condition)
+            productivity = {row["facility_id"]: row for row in repository.fetch_facility_productivity(conn, condition)}
+            delivery = {row["facility_id"]: row for row in repository.fetch_delivery_delays(conn, condition)}
+            replenishment_rows = repository.fetch_replenishment_efficiency(conn, condition)
+
+        replenishment: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+        for row in replenishment_rows:
+            store = replenishment[row["store_facility_id"]]
+            for key in ("requested_quantity", "fulfilled_quantity", "completed_count", "total_lead_time_hours"):
+                store[key] += float(row[key])
+
+        forecasts = self._next_day_forecasts(condition)
+        anomaly_counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        for anomaly in self.get_anomalies(condition).items:
+            anomaly_counts[anomaly.facility_id][anomaly.severity] += 1
+
+        items = []
+        for facility in directory:
+            facility_id = facility["facility_id"]
+            prod, deli, repl = productivity.get(facility_id), delivery.get(facility_id), replenishment.get(facility_id)
+            items.append(
+                FacilityComparisonItem(
+                    facility_id=facility_id,
+                    facility_type=facility["facility_type"],
+                    region=facility["region"],
+                    outbound_quantity=int(prod["outbound_quantity"]) if prod else None,
+                    outbound_per_hour=calc.safe_ratio(prod["outbound_quantity"], prod["work_hours"], digits=2)
+                    if prod else None,
+                    delay_rate=calc.safe_ratio(deli["delayed_shipments"], deli["total_shipments"]) if deli else None,
+                    fill_rate=calc.safe_ratio(repl["fulfilled_quantity"], repl["requested_quantity"]) if repl else None,
+                    avg_lead_time_hours=calc.safe_ratio(repl["total_lead_time_hours"], repl["completed_count"], digits=2)
+                    if repl else None,
+                    forecast_quantity=forecasts.get(facility_id),
+                    critical_anomalies=anomaly_counts[facility_id]["CRITICAL"],
+                    warning_anomalies=anomaly_counts[facility_id]["WARNING"],
+                )
+            )
+        items.sort(key=lambda item: (FACILITY_TYPE_ORDER.get(item.facility_type or "", 99), item.facility_id))
+        return AnalyticsResult(filter=condition, items=items)
+
+    def _next_day_forecasts(self, condition: AnalyticsFilter) -> dict[str, float]:
+        # end_date 기준 최근 실적으로 다음 날 수요를 거점별로 예측한다.
+        history = condition.model_copy(
+            update={"start_date": condition.end_date - timedelta(days=SUMMARY_FORECAST_HISTORY_DAYS - 1)}
+        )
+        result = self.get_demand_forecast(history, horizon_days=1)
+        return {item.facility_id: item.forecast_quantity for item in result.items if item.forecast_quantity is not None}
 
     def get_anomalies(self, condition: AnalyticsFilter) -> AnalyticsResult[AnomalyItem]:
         self._validate_period(condition, MAX_PERIOD_DAYS)

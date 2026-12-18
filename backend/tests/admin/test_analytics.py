@@ -20,6 +20,7 @@ FETCHERS = [
     "fetch_daily_outbound",
     "fetch_daily_delivery",
     "fetch_daily_stockouts",
+    "fetch_facility_directory",
 ]
 
 
@@ -38,7 +39,16 @@ def use_fake_service(fake_engine, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "path", ["facility-productivity", "delivery-delays", "replenishment-efficiency", "demand-forecast", "anomalies"]
+    "path",
+    [
+        "summary",
+        "facility-comparison",
+        "facility-productivity",
+        "delivery-delays",
+        "replenishment-efficiency",
+        "demand-forecast",
+        "anomalies",
+    ],
 )
 def test_each_analysis_endpoint_passes_filter(client, use_fake_service, path):
     response = client.get(
@@ -93,3 +103,13 @@ def test_demand_forecast_limits_history_period(fake_engine):
         AnalyticsService(fake_engine).get_demand_forecast(condition)
 
     assert exc_info.value.code == "PERIOD_TOO_LONG"
+
+
+def test_summary_response_without_data(client, use_fake_service):
+    response = client.get(f"{BASE_URL}/summary", params=PERIOD)
+
+    data = response.json()["data"]
+    assert response.status_code == 200
+    assert data["forecast_date"] == "2026-12-19"
+    assert (data["outbound_per_hour"], data["delay_rate"], data["fill_rate"]) == (None, None, None)
+    assert (data["critical_anomalies"], data["warning_anomalies"]) == (0, 0)

@@ -70,3 +70,36 @@ class AnomalyItem(BaseModel):
     metric_value: float  # 판단에 쓴 값 (출고량, 지연율, 결품 수)
     baseline: float | None = None  # 비교 기준 (처리량 급변: 직전 기간 평균)
     description: str
+
+
+class AnalyticsSummary(BaseModel):
+    # 화면 상단 핵심 지표(KPI)와 이상 징후 건수. 값이 없으면 None
+    filter: AnalyticsFilter
+    outbound_quantity: int
+    work_hours: float
+    outbound_per_hour: float | None = None  # 처리 생산성 = 출고량 / 작업 인시
+    total_shipments: int
+    delayed_shipments: int
+    delay_rate: float | None = None  # 배송 지연율 = 지연 건수 / 전체 건수
+    requested_quantity: int
+    fulfilled_quantity: int
+    fill_rate: float | None = None  # 재고 보충률 = 충족 수량 / 요청 수량
+    forecast_date: date  # end_date 다음 날
+    forecast_quantity: float | None = None  # 예상 수요 합계
+    critical_anomalies: int
+    warning_anomalies: int
+
+
+class FacilityComparisonItem(BaseModel):
+    # 거점별 비교 표 한 행. 거점 이름은 물류 네트워크 API의 facility_id로 매칭한다.
+    facility_id: str
+    facility_type: str | None = None
+    region: str | None = None
+    outbound_quantity: int | None = None
+    outbound_per_hour: float | None = None
+    delay_rate: float | None = None
+    fill_rate: float | None = None  # 매장만 값이 있음
+    avg_lead_time_hours: float | None = None  # 매장만 값이 있음
+    forecast_quantity: float | None = None  # 다음 날 예상 수요
+    critical_anomalies: int = 0
+    warning_anomalies: int = 0
