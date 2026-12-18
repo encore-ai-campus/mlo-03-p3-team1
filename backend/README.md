@@ -1,4 +1,4 @@
-## 백엔드 README.md 파일 1 (전환 스크립트 테스트 단계 확인)
+## 백엔드 README.md 파일 1 (Blue 배포 머지 테스트)
 # FastAPI 백엔드
 
 현재 구현된 API는 HAProxy가 사용하는 `GET /health` 하나입니다.
