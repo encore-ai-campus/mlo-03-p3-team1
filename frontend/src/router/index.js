@@ -7,8 +7,7 @@ export default createRouter({
     { path: '/', name: 'home', component: Home },
     {
       path: '/admin',
-      // 관리자 권한 API가 준비되기 전에는 개발 서버에서만 시뮬레이션을 제공한다.
-      beforeEnter: () => import.meta.env.DEV || { name: 'home' },
+      // 현재는 공개 시뮬레이션이며 실제 관리자 데이터 연동 시 권한 검증이 필요하다.
       component: () => import('../admin/AdminLayout.vue'),
       children: [
         { path: '', redirect: { name: 'network' } },
