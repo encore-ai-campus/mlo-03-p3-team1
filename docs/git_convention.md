@@ -42,7 +42,10 @@
 | `feature/product-api` | 기능 개발 |
 | `fix/database-connection` | 오류 수정 |
 | `docs/readme` | 문서 작성 |
+| `docs/meetings` | 회의록 작성·수정 전용 (고정 브랜치) |
 | `infra/haproxy-setup` | 인프라 구축 (추가 제안) |
+
+> 회의록(`meetings/` 디렉터리)의 작성·수정·변경은 반드시 `docs/meetings` 브랜치에서 작업한다. 회의록 작업용 브랜치를 별도로 새로 만들지 않는다.
 
 
 ## 4. 파일 및 디렉터리 네이밍 규칙
