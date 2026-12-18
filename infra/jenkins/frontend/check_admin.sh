@@ -9,5 +9,9 @@ for suffix in 125 126; do
     grep -Eq '<!-- omni-admin [a-f0-9]{40}-[0-9]+ -->' "$temp/$suffix"
 done
 cmp "$temp/125" "$temp/126"
+# A matching pair can still be stale. Jenkins supplies this build's marked HTML.
+if (( $# )); then
+    cmp "$1" "$temp/125"
+fi
 curl --noproxy '*' -fsS --max-time 10 "https://$host/" -o "$temp/public"
 cmp "$temp/125" "$temp/public"

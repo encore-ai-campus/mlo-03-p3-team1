@@ -1,11 +1,13 @@
 # 프론트엔드 Jenkins 자동 배포
 
-도메인 분리 시 [Nginx 전환 절차](../../nginx/README.md)를 먼저 확인합니다. 기존 작업은 `OMNI_SPLIT_FRONTEND=true`일 때 사용자 전용 빌드를 배포하며, 미설정 시 기존 통합 빌드를 유지합니다. 관리자 전용 수동 작업은 `infra/jenkins/frontend/admin/Jenkinsfile`을 사용합니다. 두 작업은 같은 시간에 실행하지 않습니다.
+배포 전에 [Nginx 전환 절차](../../nginx/README.md)에 따라 두 서버의 관리자 전용 루트와 관리자 HTTPS를 준비합니다. `Frontend`와 색상 라벨이 있는 PR을 병합하면 같은 커밋에서 관리자 앱을 한 번 빌드해 양쪽 서버에 먼저 배포합니다. 아래 표의 색상은 쇼핑몰 배포 대상입니다.
+
+`OMNI_SPLIT_FRONTEND=true`이면 쇼핑몰에 사용자 전용 빌드를 배포하고, 미설정 시 기존 통합 빌드를 유지합니다. 두 경우 모두 관리자 자동 배포가 실행됩니다. 관리자만 복구할 때는 `infra/jenkins/frontend/admin/Jenkinsfile`로 수동 실행합니다. 자동 작업과 수동 작업은 동시에 실행하지 않습니다.
 
 GitHub PR이 `main`에 머지되면 Jenkins 작업 `mlo-01/frontend`(`192.168.0.251:8080`)가 머지된 PR의 라벨을 확인합니다.
 라벨에 맞는 Nginx 서버에 Vue 빌드 결과를 배포하고, 필요하면 HAProxy(`192.168.0.124`) 트래픽을 전환합니다.
 
-| PR 라벨 | 배포 대상 (Publish Over SSH 이름) |
+| PR 라벨 | 쇼핑몰 배포 대상 (Publish Over SSH 이름) |
 | --- | --- |
 | `🖥️ Frontend` + `🔵 Blue` | `mlo-01-nginx-blue` (Nginx-01, `192.168.0.125`) |
 | `🖥️ Frontend` + `🟢 Green` | `mlo-01-nginx-green` (Nginx-02, `192.168.0.126`) |
@@ -17,7 +19,7 @@ GitHub PR이 `main`에 머지되면 Jenkins 작업 `mlo-01/frontend`(`192.168.0.
 | 대기 서버 한 대 | 배포 → 검증 → 그 서버로 전환 |
 | 활성 서버 한 대 | 트래픽을 받는 상태에서 배포 → 도메인 응답까지 검증. 전환하지 않음 |
 | blue와 green 모두 | ① 대기 서버 배포·검증 → ② 대기 서버로 전환 → ③ 기존 활성 서버 배포·검증 |
-| 배포 실패 | 해당 서버를 직전 파일로 복구하고, 그 뒤 단계는 진행하지 않음 |
+| 배포 실패 | 이후 단계를 중단합니다. 각 서버의 배포 스크립트에서 검증 실패 시 해당 서버의 진입 파일을 복구합니다. |
 
 라벨 이름은 이모지까지 정확히 일치해야 합니다. backend 작업처럼 영문 단어만 보지 않습니다.
 PR마다 따로 판단하므로 다른 PR의 라벨이 섞이지 않습니다. 예를 들어 Backend+Blue PR은 프론트엔드 배포 대상이 아닙니다.
@@ -46,6 +48,9 @@ PR마다 따로 판단하므로 다른 PR의 라벨이 섞이지 않습니다. �
 | --- | --- |
 | `Jenkinsfile` | PR 라벨 조회, Vue 빌드, Nginx 배포·검증, HAProxy 트래픽 전환 |
 | `test_labels.py` | `Jenkinsfile`의 라벨 판단 코드를 꺼내 실행하는 테스트 (`python infra/jenkins/frontend/test_labels.py`) |
+| `admin/deploy.groovy` | 자동·수동 작업 공용 관리자 파일 해시 생성 및 대기 → 활성 서버 게시 |
+| `test_pipeline.groovy` | 저장소 루트에서 `groovy infra/jenkins/frontend/test_pipeline.groovy`로 실행하는 Jenkins 단계 모의 테스트 |
+| `test_check_admin.sh` | `bash infra/jenkins/frontend/test_check_admin.sh`로 실행하는 관리자 구버전 차단 테스트 |
 
 ## 배포 흐름
 
@@ -54,10 +59,11 @@ PR마다 따로 판단하므로 다른 PR의 라벨이 섞이지 않습니다. �
 3. **Select frontend PR labels**: 직전 성공 빌드 이후 `main`에 들어온 커밋(first-parent, 최대 20개)마다 GitHub API `GET /repos/{저장소}/commits/{커밋}/pulls`를 인증 없이 호출해, 머지된 PR의 라벨로 배포 대상을 정합니다.
 4. **Vue build**
    - Node.js 20.19+, 22.12+, 24+ 중 하나를 찾습니다. 없으면 Node 22.24.0을 내려받아 SHA-256을 확인한 뒤 사용합니다.
-   - `npm ci`, `npm run build`를 실행합니다.
+   - `npm ci` 후 `npm run build:admin`과 쇼핑몰 빌드(`npm run build:user` 또는 `npm run build`)를 실행합니다.
    - `dist/index.html` 끝에 `<!-- omni <릴리스> -->`를 붙이고, 이 파일의 SHA-256을 `HTML_HASH`로 기록합니다.
    - 업로드할 때는 `index.html`을 `omni-<릴리스>.html`이라는 이름으로 보냅니다.
-5. **Deploy labelled servers**: HAProxy stats(`http://192.168.0.124:9000/stats;csv`)에서 `nginx-server`의 대기 서버(`MAINT`)를 확인해 배포 순서를 정합니다. 그다음 서버마다 아래 단계를 실행합니다.
+5. **Deploy admin** 단계에서 대기 서버와 활성 서버에 차례로 `dist_admin`을 배포합니다. 두 서버와 `https://admin.omni.o-r.kr/`의 HTML을 이번 빌드의 릴리스 표시가 들어간 HTML과 비교합니다. 실패 시 쇼핑몰 배포와 트래픽 전환을 중단합니다. 이미 성공한 관리자 배포는 유지되므로 실패 원인을 해결한 뒤 다시 실행해 버전을 맞춥니다.
+6. **Deploy labelled servers** 단계에서 HAProxy stats(`http://192.168.0.124:9000/stats;csv`)의 대기 서버(`MAINT`)를 확인해 쇼핑몰 배포 순서를 정합니다. 전환 직전에도 관리자 HTML을 다시 확인합니다.
 
 | 단계 | 내용 |
 | --- | --- |
@@ -66,7 +72,7 @@ PR마다 따로 판단하므로 다른 PR의 라벨이 섞이지 않습니다. �
 | `Verify <색>` | Jenkins에서 대상 서버로 `dist`의 모든 파일을 요청해 빌드 결과와 같은지 비교 |
 | `Switch to <색> with rollback` | 대기 서버에 처음 배포했을 때만 실행. 아래 [HAProxy 트래픽 전환](#haproxy-트래픽-전환) 참고 |
 
-6. **빌드 설명 기록**: 두 서버를 모두 배포하면 빌드 설명에 배포 서버와 배포 후 응답 서버를 남깁니다. HAProxy 상태를 읽지 못하면 `확인 불가 (서버)`로 남깁니다.
+7. **빌드 설명 기록**: 두 서버를 모두 배포하면 빌드 설명에 배포 서버와 배포 후 응답 서버를 남깁니다. HAProxy 상태를 읽지 못하면 `확인 불가 (서버)`로 남깁니다.
    - 예: `PR #38 -> mlo-01-vue-blue, mlo-01-vue-green (배포) | mlo-01-vue-blue (서버)`
 
 배포는 기존 파일을 지우지 않고 덮어쓰기만 합니다. 저장소에서 삭제한 파일은 서버에 그대로 남습니다.
@@ -107,7 +113,7 @@ curl -s http://192.168.0.125/ | grep -o '<!-- omni [^ ]* -->'     # 배포된 �
 ```
 
 - 도메인(`https://www.omni.o-r.kr/`)으로 접속하면 현재 활성 서버가, IP로 접속하면 그 서버가 응답합니다.
-- 배포 대상 없이 Jenkins 설정만 확인하려면 Frontend 라벨이 없는 PR이 마지막으로 머지된 상태에서 "지금 빌드"를 실행합니다. `Vue build`와 `Deploy labelled servers`는 건너뜁니다.
+- 검사 범위에 배포 라벨 조합이 있는 PR이 없으면 `Vue build`, `Deploy admin`, `Deploy labelled servers`를 모두 건너뜁니다.
 
 ## 변경 이력
 

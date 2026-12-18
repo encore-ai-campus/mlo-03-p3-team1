@@ -1,0 +1,78 @@
+// Run from the repository root with Groovy. Never execute SSH, shell or HTTP calls.
+def simulate(String labels, String standby, String failure = '', boolean manual = false) {
+    def trace = []
+    def vars = new Binding([
+        env: [BUILD_NUMBER:'42'], currentBuild:[currentResult:'SUCCESS'], any:'any', scm:[:]
+    ])
+    def shell = new GroovyShell(vars)
+    shell.classLoader.parseClass('package hudson; class AbortException extends Exception {}')
+    def enabled = true
+    def record = { String step ->
+        trace << step
+        if (step == failure || (failure == 'recheck' && step == 'verify' && trace.count('verify') == 2)) {
+            throw new IllegalStateException(failure)
+        }
+    }
+    ['pipeline','stages','script'].each { name -> vars[name] = { Closure body -> body() } }
+    ['agent','options','triggers','echo','checkout'].each { name -> vars[name] = { arg -> [:] } }
+    vars.deleteDir = { -> }
+    vars.error = { message -> throw new IllegalStateException(message) }
+    vars.stage = { name, body -> enabled = true; body() }
+    vars.expression = { body -> body() }
+    vars.when = { body -> enabled = body() }
+    vars.steps = { body -> if (enabled) body() }
+    vars.load = { path -> shell.evaluate(new File(path)) }
+    vars.readFile = { path -> new File(path).getText('UTF-8') }
+    vars.sh = { arg ->
+        def cmd = arg instanceof Map ? arg.script : arg
+        if (cmd == 'git rev-parse HEAD') return 'a'*40
+        if (cmd.contains('def select(prs)')) return labels
+        if (cmd.contains('npm ci')) {
+            assert cmd.contains('npm run build:admin')
+            record('build')
+        }
+        if (cmd.startsWith('sha256sum ')) return 'b'*64
+        if (cmd.contains('inactive_color.py')) return standby
+        if (cmd.contains('check_admin.sh')) {
+            assert cmd.endsWith(' frontend/dist_admin/index.html')
+            record('verify')
+        }
+    }
+    vars.sshTransfer = { args -> args }
+    vars.sshPublisherDesc = { args -> args }
+    vars.sshPublisher = { args ->
+        def target = args.publishers.first()
+        def transfer = target.transfers.first()
+        def color = target.configName.tokenize('-').last()
+        if (transfer.sourceFiles == 'frontend/dist_admin/**') {
+            assert transfer.removePrefix == 'frontend/dist_admin'
+            assert transfer.remoteDirectory == "omni-admin-${vars.env.RELEASE}"
+            assert transfer.execCommand.contains("bash -s -- 192.168.0.")
+            assert args.failOnError && !args.continueOnError
+            record("admin-${color}")
+        } else if (transfer.sourceFiles == 'omni-upload/**') {
+            record("www-${color}")
+        } else if (transfer.execCommand.contains('admin.sock switch ')) {
+            record('switch')
+        }
+    }
+    try {
+        shell.evaluate(new File('infra/jenkins/frontend/' + (manual ? 'admin/' : '') + 'Jenkinsfile'))
+        assert !failure
+    } catch (IllegalStateException ex) {
+        assert failure && ex.message == failure
+    }
+    return trace
+}
+
+assert simulate('skip','blue') == []
+assert simulate('green|#60','blue') == ['build','admin-blue','admin-green','verify','www-green']
+assert simulate('blue|#60','blue') == ['build','admin-blue','admin-green','verify','www-blue','verify','switch']
+assert simulate('blue,green|#60','green') == ['build','admin-green','admin-blue','verify','www-green','verify','switch','www-blue']
+assert simulate('blue|#60','blue','admin-blue') == ['build','admin-blue']
+assert simulate('blue|#60','blue','admin-green') == ['build','admin-blue','admin-green']
+assert simulate('blue|#60','blue','verify') == ['build','admin-blue','admin-green','verify']
+assert simulate('blue|#60','blue','recheck') == ['build','admin-blue','admin-green','verify','www-blue','verify']
+assert simulate('blue|#60','unknown','Unexpected HAProxy state') == ['build']
+assert simulate('','green','',true) == ['build','admin-green','admin-blue']
+println 'Pipeline simulations passed'
