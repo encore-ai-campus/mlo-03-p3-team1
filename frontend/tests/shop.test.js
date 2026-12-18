@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { categories, products, stores } from '../src/services/catalog.js'
+import { categories, products, stores } from '../src/stores/services/catalog.js'
 
 test('각 카테고리에서 인기 상품 6개를 표시할 수 있다', () => {
   assert.equal(categories.length, 11)

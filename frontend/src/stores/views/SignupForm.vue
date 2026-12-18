@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue'
-import { signup } from '../../services/signup'
+import { signup } from '../services/signup'
 
 defineEmits(['home'])
 const email = ref('')

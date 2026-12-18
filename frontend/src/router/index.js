@@ -1,4 +1,4 @@
-import Home from '../views/home/BeautyShop.vue'
+import Home from '../stores/views/BeautyShop.vue'
 import { createRouter, createWebHistory } from 'vue-router'
 
 export default createRouter({
