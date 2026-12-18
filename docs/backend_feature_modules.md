@@ -125,6 +125,23 @@ API(라우터) → 서비스 → Repository → MariaDB
 집계 테이블 적재(원본 → 일별 집계)는 원본 ERD 확정 후 배치로 구현하고, 확장 시 Spark Batch Gold 결과로 대체합니다.
 테이블 초안은 **승인 전 운영 DB에 적용하지 않으며**, 테스트에서는 SQLite 메모리 DB에 실행해 SQL을 검증합니다.
 
+#### 분석 더미 데이터 생성 (`backend/scripts/seed_analytics.py`)
+
+회의록 기준 거점 9곳(중앙 센터 1, 지역 센터 3, 허브 1, 터미널 1, 매장 3)과 SKU 10개로 일별 집계 데이터를 만듭니다.
+거점 ID는 프론트 시뮬레이션 데이터와 같습니다(`DC-01` 등). 요일 패턴(물류 주말 감소, 매장 주말 증가), 완만한 증가 추세, 무작위 변동을 넣고,
+이상 감지 확인용 데이터(대구 센터 출고량 급증, 원주 센터 배송 지연 집중, 강남 매장 결품)를 기본으로 포함합니다.
+
+```sh
+cd backend
+python -m scripts.seed_analytics                              # 생성 요약만 출력 (DB 변경 없음)
+python -m scripts.seed_analytics --output analytics_seed.sql  # INSERT SQL 파일 생성 (기간 내 DELETE 후 INSERT, 재실행 가능)
+python -m scripts.seed_analytics --apply                      # backend/.env의 DB에 적재
+python -m scripts.seed_analytics --days 30 --end-date 2026-12-18 --seed 7 --no-anomalies
+```
+
+- 같은 `--seed`와 기간이면 항상 같은 데이터가 나옵니다.
+- `--apply`는 분석 테이블이 없으면 중단합니다. 스크립트는 테이블을 만들지 않습니다(테이블 생성은 승인 후).
+
 기능 A Repository는 ERD 확정 전이라 SQL 없이 빈 결과를 반환합니다(`TODO` 표시).
 응답 필드는 초안이며 프론트 관리자 화면(`frontend/src/admin/`)의 시뮬레이션 데이터 구조를 참고했습니다. 지표 산식과 ERD가 확정되면 각 담당자가 자기 스키마에서 수정합니다.
 테이블 생성 SQL은 ERD 확정 후 **팀 승인을 받고** 작성·적용합니다.
