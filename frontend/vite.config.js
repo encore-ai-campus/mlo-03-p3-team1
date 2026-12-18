@@ -6,5 +6,14 @@ export default defineConfig(({ mode }) => ({
   publicDir: mode === 'admin' ? false : 'public',
   build: {
     outDir: ['user', 'admin'].includes(mode) ? `dist_${mode}` : 'dist',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          // Cache Three.js independently of changes to the driving scene.
+          if (id.endsWith('/three/build/three.core.js')) return 'three_core'
+          if (id.endsWith('/three/build/three.module.js')) return 'three_renderer'
+        },
+      },
+    },
   },
 }))

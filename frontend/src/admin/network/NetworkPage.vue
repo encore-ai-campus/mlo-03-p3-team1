@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { format, getFacility } from '../shared/simulation'
 import NetworkMap from './NetworkMap.vue'
+import DriveView from './DriveView.vue'
 import { findPlace, places, placesIn, regionOf, regions, routesIn } from './routes'
 import './network.css'
 
@@ -16,6 +17,13 @@ const to = ref('')
 const speed = ref(matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1)
 const tab = ref('거점')
 const focus = ref(null)
+const mode = ref(regionOf(route.query.facility) ? '지도' : '주행')
+const driving = ref(null)
+const unavailable = ref(false)
+function follow(trip) {
+  driving.value = trip.vehicle
+  mode.value = '주행'
+}
 const region = computed(() => regionOf(route.query.facility))
 const selected = computed(() => findPlace(route.query.facility) ?? findPlace('DC-01'))
 const local = computed(() => region.value ? placesIn(region.value) : places)
@@ -23,6 +31,9 @@ const visible = computed(() => local.value.filter(p => !type.value || p.type ===
 const matches = computed(() => places.filter(p => p.name.includes(search.value.trim()) ||
   p.id.includes(search.value.trim().toUpperCase())).slice(0,50))
 const fleet = computed(() => routesIn(region.value))
+const activeTrip = computed(() => fleet.value.find(t => t.vehicle === driving.value) ?? fleet.value[0])
+const progress = ref(.31)
+watch(activeTrip, () => { progress.value = .31 })
 const origins = computed(() => [...new Set(fleet.value.map(t => t.from))])
 const destinations = computed(() => [...new Set(fleet.value.filter(t => !from.value || t.from.id === from.value).map(t => t.to))])
 const trips = computed(() => fleet.value.filter(t =>
@@ -34,7 +45,7 @@ const list = ref()
 function clearFocus() {
   focus.value = null
   from.value = to.value = ''
-  nextTick(() => map.value.fit())
+  nextTick(() => map.value?.fit())
 }
 function select(id) {
   search.value = ''
@@ -44,6 +55,7 @@ function select(id) {
   router.push({name:'network',query:id ? { facility:id } : {}})
 }
 function track(t) {
+  driving.value = t.vehicle
   tab.value = '운송'
   focus.value = t
   from.value = t.from.id
@@ -55,6 +67,7 @@ function changeTab(value) {
   tab.value = value
 }
 watch(region, () => {
+  mode.value = '지도'
   type.value = from.value = to.value = ''
   focus.value = null
   tab.value = '거점'
@@ -66,7 +79,24 @@ watch([tab,region,type], () => { if (list.value) list.value.scrollTop = 0 })
 </script>
 
 <template>
-  <section class="command">
+  <section class="command" :class="{driving:mode!=='지도'}">
+    <div class="modes" aria-label="화면 선택">
+      <button v-for="name in ['주행','분할','지도','조용히']" :key="name" :aria-pressed="mode===name"
+        :disabled="unavailable && name!=='지도'" @click="mode=name">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path v-if="name==='주행'" d="M3 21 8 3M21 21 16 3M12 4V9M12 14V20"/>
+          <path v-else-if="name==='분할'" d="M2 4H22V20H2ZM14 4V20"/>
+          <path v-else-if="name==='지도'" d="M2 6 9 3 15 6 22 3V18L15 21 9 18 2 21ZM9 3V18M15 6V21"/>
+          <path v-else d="M21 14A9 9 0 0 1 10 3 9 9 0 1 0 21 14Z"/>
+        </svg>
+        {{name}}
+      </button>
+    </div>
+    <DriveView v-if="mode!=='지도'" :mode="mode" :trip="activeTrip" :fleet="fleet"
+      v-model:speed="speed" v-model:progress="progress" @vehicle="driving=$event" @map="mode='지도'"
+      @unavailable="unavailable=true; mode='지도'"/>
+    <template v-else>
+    <span v-if="unavailable" class="fallback" role="status">3D 주행을 사용할 수 없어 지도로 표시합니다.</span>
     <NetworkMap ref="map" :region="region" :places="visible" :selected="selected"
       :trips="trips" :speed="speed" :focus="focus" @region="select($event.hub)"
       @select="select" @track="track"/>
@@ -137,6 +167,7 @@ watch([tab,region,type], () => { if (list.value) list.value.scrollTop = 0 })
             </select>
           </div>
           <button v-if="from||to" class="return" @click="clearFocus">← 전체 운송 경로</button>
+          <button v-if="focus && !unavailable" class="follow" @click="follow(focus)">{{focus.vehicle}} 주행 보기 →</button>
           <button class="trip" v-for="t in trips" :key="t.vehicle" @click="track(t)">
             <small>{{t.vehicle}} · {{t.label}}</small>{{t.from.name}} → {{t.to.name}}
           </button>
@@ -169,5 +200,6 @@ watch([tab,region,type], () => { if (list.value) list.value.scrollTop = 0 })
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
       · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen Terrain</a>
     </div>
+    </template>
   </section>
 </template>

@@ -4,7 +4,7 @@ import { along, lanes, loadHighways, national, provinces, sites, truckSprite } f
 import { findPlace, regionOf, regions } from './routes'
 import terrainUrl from './terrain.webp'
 
-const props = defineProps(['region', 'places', 'trips', 'selected', 'speed', 'focus'])
+const props = defineProps(['region', 'places', 'trips', 'selected', 'speed', 'focus', 'progress'])
 const emit = defineEmits(['select', 'region', 'track'])
 const root = ref()
 const base = ref()
@@ -54,13 +54,15 @@ function fit(animate = true) {
   const usable = width - (small.value ? 60 : 450)
   minScale = Math.min(usable / Math.abs(national[1][0]-national[0][0]),
     (height-55) / Math.abs(national[1][1]-national[0][1]))
-  const points = props.region ? props.region.ids.map(id => sites.get(id)) : national
+  const points = props.focus ? lanes.get(props.focus.vehicle).points
+    : props.region ? props.region.ids.map(id => sites.get(id)) : national
   const xs = points.map(p => p[0])
   const ys = points.map(p => p[1])
   const dx = Math.max(...xs) - Math.min(...xs)
   const dy = Math.max(...ys) - Math.min(...ys)
   if (small.value) minScale = Math.min(minScale, Math.max(.12,(width/2-110)/450))
-  const k = props.region ? Math.max(minScale, Math.min(usable/(dx+75),(height-96)/(dy+72))) : minScale
+  const k = props.focus ? Math.min(26, (usable-20)/(dx+8), (height-100)/(dy+8))
+    : props.region ? Math.max(minScale, Math.min(usable/(dx+75),(height-96)/(dy+72))) : minScale
   move({ x:cx-(Math.min(...xs)+dx/2)*k, y:cy-(Math.min(...ys)+dy/2)*k, k }, animate)
 }
 function zoom(factor, point = center(), animate = true) {
@@ -158,7 +160,7 @@ function drawFleet() {
     const lane = lanes.get(t.vehicle)
     if (!props.focus && lane.length*k < 36) continue
     const seed = Number(t.vehicle.slice(3))
-    const d = ((seed*.618 + elapsed/Math.max(8,lane.length/13)) % 1) * lane.length
+    const d = (props.progress ?? ((seed*.618 + elapsed/Math.max(8,lane.length/13)) % 1)) * lane.length
     const [a,b] = along(lane,d)
     const [u,v] = along(lane, Math.max(0,d-5/k))
     const [s,r] = along(lane, Math.min(lane.length,d+5/k))
@@ -243,17 +245,9 @@ function up(e) {
   if (region && region !== props.region) emit('region',region)
 }
 watch(() => props.region, () => { hover = null; fit() })
-watch(() => [props.places,props.trips,props.focus,props.selected], () => {
-  draw()
-  if (props.focus) {
-    const points = lanes.get(props.focus.vehicle).points
-    const xs = points.map(p => p[0]), ys = points.map(p => p[1])
-    const [cx,cy] = center()
-    const k = Math.min(26,(width-(small.value?80:450))/(Math.max(...xs)-Math.min(...xs)+8),
-      (height-120)/(Math.max(...ys)-Math.min(...ys)+8))
-    move({ x:cx-(Math.max(...xs)+Math.min(...xs))*k/2, y:cy-(Math.max(...ys)+Math.min(...ys))*k/2, k })
-  }
-})
+watch(() => props.progress, drawFleet)
+watch(() => props.focus, () => fit())
+watch(() => [props.places,props.trips,props.selected], draw)
 watch(() => props.selected, p => {
   if (!props.region || props.focus || p.id === props.region.hub) return
   const [cx,cy] = center()
