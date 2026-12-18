@@ -1,0 +1,37 @@
+# TLS 및 /api/ 처리는 HAProxy webserver에서 담당한다.
+# 기존 IP 기반 상태 점검은 사용자 서버에서 처리한다.
+server {
+    listen 80 default_server;
+    server_name www.omni.o-r.kr;
+    root /var/www/html;
+    index index.html index.htm;
+
+    # 인증서와 두 관리자 호스트 검증 후에만 기존 링크를 전환한다.
+    @LEGACY_ADMIN@
+
+    location = /api { return 404; }
+    location ^~ /api/ { return 404; }
+    location ^~ /omni-admin- { return 404; }
+    location ^~ /omni-stage- { return 404; }
+    location ~ ^/(assets|shop|images)/ { try_files $uri =404; }
+    location = /server_number.txt { try_files $uri =404; }
+    location = /index.html { try_files $uri =404; }
+    location / { try_files $uri $uri/ /index.html; }
+
+    error_page 500 502 503 504 /50x.html;
+    location = /50x.html { root html; }
+}
+
+server {
+    listen 80;
+    server_name admin.omni.o-r.kr;
+    root @ADMIN_ROOT@; # omni-admin
+    index index.html;
+
+    location = /api { return 404; }
+    location ^~ /api/ { return 404; }
+    location ~ ^/(assets|shop|images)/ { try_files $uri =404; }
+    location = /server_number.txt { try_files $uri =404; }
+    location = /index.html { try_files $uri =404; }
+    location / { try_files $uri $uri/ /index.html; }
+}
