@@ -5,10 +5,11 @@ from enum import StrEnum
 
 
 class FacilityType(StrEnum):
-    WAREHOUSE = "WAREHOUSE"  # 창고: 상품 보관, 재고 관리
-    DISTRIBUTION_CENTER = "DISTRIBUTION_CENTER"  # 물류센터: 입고·주문 처리·포장·출고
-    HUB = "HUB"  # 허브: 물품 분류 및 재운송 (판매 가능 재고 없음)
-    TERMINAL = "TERMINAL"  # 배송 터미널: 지역별 고객 배송 출발지 (판매 가능 재고 없음)
+    # 2026-12-18 회의록 기준 거점 유형. 창고는 거점이 아니라 물류센터 내부 보관 구역으로 다룬다.
+    CENTRAL_DC = "CENTRAL_DC"  # 중앙 물류센터: 대량 보관, 지역 센터·매장 공급, 온라인 출고
+    REGIONAL_DC = "REGIONAL_DC"  # 지역 물류센터: 지역 재고 보관, 온라인 출고, 매장 보충
+    HUB = "HUB"  # 택배 허브: 택배 분류 및 터미널로 재운송 (판매 가능 재고 없음)
+    TERMINAL = "TERMINAL"  # 지역 배송 터미널: 지역별 고객 배송 출발지 (판매 가능 재고 없음)
     STORE = "STORE"  # 오프라인 매장: 판매 및 매장 재고
 
 

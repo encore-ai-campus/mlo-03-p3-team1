@@ -18,10 +18,10 @@
 | --- | --- | --- |
 | API | `app/api/admin/logistics_network.py` | `app/api/admin/analytics.py` |
 | 스키마 | `app/schemas/admin/logistics_network.py` | `app/schemas/admin/analytics.py` |
-| 서비스 | `app/services/admin/logistics_network_service.py` | `app/services/admin/analytics_service.py` |
+| 서비스 | `app/services/admin/logistics_network_service.py` | `app/services/admin/analytics_service.py`, `analytics_calculator.py` |
 | Repository | `app/repositories/logistics_network_repository.py` | `app/repositories/analytics_repository.py` |
 | SQL (테이블 초안) | `backend/sql/modules/logistics_network.sql` | `backend/sql/modules/analytics.sql` |
-| 테스트 | `backend/tests/admin/test_logistics_network.py` | `backend/tests/admin/test_analytics.py` |
+| 테스트 | `backend/tests/admin/test_logistics_network.py` | `backend/tests/admin/test_analytics*.py` |
 | API 경로 | `/api/v1/admin/logistics-network/*` | `/api/v1/admin/analytics/*` |
 
 - 각 개발자는 **자기 소유 파일만** 수정합니다. 엔드포인트 추가도 소유 파일 안에서만 합니다.
@@ -35,7 +35,7 @@
 | --- | --- |
 | `app/main.py`, `app/api/router.py` | 앱 생성, 예외 처리기·라우터 등록 |
 | `app/api/admin/router.py` | 두 기능 라우터 등록 (이미 등록되어 있어 보통 수정할 일이 없습니다) |
-| `app/common/enums.py` | 공유 값: `FacilityType`(WAREHOUSE, DISTRIBUTION_CENTER, HUB, TERMINAL, STORE), `AlertLevel`(NORMAL, WARNING, CRITICAL), `TransportType` |
+| `app/common/enums.py` | 공유 값: `FacilityType`(CENTRAL_DC, REGIONAL_DC, HUB, TERMINAL, STORE — 2026-12-18 회의록 기준), `AlertLevel`(NORMAL, WARNING, CRITICAL), `TransportType` |
 | `app/core/config.py` | 환경변수 설정 (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`) |
 | `app/core/exceptions.py` | `AppException`, `InvalidRequestException`(400), `NotFoundException`(404), `ConflictException`(409) |
 | `app/common/response.py` | 공통 성공 응답 `ApiResponse`, `ok()` |
@@ -62,7 +62,7 @@
 | 소유 | 테이블 |
 | --- | --- |
 | 기능 A | `facilities`, `facility_capabilities`, `transport_routes`, `route_points`, `vehicles`, `transport_trips`, `trip_stops`, `vehicle_location_events` |
-| 기능 B | 분석 전용 집계 테이블 (예: 일별 시설 지표, 배송 지연 집계, 수요 예측 결과, 이상 감지 기록) |
+| 기능 B | `analytics_facility_daily`, `analytics_delivery_daily`, `analytics_replenishment_daily`, `analytics_demand_daily` (분석 전용 일별 집계) |
 | 기타 (기존 판매·WMS) | `products`, `skus`, `product_lots`, `inventory`, `orders`, `shipments`, `stock_transfers` 등 |
 
 ## 4. 계층 규칙 (`backend/AGENTS.md`와 동일)
@@ -92,8 +92,8 @@ API(라우터) → 서비스 → Repository → MariaDB
 | 메서드 | 경로 | 설명 |
 | --- | --- | --- |
 | GET | `/overview` | 지도 상단 요약 (물류 거점 수, 운행 중 차량, 처리 지연) |
-| GET | `/facilities?facility_type=&region=&keyword=&include_children=` | 지도 마커 목록. 기본값은 내부 창고(`parent_facility_id` 있음) 제외 |
-| GET | `/facilities/{facility_id}` | 시설 상세 (없으면 404) |
+| GET | `/facilities?facility_type=&region=&keyword=` | 지도 마커 목록 (창고는 거점이 아니라 센터 내부 보관 구역이므로 포함되지 않음) |
+| GET | `/facilities/{facility_id}` | 시설 상세 (없으면 404). `has_detail_view`는 중앙·지역 물류센터만 `true` |
 | GET | `/facilities/{facility_id}/summary` | 시설 선택 패널 (보유 재고, 오늘 입고·출고) |
 | GET | `/routes?origin_facility_id=&destination_facility_id=` | 운송 경로와 좌표 배열 (출발=도착이면 400) |
 | GET | `/vehicles?status=` | 차량 목록과 최신 위치 |
@@ -101,17 +101,50 @@ API(라우터) → 서비스 → Repository → MariaDB
 ### 기능 B: `/api/v1/admin/analytics`
 
 공통 조회 조건: `start_date`, `end_date`(필수), `facility_id`, `facility_type`, `region`.
-기간이 거꾸로면 400(`INVALID_PERIOD`), 366일 이상이면 400(`PERIOD_TOO_LONG`). 수요 예측은 최대 90일입니다.
+기간이 거꾸로면 400(`INVALID_PERIOD`), 366일 이상이면 400(`PERIOD_TOO_LONG`).
 
-| 메서드 | 경로 | 설명 |
+| 메서드 | 경로 | 설명 | 산식 |
+| --- | --- | --- | --- |
+| GET | `/summary` | 화면 상단 지표 4개(처리 생산성, 배송 지연율, 재고 보충률, 다음 날 예상 수요)와 이상 징후 위험·주의 건수 | 조회 조건 전체를 먼저 합산한 뒤 비율 계산(거점별 비율의 평균 아님). 예상 수요는 `end_date` 기준 최근 14일 실적의 7일 이동평균을 거점별로 구해 합산. 데이터가 없으면 `null` |
+| GET | `/facility-comparison` | 거점별 비교 표 (유형 순: 중앙센터 → 지역센터 → 허브 → 터미널 → 매장) | 거점별 처리량·생산성·지연율, 매장은 보충률·평균 리드타임, 다음 날 예상 수요, 이상 징후 건수. 해당 지표가 없는 거점은 `null`. 거점 이름은 물류 네트워크 API의 `facility_id`로 매칭 |
+| GET | `/facility-productivity` | 물류센터별 생산성 (시간당 출고량 높은 순) | 시간당 출고량 = 출고량 ÷ 작업 인시, 평균 처리 시간 = 총 처리 분 ÷ 처리 주문 |
+| GET | `/delivery-delays` | 배송 지연 (지연율 높은 순) | 지연율 = 지연 건수 ÷ 전체 건수, 평균 지연 = 총 지연 분 ÷ 지연 건수 |
+| GET | `/replenishment-efficiency` | 매장 재고 조달 효율 (충족률 낮은 순). `facility_id`는 매장 또는 공급 센터와 일치 | 충족률 = 충족 수량 ÷ 요청 수량, 평균 리드타임 = 총 리드타임 ÷ 완료 건수 |
+| GET | `/demand-forecast?horizon_days=&sku_id=` | 시설별 일자 실제 수요 + 예측 수요 | `start_date~end_date`(최대 90일)는 과거 실적, `end_date` 다음 날부터 `horizon_days`(1~30, 기본 7)일 예측. 최근 7일 이동평균 |
+| GET | `/anomalies` | 이상 상황 (심각도·최신순) | 아래 기준 |
+
+이상 감지 기준 (`services/admin/analytics_calculator.py` 상수, 팀 합의 후 조정):
+
+| 유형 | 기준 | 심각도 |
 | --- | --- | --- |
-| GET | `/facility-productivity` | 물류센터별 생산성 (출고량 ÷ 작업 인시, 입출고량, 평균 처리 시간) |
-| GET | `/delivery-delays` | 배송 지연 (전체·지연 건수, 지연율) |
-| GET | `/replenishment-efficiency` | 매장 재고 조달 효율 (충족률, 리드타임, 결품) |
-| GET | `/demand-forecast` | 시설별(선택 시 SKU별) 일자 실제 수요와 예측 수요 |
-| GET | `/anomalies` | 이상 상황 (운송 지연, 시설 과부하, 재고 부족) |
+| `THROUGHPUT_SPIKE` / `THROUGHPUT_DROP` | 일 출고량을 직전 7일과 비교한 z 점수 | \|z\| ≥ 2.5 WARNING, ≥ 3.5 CRITICAL |
+| `DELIVERY_DELAY` | 일 배송 10건 이상인 거점의 지연율 | ≥ 20% WARNING, ≥ 40% CRITICAL |
+| `STOCKOUT` | 매장 일 결품 건수 | 1건 이상 WARNING, 5건 이상 CRITICAL |
 
-Repository는 ERD 확정 전이라 SQL 없이 빈 결과를 반환합니다(`TODO` 표시).
+데이터 출처: 분석 전용 일별 집계 테이블(`backend/sql/modules/analytics.sql` 초안,
+`analytics_facility_daily`, `analytics_delivery_daily`, `analytics_replenishment_daily`, `analytics_demand_daily`).
+기능 A 테이블을 조인하지 않도록 `facility_type`, `region`을 집계 테이블에 함께 저장합니다.
+집계 테이블 적재(원본 → 일별 집계)는 원본 ERD 확정 후 배치로 구현하고, 확장 시 Spark Batch Gold 결과로 대체합니다.
+테이블 초안은 **승인 전 운영 DB에 적용하지 않으며**, 테스트에서는 SQLite 메모리 DB에 실행해 SQL을 검증합니다.
+
+#### 분석 더미 데이터 생성 (`backend/scripts/seed_analytics.py`)
+
+회의록 기준 거점 9곳(중앙 센터 1, 지역 센터 3, 허브 1, 터미널 1, 매장 3)과 SKU 10개로 일별 집계 데이터를 만듭니다.
+거점 ID는 프론트 시뮬레이션 데이터와 같습니다(`DC-01` 등). 요일 패턴(물류 주말 감소, 매장 주말 증가), 완만한 증가 추세, 무작위 변동을 넣고,
+이상 감지 확인용 데이터(대구 센터 출고량 급증, 원주 센터 배송 지연 집중, 강남 매장 결품)를 기본으로 포함합니다.
+
+```sh
+cd backend
+python -m scripts.seed_analytics                              # 생성 요약만 출력 (DB 변경 없음)
+python -m scripts.seed_analytics --output analytics_seed.sql  # INSERT SQL 파일 생성 (기간 내 DELETE 후 INSERT, 재실행 가능)
+python -m scripts.seed_analytics --apply                      # backend/.env의 DB에 적재
+python -m scripts.seed_analytics --days 30 --end-date 2026-12-18 --seed 7 --no-anomalies
+```
+
+- 같은 `--seed`와 기간이면 항상 같은 데이터가 나옵니다.
+- `--apply`는 분석 테이블이 없으면 중단합니다. 스크립트는 테이블을 만들지 않습니다(테이블 생성은 승인 후).
+
+기능 A Repository는 ERD 확정 전이라 SQL 없이 빈 결과를 반환합니다(`TODO` 표시).
 응답 필드는 초안이며 프론트 관리자 화면(`frontend/src/admin/`)의 시뮬레이션 데이터 구조를 참고했습니다. 지표 산식과 ERD가 확정되면 각 담당자가 자기 스키마에서 수정합니다.
 테이블 생성 SQL은 ERD 확정 후 **팀 승인을 받고** 작성·적용합니다.
 

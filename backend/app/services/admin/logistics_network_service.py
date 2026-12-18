@@ -3,6 +3,9 @@
 from sqlalchemy import Engine
 
 from ...common.enums import FacilityType
+
+# 회의록 결정: 상세 화면 진입은 중앙·지역 물류센터에 한정한다.
+DETAIL_VIEW_FACILITY_TYPES = {FacilityType.CENTRAL_DC, FacilityType.REGIONAL_DC}
 from ...core.exceptions import InvalidRequestException, NotFoundException
 from ...repositories import logistics_network_repository as repository
 from ...schemas.admin.logistics_network import (
@@ -29,7 +32,6 @@ class LogisticsNetworkService:
         facility_type: FacilityType | None = None,
         region: str | None = None,
         keyword: str | None = None,
-        include_children: bool = False,
     ) -> list[FacilityMarkerResponse]:
         with self._engine.begin() as conn:
             rows = repository.find_facilities(
@@ -37,7 +39,6 @@ class LogisticsNetworkService:
                 facility_type=facility_type.value if facility_type else None,
                 region=region,
                 keyword=keyword,
-                include_children=include_children,
             )
         return [FacilityMarkerResponse.model_validate(row) for row in rows]
 
@@ -46,7 +47,9 @@ class LogisticsNetworkService:
             row = repository.find_facility_by_id(conn, facility_id)
         if row is None:
             raise self._facility_not_found(facility_id)
-        return FacilityDetailResponse.model_validate(row)
+        detail = FacilityDetailResponse.model_validate(row)
+        detail.has_detail_view = detail.facility_type in DETAIL_VIEW_FACILITY_TYPES
+        return detail
 
     def get_facility_summary(self, facility_id: str) -> FacilitySummaryResponse:
         with self._engine.begin() as conn:

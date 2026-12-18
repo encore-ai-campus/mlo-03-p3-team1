@@ -12,14 +12,13 @@ BASE_URL = "/api/v1/admin/logistics-network"
 FACILITY_ROW = {
     "facility_id": "DC-001",
     "facility_name": "수도권 물류센터",
-    "facility_type": "DISTRIBUTION_CENTER",
+    "facility_type": "REGIONAL_DC",
     "latitude": 37.2636,
     "longitude": 127.0286,
     "region": "수도권",
     "status": "ACTIVE",
     "address": None,
     "capacity": 100000,
-    "parent_facility_id": None,
 }
 
 
@@ -39,24 +38,24 @@ def test_list_facilities_passes_map_filters(client, use_fake_service, monkeypatc
 
     response = client.get(
         f"{BASE_URL}/facilities",
-        params={"facility_type": "DISTRIBUTION_CENTER", "region": "수도권", "keyword": "수도권"},
+        params={"facility_type": "REGIONAL_DC", "region": "수도권", "keyword": "수도권"},
     )
 
     assert response.status_code == 200
     data = response.json()["data"]
     assert data[0]["facility_id"] == "DC-001"
     assert data[0]["alert_level"] == "NORMAL"
-    assert "parent_facility_id" not in data[0]  # 마커 응답에는 상세 정보를 싣지 않는다
+    assert "capacity" not in data[0]  # 마커 응답에는 상세 정보를 싣지 않는다
     assert received == {
-        "facility_type": "DISTRIBUTION_CENTER",
+        "facility_type": "REGIONAL_DC",
         "region": "수도권",
         "keyword": "수도권",
-        "include_children": False,
     }
 
 
-def test_list_facilities_rejects_unknown_type(client, use_fake_service):
-    response = client.get(f"{BASE_URL}/facilities", params={"facility_type": "FACTORY"})
+@pytest.mark.parametrize("facility_type", ["WAREHOUSE", "DISTRIBUTION_CENTER", "FACTORY"])
+def test_list_facilities_rejects_non_meeting_type(client, use_fake_service, facility_type):
+    response = client.get(f"{BASE_URL}/facilities", params={"facility_type": facility_type})
 
     assert response.status_code == 422
 
@@ -136,3 +135,16 @@ def test_get_facility_service_raises_not_found(fake_engine, monkeypatch):
 
     with pytest.raises(NotFoundException):
         LogisticsNetworkService(fake_engine).get_facility("DC-001")
+
+
+@pytest.mark.parametrize(
+    ("facility_type", "expected"),
+    [("CENTRAL_DC", True), ("REGIONAL_DC", True), ("HUB", False), ("TERMINAL", False), ("STORE", False)],
+)
+def test_detail_view_only_for_centers(fake_engine, monkeypatch, facility_type, expected):
+    row = {**FACILITY_ROW, "facility_type": facility_type}
+    monkeypatch.setattr(repository, "find_facility_by_id", lambda conn, facility_id: row)
+
+    facility = LogisticsNetworkService(fake_engine).get_facility("DC-001")
+
+    assert facility.has_detail_view is expected

@@ -18,6 +18,7 @@ MODULE_FILES = {
         "api/admin/analytics.py",
         "schemas/admin/analytics.py",
         "services/admin/analytics_service.py",
+        "services/admin/analytics_calculator.py",
         "repositories/analytics_repository.py",
     ],
 }
