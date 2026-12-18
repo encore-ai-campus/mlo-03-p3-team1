@@ -19,8 +19,14 @@ export default createRouter({
           component: () => import('../admin/network/NetworkPage.vue'),
         },
         {
-          path: 'analytics', name: 'analytics',
-          component: () => import('../admin/analytics/AnalyticsPage.vue'),
+          // 데이터 분석 하위 탭: 분석 요약, 지도 연동 관제, 운영 계획 그리드
+          path: 'analytics',
+          component: () => import('../admin/analytics/AnalyticsLayout.vue'),
+          children: [
+            { path: '', name: 'analytics', component: () => import('../admin/analytics/AnalyticsPage.vue') },
+            { path: 'monitor', name: 'analytics-monitor', component: () => import('../admin/analytics/MonitorPage.vue') },
+            { path: 'plan', name: 'analytics-plan', component: () => import('../admin/analytics/PlanPage.vue') },
+          ],
         },
       ],
     }]),
