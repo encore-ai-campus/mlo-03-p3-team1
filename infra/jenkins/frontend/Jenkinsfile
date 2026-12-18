@@ -1,3 +1,20 @@
+def readInactiveColor() {
+    return sh(returnStdout: true, script: '''
+python3 - <<'STATS'
+import subprocess,csv
+raw=subprocess.check_output(['curl','--noproxy','*','-fsS','--max-time','8','http://192.168.0.124:9000/stats;csv'])
+rows=csv.DictReader(raw.decode().lstrip('# ').splitlines())
+states={r['svname']:r['status'] for r in rows if r['pxname']=='nginx-server' and r['svname']!='BACKEND'}
+if states=={'Nginx-01':'UP','Nginx-02':'MAINT'}:
+    print('green')
+elif states=={'Nginx-01':'MAINT','Nginx-02':'UP'}:
+    print('blue')
+else:
+    raise RuntimeError(str(states))
+STATS
+''').trim()
+}
+
 def publishTo(String server, String cmd, String file = '') {
     sshPublisher(failOnError: true, continueOnError: false, publishers: [
         sshPublisherDesc(configName: server, verbose: true, transfers: [
@@ -307,20 +324,7 @@ LABELS
             steps {
                 script {
                     ha('inspect','none')
-                    def inactive = sh(returnStdout: true, script: '''
-python3 - <<'STATS'
-import subprocess,csv
-raw=subprocess.check_output(['curl','--noproxy','*','-fsS','--max-time','8','http://192.168.0.124:9000/stats;csv'])
-rows=csv.DictReader(raw.decode().lstrip('# ').splitlines())
-states={r['svname']:r['status'] for r in rows if r['pxname']=='nginx-server' and r['svname']!='BACKEND'}
-if states=={'Nginx-01':'UP','Nginx-02':'MAINT'}:
-    print('green')
-elif states=={'Nginx-01':'MAINT','Nginx-02':'UP'}:
-    print('blue')
-else:
-    raise RuntimeError(str(states))
-STATS
-''').trim()
+                    def inactive = readInactiveColor()
                     if (!(inactive in ['blue','green'])) { error('Unexpected stats') }
                     def both = env.COLORS == 'blue,green'
                     def first = both ? inactive : env.COLORS
@@ -416,6 +420,20 @@ OMNI_DEPLOY
                         }
                         completed.add("mlo-01-vue-${color}".toString())
                         currentBuild.description = "${env.OMNI_SOURCE} -> ${completed.join(', ')}"
+                    }
+                    if (both && completed.size() == 2) {
+                        def deployed = "${env.OMNI_SOURCE} -> ${completed.join(', ')} (배포)"
+                        currentBuild.description = "${deployed} | 확인 불가 (서버)"
+                        try {
+                            def standby = readInactiveColor()
+                            if (standby in ['blue', 'green']) {
+                                def active = standby == 'blue' ? 'green' : 'blue'
+                                currentBuild.description = "${deployed} | mlo-01-vue-${active} (서버)"
+                            }
+                        } catch (hudson.AbortException ex) {
+                            echo 'HAProxy status unavailable after deployment'
+                        }
+                        echo "Deployment status recorded"
                     }
                 }
             }
