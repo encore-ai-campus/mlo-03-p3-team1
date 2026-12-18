@@ -1,0 +1,418 @@
+def publishTo(String server, String cmd, String file = '') {
+    sshPublisher(failOnError: true, continueOnError: false, publishers: [
+        sshPublisherDesc(configName: server, verbose: true, transfers: [
+            sshTransfer(sourceFiles: file, remoteDirectory: file ? "omni-stage-${env.RELEASE}" : '',
+                        removePrefix: file ? 'omni-upload' : '',
+                        execCommand: cmd, execTimeout: 300000, usePty: false,
+                        flatten: false, cleanRemote: false)
+        ])
+    ])
+    if (currentBuild.currentResult != 'SUCCESS') { error("Publish Over SSH failed: ${server}") }
+}
+
+def ha(String mode, String ip) {
+    def args = "nginx-server /run/haproxy/admin.sock ${mode} ${ip} ${env.RELEASE} ${env.HTML_HASH}"
+    publishTo('mlo-01-haproxy', "python3 - ${args} <<'OMNI_HA'\n" + '''
+import csv, fcntl, hashlib, json, os, re, socket, subprocess, sys, time
+from pathlib import Path
+
+cfg = Path('/etc/haproxy/haproxy.cfg')
+hosts = ['192.168.0.125', '192.168.0.126']
+
+def require(ok, msg):
+    if not ok:
+        raise RuntimeError(msg)
+
+def parse(data, backend):
+    lines = data.decode().splitlines(True)
+    inside = False
+    servers = {}
+    for i, line in enumerate(lines):
+        tokens = line.partition('#')[0].split()
+        if not tokens:
+            continue
+        if tokens[0] in ('backend','frontend','listen','global','defaults','peers','resolvers','userlist','cache','mailers','program','ring','http-errors'):
+            inside = tokens == ['backend',backend]
+        if tokens[0] in ('server','server-template') and any(h in line for h in hosts):
+            require(inside, 'Shared server outside selected backend')
+        if not inside:
+            continue
+        require(tokens[0] not in ('server-template','default-server','use-server'), 'Unsupported routing')
+        if tokens[0] == 'server':
+            ip = tokens[2].split(':')[0]
+            require(ip in hosts and ip not in servers and tokens[2] == ip+':80', 'Unexpected server')
+            require(not set(tokens[3:]) & {'backup','enabled','track','redir','usesrc','ssl'}, 'Unsupported server options')
+            servers[ip] = (i,tokens[1],'disabled' in tokens[3:])
+    require(set(servers)==set(hosts) and len({v[1] for v in servers.values()})==2,'Expected two servers')
+    active, = [h for h in hosts if not servers[h][2]]
+    target, = [h for h in hosts if h != active]
+    for h in hosts:
+        i = servers[h][0]
+        body, sep, comment = lines[i].partition('#')
+        if h == active:
+            body = body.rstrip()+' disabled'+body[len(body.rstrip()):]
+        else:
+            body, count = re.subn(r'[ \\t]+disabled(?!\\S)', '', body)
+            require(count==1,'Ambiguous disabled flag')
+        lines[i] = body+sep+comment
+    return dict(active=active,target=target,sha256=hashlib.sha256(data).hexdigest()), servers, ''.join(lines).encode()
+
+def runtime(active):
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(5)
+        sock.connect(address)
+        sock.sendall(b'show stat\\n')
+        rows = csv.DictReader(sock.makefile().read().lstrip('# ').splitlines())
+        states = {r['svname']:r['status'] for r in rows if r['pxname']==backend and r['svname']!='BACKEND'}
+    require(len(states)==2 and all(states.get(v[1]) == ('UP' if h==active else 'MAINT') for h,v in servers.items()), str(states))
+
+def run(*args):
+    subprocess.run(args,check=True,stdout=sys.stderr,timeout=30)
+
+def install(source):
+    tmp = cfg.with_name('.omni-'+str(os.getpid()))
+    try:
+        run('cp','-a',str(source),str(tmp))
+        os.replace(tmp,cfg)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+def reload_check(active, digest, check_cache=False):
+    run('haproxy','-c','-f',str(cfg))
+    run('systemctl','reload','haproxy')
+    for attempt in range(10):
+        try:
+            time.sleep(2)
+            runtime(active)
+            page=subprocess.check_output(['curl','--noproxy','*','-fsS','--max-time','5','-H','Cache-Control: no-cache','-w','%{http_code}',
+                'https://www.omni.o-r.kr/?omni='+str(time.time_ns())])
+            require(page[-3:]==b'200' and hashlib.sha256(page[:-3]).hexdigest()==digest,'Domain content mismatch')
+            if check_cache:
+                import urllib.request
+                req=urllib.request.Request('https://www.omni.o-r.kr/',headers={'If-Modified-Since':'Wed, 31 Dec 2031 23:59:59 GMT'})
+                with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=6) as response:
+                    require(response.status==200 and 'no-store' in response.headers.get('Cache-Control',''),'Missing HTML cache policy')
+                    require(hashlib.sha256(response.read()).hexdigest()==digest,'Root version mismatch')
+            return
+        except Exception:
+            if attempt==9:
+                raise
+
+if __name__=='__main__':
+    backend,address,mode,target,version,new=sys.argv[1:]
+    lock=open('/run/omni-frontend.lock','a')
+    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    require(cfg.is_file() and not cfg.is_symlink(),'Unexpected config path')
+    data=cfg.read_bytes()
+    plan,servers,candidate=parse(data,backend)
+    require([servers[h][1] for h in hosts]==['Nginx-01','Nginx-02'],'Unexpected server names')
+    require(any(line.split()==[b'default_backend',b'nginx-server'] for line in data.splitlines()),'Unexpected default backend')
+    policy = b'    http-request del-header If-Modified-Since unless { path_beg /assets/ }\\n    http-request del-header If-None-Match unless { path_beg /assets/ }\\n    http-response set-header Cache-Control no-store if { res.hdr(Content-Type) -m beg -i text/html }\\n    http-response set-header Cache-Control no-cache unless { res.hdr(Content-Type) -m beg -i text/html }\\n'
+    def cache_policy(content):
+        lines=content.splitlines(True)
+        head,=[i for i,line in enumerate(lines) if line.split()==[b'backend',b'nginx-server']]
+        if policy in content:
+            require(b''.join(lines[head+1:head+5])==policy,'Unexpected cache rule location')
+            return content
+        lines.insert(head+1,policy)
+        return b''.join(lines)
+    candidate=cache_policy(candidate)
+    runtime(plan['active'])
+    print(mode,json.dumps(plan),flush=True)
+    state=Path('/run/omni-frontend-'+version+'.json')
+    if mode=='inspect':
+        run('haproxy','-c','-f',str(cfg))
+        state.write_text(json.dumps(plan))
+        sys.exit()
+    require(json.loads(state.read_text())==plan,'Stale plan')
+    if mode=='active':
+        require(target==plan['active'],'Active host changed')
+        sys.exit()
+    require(target==plan['target'],'Not the inactive host')
+    if mode=='check':
+        sys.exit()
+    require(mode=='switch','Invalid mode')
+    def page(host):
+        url=('https://' if host=='www.omni.o-r.kr' else 'http://')+host+'/?omni='+version
+        response=subprocess.check_output(['curl','--noproxy','*','-fsS','--max-time','8','-H','Host: www.omni.o-r.kr','-H','Cache-Control: no-cache','-w','%{http_code}',url])
+        require(response[-3:]==b'200','HTTP error')
+        return hashlib.sha256(response[:-3]).hexdigest()
+    old=page(plan['active'])
+    require(old==page('www.omni.o-r.kr') and old!=new and page(target)==new,'Unexpected content')
+    if mode=='switch':
+        backup=cfg.with_name('haproxy.cfg.omni-'+str(time.time_ns())+'.bak')
+        run('cp','-a',str(cfg),str(backup))
+        print('Backup',backup,file=sys.stderr,flush=True)
+        temp=backup.with_suffix('.candidate')
+        try:
+            run('cp','-a',str(backup),str(temp))
+            temp.write_bytes(candidate)
+            require(parse(candidate,backend)[0]['active']==plan['target'],'Invalid candidate')
+            run('haproxy','-c','-f',str(temp))
+            require(cfg.read_bytes()==data and backup.read_bytes()==data,'Concurrent edit')
+            runtime(plan['active'])
+            os.replace(temp,cfg)
+            try:
+                reload_check(plan['target'],new,True)
+            except BaseException:
+                require(cfg.read_bytes()==candidate,'External edit during switch, manual recovery required')
+                install(backup)
+                reload_check(plan['active'],old)
+                print('Rollback verified',file=sys.stderr)
+                raise
+            print('Verified switch',plan['target'],file=sys.stderr)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+OMNI_HA
+''')
+}
+
+def verifyTarget() {
+    publishTo(env.DEST, 'set -e; nginx -t; systemctl is-active --quiet nginx')
+    sh '''
+        set -eu
+        cd frontend/dist
+        python3 - <<'VERIFY'
+import os, subprocess
+from pathlib import Path
+from urllib.parse import quote
+for f in Path('.').rglob('*'):
+    if not f.is_file() or f.name=='.gitkeep':
+        continue
+    path='/' if f==Path('index.html') else '/'+quote(f.as_posix())
+    url='http://'+os.environ['TARGET_IP']+path+'?omni='+os.environ['RELEASE']
+    result=subprocess.check_output(['curl','--noproxy','*','-fsS','--max-time','10','-H','Host: www.omni.o-r.kr','-H','Cache-Control: no-cache','-w','%{http_code}',url])
+    if result[-3:]!=b'200' or result[:-3]!=f.read_bytes():
+        raise RuntimeError('Mismatch '+url)
+print('Verified',os.environ['RELEASE'],os.environ['TARGET_IP'])
+VERIFY
+    '''
+}
+
+pipeline {
+    agent any
+    triggers {
+        githubPush()
+        pollSCM('H/5 * * * *')
+    }
+    options {
+        disableConcurrentBuilds()
+        disableRestartFromStage()
+        skipDefaultCheckout(true)
+    }
+    stages {
+        stage('Checkout main') {
+            steps {
+                deleteDir()
+                script {
+                    def scmInfo = checkout([$class: 'GitSCM', branches: [[name: '*/main']], userRemoteConfigs: [[url: 'https://github.com/encore-ai-campus/mlo-03-p3-team1.git']]])
+                    env.PREV_SHA = scmInfo.GIT_PREVIOUS_SUCCESSFUL_COMMIT ?: ''
+                    env.RELEASE = sh(script: 'git rev-parse HEAD', returnStdout: true).trim() + "-${env.BUILD_NUMBER}"
+                }
+                echo "Release ${env.RELEASE}"
+            }
+        }
+        stage('Select frontend PR labels') {
+            steps {
+                script {
+                    def decision = sh(returnStdout: true, script: '''
+python3 - <<'LABELS'
+import json, os, subprocess, urllib.request
+head=os.environ['RELEASE'].split('-')[0]
+prev=os.environ.get('PREV_SHA')
+commits=[head]
+if prev and prev!=head:
+    commits=subprocess.check_output(['git','rev-list','--first-parent','--max-count=20',prev+'..'+head],text=True).split()
+def select(prs):
+    colors=set()
+    numbers=set()
+    for pr in prs:
+        if not pr.get('merged_at') or pr['base']['ref']!='main':
+            continue
+        labels={label['name'] for label in pr['labels']}
+        if chr(0x1F5A5)+chr(0xFE0F)+' Frontend' not in labels:
+            continue
+        for label,color in [(chr(0x1F535)+' Blue','blue'),(chr(0x1F7E2)+' Green','green')]:
+            if label in labels:
+                colors.add(color)
+                numbers.add(int(pr['number']))
+    return ','.join(sorted(colors))+'|'+','.join('#'+str(i) for i in sorted(numbers)) if colors else 'skip'
+prs=[]
+for sha in commits:
+    req=urllib.request.Request('https://api.github.com/repos/encore-ai-campus/mlo-03-p3-team1/commits/'+sha+'/pulls',headers={'Accept':'application/vnd.github+json','User-Agent':'jenkins-omni-frontend'})
+    with urllib.request.urlopen(req,timeout=15) as response:
+        prs.extend(json.load(response))
+print(select(prs))
+LABELS
+''').trim()
+                    if (decision == 'skip') {
+                        env.COLORS = 'skip'
+                        currentBuild.description = 'Frontend + Blue/Green 라벨 없음 · 배포 생략'
+                        echo 'No matching merged PR. Skipping build and deployment.'
+                    } else {
+                        def parts = decision.tokenize('|')
+                        env.COLORS = parts[0]
+                        env.OMNI_SOURCE = "PR ${parts[1]}"
+                        currentBuild.description = "${env.OMNI_SOURCE} · ${env.COLORS} 배포 예정"
+                    }
+                }
+            }
+        }
+        stage('Vue build') {
+            when { expression { env.COLORS != 'skip' } }
+            steps {
+                sh '''
+                    set -eu
+                    usable_node() {
+                        command -v npm >/dev/null && node -e 'const [m,n]=process.versions.node.split(".").map(Number); process.exit((m===20&&n>=19)||(m===22&&n>=12)||m>=24?0:1)'
+                    }
+                    for bin in "$HOME"/tools/*NodeJS*/*/bin "$HOME"/.nvm/versions/node/*/bin /opt/node*/bin; do
+                        if usable_node; then break; fi
+                        if [ -x "$bin/npm" ] && [ -x "$bin/node" ]; then export PATH="$bin:$PATH"; fi
+                    done
+                    if ! usable_node; then
+                        test "$(uname -sm)" = "Linux x86_64"
+                        runtime=$(mktemp -d "$WORKSPACE/.node.XXXXXXXX")
+                        trap 'rm -rf -- "$runtime"' EXIT
+                        archive="$runtime/node.tar.xz"
+                        curl -fsSL --retry 2 --max-time 120 https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz -o "$archive"
+                        echo "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2  $archive" | sha256sum -c -
+                        tar -xJf "$archive" -C "$runtime" --strip-components=1
+                        export PATH="$runtime/bin:$PATH"
+                    fi
+                    node -v
+                    npm -v
+                    cd frontend
+                    npm ci
+                    npm run build
+                    test -s dist/index.html
+                    test ! -L dist
+                    test -z "$(find dist ! -type f ! -type d -print -quit)"
+                    echo "<!-- omni $RELEASE -->" >> dist/index.html
+                    test ! -e ../omni-upload
+                    cp -R dist ../omni-upload
+                    find ../omni-upload -name .gitkeep -type f -delete
+                    mv ../omni-upload/index.html "../omni-upload/omni-$RELEASE.html"
+                '''
+                script {
+                    env.HTML_HASH = sh(script: 'sha256sum frontend/dist/index.html | cut -d " " -f1', returnStdout: true).trim()
+                    if (!(env.RELEASE ==~ /[0-9a-f]{40}-[0-9]+/) || !(env.HTML_HASH ==~ /[0-9a-f]{64}/)) { error('Invalid release') }
+                }
+            }
+        }
+        stage('Deploy labelled servers') {
+            when { expression { env.COLORS != 'skip' } }
+            steps {
+                script {
+                    ha('inspect','none')
+                    def inactive = sh(returnStdout: true, script: '''
+python3 - <<'STATS'
+import subprocess,csv
+raw=subprocess.check_output(['curl','--noproxy','*','-fsS','--max-time','8','http://192.168.0.124:9000/stats;csv'])
+rows=csv.DictReader(raw.decode().lstrip('# ').splitlines())
+states={r['svname']:r['status'] for r in rows if r['pxname']=='nginx-server' and r['svname']!='BACKEND'}
+if states=={'Nginx-01':'UP','Nginx-02':'MAINT'}:
+    print('green')
+elif states=={'Nginx-01':'MAINT','Nginx-02':'UP'}:
+    print('blue')
+else:
+    raise RuntimeError(str(states))
+STATS
+''').trim()
+                    if (!(inactive in ['blue','green'])) { error('Unexpected stats') }
+                    def both = env.COLORS == 'blue,green'
+                    def first = both ? inactive : env.COLORS
+                    def order = both ? [first, (first == 'blue' ? 'green' : 'blue')] : [first]
+                    def completed = []
+                    for (color in order) {
+                        def green = color == 'green'
+                        def live = !both && color != inactive
+                        env.TARGET_IP = green ? '192.168.0.126' : '192.168.0.125'
+                        env.DEST = green ? 'mlo-01-nginx-green' : 'mlo-01-nginx-blue'
+                        if (completed.size() > 0) { ha('inspect','none') }
+                        stage("Check ${color}") {
+                            ha(live ? 'active' : 'check',env.TARGET_IP)
+                    publishTo(env.DEST, "bash -eu -s -- ${env.TARGET_IP} <<'OMNI_CHECK'\n" + '''
+set -o pipefail
+hostname -I | tr ' ' '\\n' | grep -Fx -- "$1"
+cd /var/www/html
+test "$(pwd -P)" = /var/www/html
+test -w .
+test -z "$(find . -type l -print -quit)"
+nginx -t
+systemctl is-active --quiet nginx
+OMNI_CHECK
+''')
+                        }
+                        stage("Deploy ${color}") {
+                            ha(live ? 'active' : 'check',env.TARGET_IP)
+                    def args = "${env.RELEASE} ${env.HTML_HASH} ${live ? 1 : 0}"
+                    publishTo(env.DEST, "bash -eu -s -- ${args} <<'OMNI_DEPLOY'\n" + '''
+set -o pipefail
+root=/var/www/html
+cd "$root"
+test "$(pwd -P)" = /var/www/html
+stage=''
+for base in "$HOME" "$root"; do
+    candidate="$base/omni-stage-$1"
+    if test -s "$candidate/omni-$1.html"; then
+        test -z "$stage"
+        stage="$candidate"
+    fi
+done
+test -n "$stage"
+test "$(realpath "$stage")" = "$stage"
+test -z "$(find "$stage" ! -type d ! -type f -print -quit)"
+echo "$2  $stage/omni-$1.html" | sha256sum -c -
+nginx -t
+systemctl is-active --quiet nginx
+backup=$(mktemp -d)
+echo "Backup path: $backup"
+cp -a "$root/." "$backup/"
+echo "Previous frontend saved in $backup"
+restore() {
+    trap - ERR
+    cp -a "$backup/." "$root/"
+    echo "Restored previous frontend" >&2
+    exit 1
+}
+trap restore ERR
+cp -R "$stage/." "$root/"
+echo "$2  omni-$1.html" | sha256sum -c -
+mv -fT -- "omni-$1.html" index.html
+if [ "$3" = 1 ]; then
+    curl --noproxy '*' -fsS --max-time 8 https://www.omni.o-r.kr/ | sha256sum | grep -F "$2"
+fi
+while IFS= read -r -d '' file; do
+    relative=$(realpath --relative-to="$stage" "$file")
+    if [ "$relative" = "omni-$1.html" ]; then relative=index.html; fi
+    curl --noproxy '*' -fsS --max-time 8 -H 'Host: www.omni.o-r.kr' "http://127.0.0.1/$relative" | cmp - "$file"
+done < <(find "$stage" -type f -print0)
+nginx -t
+systemctl is-active --quiet nginx
+trap - ERR
+rm -rf -- "$stage" "$backup"
+OMNI_DEPLOY
+''', 'omni-upload/**')
+                        }
+                        stage("Verify ${color}") {
+                            verifyTarget()
+                        }
+                        if (!live && completed.size() == 0) {
+                            stage("Switch to ${color} with rollback") {
+                                ha('switch',env.TARGET_IP)
+                                echo "Verified HTTPS www.omni.o-r.kr -> ${env.DEST} ${env.RELEASE}"
+                            }
+                        } else {
+                            echo "Traffic unchanged for ${color}"
+                        }
+                        completed.add("mlo-01-vue-${color}".toString())
+                        currentBuild.description = "${env.OMNI_SOURCE} -> ${completed.join(', ')}"
+                    }
+                }
+            }
+        }
+    }
+}
