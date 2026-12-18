@@ -1,78 +1,61 @@
-# Vue 3 프론트엔드
+# OMNI 프론트엔드
 
-사용자 화면을 구성하고 사용자 입력을 처리하는 코드를 관리합니다. 현재 구현된 화면은 홈(`/`) 하나입니다. Vue Router가 홈 경로를 처리하고 화면에 **물류 관리**라는 제목을 표시합니다. 백엔드나 DB를 실행하지 않아도 확인할 수 있습니다.
+판매 사이트와 물류 관리 시스템은 Vue 3 앱으로 분리되어 있습니다. `frontend/`에서 공통 의존성을 설치하고 두 앱을 함께 빌드합니다.
 
-## 설치 및 실행
+| 앱 | 실행 경로 | 소스 코드 |
+| --- | --- | --- |
+| OMNI Logistics | `/` | `logistics/src/` |
+| OMNI Store | `/store/` | `store/src/` · 판매 사이트 준비 화면 |
 
-현재 저장소에는 `package.json`과 Vite 설정 파일이 없습니다. 아래는 로컬에서 처음 실행하기 위해 두 파일을 만들고 개발 환경을 구성하는 방법입니다.
+OMNI Logistics의 변경사항은 브라우저의 `localStorage`에 저장되며, 데모 로그아웃 후에는 로그인 화면에서 데모를 다시 열 수 있습니다.
 
-Node.js 24와 npm을 설치한 뒤 `frontend/`에서 다음 명령을 실행합니다.
+현재 FastAPI에는 `/health`만 등록되어 있습니다. 관리자 인증, 판매 사이트 연동, 운영 데이터 저장과 동시성 제어는 서버 API가 제공되어야 동작합니다. 데모에는 가상의 상품, 센터, 주문과 배송 정보가 들어 있습니다.
 
-```sh
-npm init -y
-npm install vue@3 vue-router@4
-npm install -D vite@7 @vitejs/plugin-vue@6
-npm pkg set scripts.dev=vite
-```
+물류 관리 화면의 한글과 영문은 앱에 포함된 [Pretendard Variable 1.3.9](https://github.com/orioncactus/pretendard/tree/v1.3.9)로 표시합니다. 라이선스는 `logistics/src/assets/fonts/pretendard_license.txt`에 있습니다.
 
-Vue 단일 파일 컴포넌트(`.vue`)를 사용할 수 있도록 `frontend/vite.config.mjs`를 만들고 다음 내용을 작성합니다.
+사이드바와 데모 로그인 화면에 사용하는 수달 로고 파일은 `logistics/public/images/omni_otter.png`에 있습니다.
 
-```js
-import { defineConfig } from 'vite'
-import vue from '@vitejs/plugin-vue'
+## 실행 및 검증
 
-export default defineConfig({
-  plugins: [vue()],
-})
-```
-
-초기 설정을 마치면 다음 명령으로 개발 서버를 실행합니다. 이후에는 이 명령만 실행하면 됩니다.
+Node.js 24를 사용합니다. `frontend/`에서 아래 명령을 실행한 뒤 Vite가 표시하는 주소를 엽니다.
 
 ```sh
+npm ci
 npm run dev
 ```
 
-## 동작 확인
+`npm test`는 프로덕션 빌드를 생성하고 미리보기 서버에서 두 사이트가 각각의 HTML과 JavaScript를 제공하는지 확인합니다. 빌드 결과는 기존 `frontend/dist/`에 생성됩니다. 물류 관리 진입점은 `dist/index.html`, 판매 진입점은 `dist/store/index.html`입니다.
 
-브라우저에서 [http://localhost:5173/](http://localhost:5173/)를 엽니다. 포트가 이미 사용 중이면 터미널의 `Local` 항목에 표시된 주소를 사용합니다.
+## 데모 업무 흐름
 
-브라우저 탭과 본문에 **물류 관리**가 표시되면 정상입니다. 현재 홈 화면은 API 요청을 보내지 않습니다.
+| 화면 | 확인할 수 있는 업무 |
+| --- | --- |
+| 대시보드 | 기간·센터별 주문, 입출고, 배송, 안전재고 및 처리 대기 작업 조회 |
+| 상품 관리 | SKU, 바코드, 옵션, 안전재고 및 판매 상태 등록·수정 |
+| 물류센터 관리 | 센터 운영 상태 및 구역·랙·선반 단위 보관 위치 등록·수정 |
+| 입고 관리 | 입고 요청 → 정상·불량 검수 → LOT·위치 지정 → 재고 반영 |
+| 재고 관리 | LOT·위치별 재고 조회, 안전재고·사용기한 필터, 수량 조정, 폐기 및 변경 이력 |
+| 주문 관리 | 주문 조회 → 센터 배정 및 FEFO 예약 → 출고 요청, 또는 출고 시작 전 취소 및 예약 해제 |
+| 출고 관리 | 예약 LOT 확인 → 피킹 → 패킹 수량 검수 → 출고 확정 및 재고 차감 → 송장 등록 |
+| 배송 관리 | 송장·주문번호 조회, 배송 준비 → 배송 중 → 배송 완료 및 변경 이력 |
+| 반품 관리 | 배송 완료 주문의 상품별 반품 등록 → 모의 택배사·운송장으로 회수 접수 → 수거 완료 → 센터 도착 → LOT별 검수 및 재고 반영 |
 
-### 배포 서버 구분 (`server_number.txt`)
+입고는 `IN-1048`, 주문부터 배송까지는 센터가 미배정된 `ORD-7821`에서 시작할 수 있습니다. `ORD-7821`의 초기 가용재고는 인천 물류센터에 있습니다. 실습을 초기화하려면 브라우저 개발자 도구에서 해당 사이트의 `omni-logistics-demo-v1` 로컬 저장소 항목을 삭제하고 새로고침합니다.
 
-Jenkins 프론트엔드 배포(`infra/jenkins/frontend/Jenkinsfile`)가 서버마다 `/var/www/html/server_number.txt`를 `서버번호 IP뒷자리` 형식으로 만듭니다. 탭 제목과 홈 화면이 모두 이 파일 하나를 읽습니다.
+**재고 관리**에서 재고를 선택하면 상세 화면에 **재고 폐기** 버튼이 표시됩니다. `LOT-260911`에서 폐기를 체험할 수 있습니다. 폐기 가능한 수량은 사용기한이 지난 LOT의 미예약 수량, 또는 사용기한이 남은 LOT의 불량·격리 수량입니다. 폐기량은 실재고에서 차감되고 재고 변경 이력에 기록됩니다.
 
-| 서버 | IP | `server_number.txt` | 탭 제목 | 홈 화면 |
-| --- | --- | --- | --- | --- |
-| Nginx-01 (Blue) | 192.168.0.125 | `1 125` | `물류 관리 테스트 Frontend (OMNI #1 · .125)` | `1` |
-| Nginx-02 (Green) | 192.168.0.126 | `2 126` | `물류 관리 테스트 Frontend (OMNI #2 · .126)` | `2` |
+`반품 관리 → 반품 등록`에서 배송이 완료된 `ORD-7818`을 선택할 수 있습니다. 센터 도착 후 LOT별 검수를 확정하면 정상품은 가용재고, 격리품은 실재고의 비가용 수량으로 자동 반영됩니다. 검수에서 바로 폐기한 수량은 반품 이력에 기록됩니다. 회수와 운송장은 데모 데이터입니다.
 
-- `index.html`: 로드 시 한 번 읽어 탭 제목 끝에 붙입니다. 서버 번호만 있으면 `(OMNI #1)`, 파일이 없거나 형식이 다르면 제목을 그대로 둡니다(로컬 개발 환경 포함).
-- `src/views/home/ServerNumber.vue`: 2초마다 읽어 첫 번째 값(서버 번호)만 표시합니다.
-
-모든 서버에 같은 `index.html`이 배포되므로 번호는 HTML이 아니라 이 파일에서 읽습니다. 배포할 때마다 Jenkins가 다시 만들므로 서버에서 직접 고치지 않고, `frontend/public/`에도 추가하지 않습니다.
-
-## 디렉터리 구성
+## 코드 구성
 
 | 경로 | 역할 |
 | --- | --- |
-| `index.html` | Vue 앱이 표시될 영역과 진입 스크립트 지정 |
-| `src/main.js` | Vue 앱 생성, 라우터 등록, 전역 스타일 적용 |
-| `src/App.vue` | 공통 화면 구조와 현재 경로에 해당하는 화면 표시 |
-| `src/router/index.js` | 경로와 화면 연결, 현재 홈 화면 정의 |
-| `public/images/` | URL로 직접 참조하는 정적 이미지 |
-| `src/assets/images/`, `src/assets/icons/` | 컴포넌트에서 불러오는 이미지와 아이콘 |
-| `src/assets/styles/reset.css` | 브라우저 기본 여백과 입력 요소 스타일 정리 |
-| `src/assets/styles/main.css` | 전역 글꼴, 색상, 본문 너비와 여백 설정 |
-| `src/components/{common,layout}/` | 공통 UI와 레이아웃 컴포넌트 |
-| `src/components/{product,inventory,logistics}/` | 상품, 재고, 물류 화면에서 재사용하는 컴포넌트 |
-| `src/views/{home,product,inventory,order,logistics,dashboard}/` | 홈, 상품, 재고, 주문, 물류, 대시보드 페이지 |
-| `src/stores/` | 여러 화면에서 공유하는 상태 관리 |
-| `src/services/` | 백엔드 API 호출과 응답 처리 |
-| `src/utils/` | 공통 유틸리티 함수 |
+| `index.html` | 기존 `/` 경로의 물류 관리 HTML 진입점 |
+| `logistics/src/router/` | 물류 화면 라우트 및 데모 세션 가드. 정적 호스팅에서 새로고침할 수 있도록 해시 라우팅을 사용합니다. |
+| `logistics/src/components/layout/` | 업무 메뉴와 전체 검색 |
+| `logistics/src/views/dashboard/` | 운영 지표, 입출고 차트, 배송 현황과 작업 목록 |
+| `logistics/src/views/logistics/` | 업무 테이블, 상세 화면, 입력 폼과 데모 진입 |
+| `logistics/src/stores/logistics.js` | 샘플 데이터, 입출고·재고·배송 상태 전이와 이력 |
+| `store/index.html`, `store/src/` | 판매 사이트 진입점과 Vue 소스 |
 
-### 빈 폴더 관리
-
-Git은 빈 폴더를 추적하지 않으므로 아직 소스 코드나 이미지가 없는 폴더에 빈 파일인 `.gitkeep`을 추가했습니다. 이 파일을 함께 커밋하면 팀원이 저장소를 내려받을 때도 같은 디렉터리 구조가 유지됩니다.
-
-`.gitkeep`은 관례적으로 사용하는 파일명입니다. 해당 폴더에 Git이 추적하는 파일을 추가하면 그 폴더의 `.gitkeep`은 삭제해도 됩니다.
+Jenkins가 만드는 `/server_number.txt`가 있으면 탭 제목에 서버 번호와 IP 뒷자리가 표시되고, 하단에 서버 번호가 표시됩니다. 배포에 사용하는 번호 파일은 기존대로 Jenkins에서 관리합니다.

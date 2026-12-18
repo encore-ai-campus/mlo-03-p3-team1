@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { preview } from 'vite'
 import { assertFrontendResponse } from './deploy_assertions.js'
@@ -23,5 +24,15 @@ after(async () => {
 })
 
 test('홈 페이지와 빌드된 JavaScript를 제공한다', async () => {
-  await assertFrontendResponse(baseUrl)
+  const { html } = await assertFrontendResponse(baseUrl)
+  assert.match(html, /<title>OMNI Logistics \| 물류 관리<\/title>/)
+})
+
+test('판매 사이트 경로가 별도 HTML과 JavaScript를 제공한다', async () => {
+  const [store, logistics] = await Promise.all([
+    assertFrontendResponse(new URL('/store/', baseUrl)),
+    assertFrontendResponse(baseUrl),
+  ])
+  assert.match(store.html, /<title>OMNI Store \| 판매 사이트<\/title>/)
+  assert.notEqual(store.bundlePath, logistics.bundlePath)
 })

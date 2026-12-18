@@ -163,11 +163,8 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 │   ├── scripts/                # 더미 데이터 생성 스크립트
 │   └── tests/                  # user/, admin/ API 테스트
 ├── frontend/                   # Vue 3 사용자·관리자 화면
-│   └── src/
-│       ├── views/              # home, product, inventory, order, logistics, dashboard
-│       ├── components/         # common, layout, product, inventory, logistics
-│       ├── router/, stores/, services/, utils/
-│       └── assets/             # 이미지, 아이콘, 전역 스타일
+│   ├── logistics/              # OMNI Logistics 물류 관리 앱
+│   └── store/                  # OMNI Store 판매 앱
 ├── pipeline/                   # 데이터 수집부터 가공까지 자동화 코드
 ├── infra/                      # 서비스 실행과 배포에 필요한 인프라 설정
 ├── metadata/                   # 데이터 출처, 구조, 항목별 의미
@@ -285,14 +282,15 @@ curl -i http://127.0.0.1:8000/health
 
 ### 프론트엔드 실행
 
-저장소에 아직 `package.json`과 Vite 설정이 없으므로 처음에는 [frontend/README.md](frontend/README.md)의 초기 설정을 따릅니다. 이후에는 다음 명령만 실행합니다.
+`frontend/`에서 두 앱의 공통 의존성을 설치하고 개발 서버를 실행합니다.
 
 ```sh
 cd frontend
+npm ci
 npm run dev
 ```
 
-브라우저에서 `http://localhost:5173/`을 열어 **물류 관리**가 보이면 정상입니다.
+기본 개발 주소에서 `/`는 **OMNI Logistics**, `/store/`는 **OMNI Store**를 엽니다. 실행과 검증 방법은 [프론트엔드 README](frontend/README.md)를 참고하세요.
 
 ### 배포
 

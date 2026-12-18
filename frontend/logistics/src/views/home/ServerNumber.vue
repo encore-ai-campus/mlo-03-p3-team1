@@ -34,5 +34,5 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <h1>{{ number }}</h1>
+  <span>{{ number }}</span>
 </template>

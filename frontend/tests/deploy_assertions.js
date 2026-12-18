@@ -29,6 +29,7 @@ export async function assertFrontendResponse(baseUrl, expectedHtmlHash) {
   assert.equal(bundle.status, 200)
   assert.match(bundle.headers.get('content-type') ?? '', /^(?:text|application)\/javascript\b/i)
   assert.ok((await bundle.arrayBuffer()).byteLength > 0)
+  return { html, bundlePath }
 }
 
 export async function assertDeployedFrontend(urlVariable) {
