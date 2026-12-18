@@ -14,7 +14,8 @@ async function refresh() {
       cache: 'no-store',
       signal: request.signal,
     })
-    const value = response.ok ? (await response.text()).trim() : ''
+    // server_number.txt 형식: "서버번호 IP뒷자리" (예: "1 125"). 홈 화면에는 서버 번호만 표시한다.
+    const value = response.ok ? (await response.text()).trim().split(/\s+/)[0] : ''
     number.value = value === '1' || value === '2' ? value : '–'
   } catch {
     number.value = '–'
