@@ -38,22 +38,33 @@ def read_stats(connection, pid):
     return dict(row) if row else None
 
 
-def search_product_ids(connection, keyword, include_categories, pagination, sort, category_id, brand):
+def _keyword_condition(name):
+    # 브랜드+상품명은 이어 붙여 비교하므로 "라운드랩독도"처럼 항목을 넘나드는 검색어도 찾는다.
+    # 분류명과 혜택 표시(flags: 쿠폰·증정·오늘드림 등)는 include_categories가 참일 때만 본다.
+    return f"""(
+        LOWER(REPLACE(CONCAT_WS('', p.brand_name, p.product_name), ' ', '')) LIKE :{name} ESCAPE '!'
+        OR (:include_categories AND LOWER(REPLACE(COALESCE(p.flags, ''), ' ', '')) LIKE :{name} ESCAPE '!')
+        OR (:include_categories AND EXISTS (
+            SELECT 1
+            FROM product_categories c
+            LEFT JOIN product_categories parent ON parent.category_id = c.parent_id
+            WHERE (
+                c.category_id = p.category_id OR EXISTS (
+                    SELECT 1 FROM product_category_links l
+                    WHERE l.product_id = p.product_id AND l.category_id = c.category_id
+                )
+            )
+            AND LOWER(REPLACE(CONCAT_WS('', parent.category_name, c.category_name), ' ', '')) LIKE :{name} ESCAPE '!'
+        ))
+    )"""
+
+
+def search_product_ids(connection, keywords, include_categories, pagination, sort, category_id, brand):
+    """keywords의 모든 단어가 일치하는 상품 ID를 돌려준다(AND). 단어마다 다른 항목에서 일치해도 된다."""
+    patterns = {f"pattern{i}": literal_contains_pattern(keyword) for i, keyword in enumerate(keywords)}
     source = """
         FROM products p
-        WHERE (LOWER(REPLACE(CONCAT_WS('', p.brand_name, p.product_name), ' ', '')) LIKE :pattern ESCAPE '!'
-           OR (:include_categories AND EXISTS (
-                SELECT 1
-                FROM product_categories c
-                LEFT JOIN product_categories parent ON parent.category_id = c.parent_id
-                WHERE (
-                    c.category_id = p.category_id OR EXISTS (
-                        SELECT 1 FROM product_category_links l
-                        WHERE l.product_id = p.product_id AND l.category_id = c.category_id
-                    )
-                )
-                AND LOWER(REPLACE(CONCAT_WS('', parent.category_name, c.category_name), ' ', '')) LIKE :pattern ESCAPE '!'
-            )))
+        WHERE """ + " AND ".join(_keyword_condition(name) for name in patterns) + """
         AND (:brand IS NULL OR p.brand_name = :brand)
         AND (:category_id IS NULL OR EXISTS (
             SELECT 1 FROM product_categories c
@@ -64,7 +75,7 @@ def search_product_ids(connection, keyword, include_categories, pagination, sort
               ))
         ))
     """
-    params = {"pattern": literal_contains_pattern(keyword), "include_categories": include_categories,
+    params = {**patterns, "include_categories": include_categories,
               "brand": brand, "category_id": category_id, "page_size": pagination.page_size,
               "offset": pagination.offset, "sort": sort}
     total = connection.scalar(text("SELECT COUNT(*) " + source), params)
