@@ -178,3 +178,11 @@ test('관리자 주문 관리는 클레임 없는 미완료 주문만 다음 단
   assert.equal(canAdvance({ stage: 3, claim_type: null }), false)
   assert.equal(canAdvance({ stage: 0, claim_type: '취소' }), false)
 })
+
+test('관리자 주문 시각은 시간대 없는 DB 값을 UTC로 보고 한국 시각으로 표시한다', async () => {
+  const { orderTime } = await import('../src/admin/orders/order_api.js')
+  const expected = new Date('2026-12-21T07:22:43Z').toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' })
+  assert.equal(orderTime('2026-12-21T07:22:43'), expected)
+  assert.match(expected, /오후 4:22/)
+  assert.equal(orderTime('2026-12-21T16:22:43+09:00'), expected)
+})

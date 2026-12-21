@@ -8,6 +8,12 @@ export function stageLabel(order) {
   return stages[order.stage] ?? '-'
 }
 
+// DB 시각은 시간대 없이 UTC로 내려온다. 고객 화면과 같이 UTC로 해석해 한국 시각으로 표시한다.
+export function orderTime(value) {
+  const time = new Date(value + (/(Z|[+-]\d{2}:?\d{2})$/.test(value.slice(10)) ? '' : 'Z'))
+  return time.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' })
+}
+
 export function canAdvance(order) {
   return !order.claim_type && order.stage < FINAL_STAGE
 }

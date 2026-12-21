@@ -26,6 +26,6 @@ def get_settings() -> Settings:
         db_name=os.getenv("DB_NAME", ""),
         db_user=os.getenv("DB_USER", ""),
         db_password=os.getenv("DB_PASSWORD", ""),
-        order_stage_interval_seconds=max(0, int(os.getenv("ORDER_STAGE_INTERVAL_SECONDS", "600"))),
+        order_stage_interval_seconds=max(0, int(os.getenv("ORDER_STAGE_INTERVAL_SECONDS", "1800"))),
         admin_api_token=os.getenv("ADMIN_API_TOKEN", ""),
     )
