@@ -1,5 +1,5 @@
 export const sections = {
-  쇼핑활동: ['주문/배송 조회', '취소/반품/교환 내역', '거래증빙서류 확인', '장바구니', '좋아요', '리뷰', '재입고 알림'],
+  쇼핑활동: ['주문/배송 조회', '취소/반품/교환 내역', '장바구니', '좋아요', '리뷰', '재입고 알림'],
   마이정보: ['회원정보 수정', '배송지', '관심 매장 관리', '개인정보 이용·제공 내역', '회원탈퇴'],
   문의: ['1:1 문의내역', '상품 Q&A 내역'],
 }
@@ -24,3 +24,18 @@ export const faq = [
   ['매장 재고와 배송지는 연결되나요?', '관심 매장은 상품 재고를 확인할 때 사용해요. 배송지는 주문서에서 별도로 선택하세요.'],
   ['재입고 알림을 어떻게 신청하나요?', '관심 매장에서 품절인 상품의 상세 페이지에서 알림을 신청하세요. 재입고 알림 메뉴에서 매장별 상태를 확인할 수 있어요.'],
 ]
+
+// MariaDB의 UTC 주문 시각을 한국 시간으로 표시한다.
+export function orderLabel(order) {
+  const time = new Date(order.date + (/(Z|[+-]\d{2}:?\d{2})$/.test(order.date.slice(10)) ? '' : 'Z'))
+  const local = new Date(time.getTime()+9*3600000).toISOString()
+  return {
+    day: local.slice(0,10).replaceAll('-', '.'),
+    number: local.slice(0,19).replace(/\D/g,'')+'-'+String(order.id).padStart(6,'0')
+  }
+}
+
+export function shortTitle(name, count) {
+  const chars=Array.from(name)
+  return chars.slice(0,20).join('')+(chars.length>20?'...':'')+(count>1?' 외 '+(count-1)+'건':'')
+}

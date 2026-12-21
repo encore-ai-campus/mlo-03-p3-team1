@@ -1,7 +1,10 @@
 <script setup>
-import { computed, ref } from 'vue'
-import { products, byId, stores, storeList, quantity } from '../services/catalog'
-import { sections, faq, orderStatus } from '../services/account'
+import ProfileEditor from '../components/ProfileEditor.vue'
+import AddressLookup from '../components/AddressLookup.vue'
+import {regionalStores} from '../services/regions'
+import { computed, ref, watch } from 'vue'
+import { products, byId, stores, quantity } from '../services/catalog'
+import { sections, faq } from '../services/account'
 import OrderHistory from './OrderHistory.vue'
 import Icon from '../components/ShopIcon.vue'
 import '../styles/account.css'
@@ -12,19 +15,30 @@ const props = defineProps({
 })
 const emit = defineEmits(['go','product','store','login','withdraw','like','action'])
 const account = computed(()=>props.account)
-const name = ref(account.value.name)
+
 const email = ref('')
 const password = ref('')
 const message = ref('')
 const subject = ref('')
 const filter = ref('')
-const product = ref(props.current.id)
+const product = ref(null)
+const term=ref('')
+const category=ref('')
+const region=ref('')
+const results=computed(()=>{
+  const q=term.value.trim().replaceAll(' ','').toLowerCase()
+  return q.length>=2?products.filter(p=>(p.brand+p.name).toLowerCase().replaceAll(' ','').includes(q)).slice(0,40):[]
+})
+watch(()=>props.account.questions.length,(n,old)=>{
+  if(n>old)subject.value=message.value=term.value=category.value=''
+  if(n>old)product.value=null
+})
 const address = ref({ recipient:'', zip:'', street:'', detail:'' })
 const edit = ref(-1)
 const confirmed = ref(false)
 
 const maxStores=ref(50)
-const matching=computed(()=>storeList.filter(b=>(b.name+b.code).toLowerCase().replaceAll(' ','').includes(filter.value.trim().toLowerCase().replaceAll(' ','')))
+const matching=computed(()=>(regionalStores[region.value]||[]).filter(b=>(b.name+b.code).toLowerCase().replaceAll(' ','').includes(filter.value.trim().toLowerCase().replaceAll(' ','')))
   .sort((a,b)=>Number(account.value.favorites.includes(b.i))-Number(account.value.favorites.includes(a.i))) )
 const topic = computed(() => props.page === '상품 Q&A 내역')
 const questions = computed(() => account.value.questions.filter(q => (q.product != null) === topic.value))
@@ -46,8 +60,7 @@ function addAddress() {
 }
 function ask() {
   if (!subject.value.trim() || !message.value.trim()) return
-  emit('action','inquiry',{title:subject.value.trim(),body:message.value.trim(),product:topic.value?product.value:null})
-  subject.value=message.value=''
+  emit('action','inquiry',{category:category.value,title:subject.value.trim(),body:message.value.trim(),product:topic.value?product.value:null})
 }
 function favorite(i) {
   account.value.favorites=account.value.favorites.includes(i)?account.value.favorites.filter(n=>n!==i):[...account.value.favorites,i]
@@ -99,13 +112,13 @@ function favorite(i) {
         <div class="acEmpty">로그인 후 이용할 수 있어요.<button class="primary" @click="$emit('go','로그인')">로그인</button></div>
       </template>
       <template v-else-if="page==='마이페이지'">
-        <p class="acEmpty" v-if="!orders.length">최근 주문이 없어요.</p>
-        <button class="row store" v-for="o in orders.slice(0,3)" :key="o.id||o.date" @click="$emit('go','주문/배송 조회')">{{o.date}} · {{byId[Object.keys(o.items)[0]].name}} <b>{{orderStatus(o)}}</b></button>
+        <OrderHistory :page="page" :orders="orders.slice(0,3)" :account="account"
+          @action="(...args)=>$emit('action',...args)" @product="$emit('product',$event)" />
         <button class="acBtn" @click="$emit('go','주문/배송 조회')">주문 전체보기</button>
         <h3 class="acTitle">자주 찾는 서비스</h3>
         <div class="acShortcuts"><button v-for="link in ['배송지','관심 매장 관리','재입고 알림','고객센터']" :key="link" @click="$emit('go',link)">{{link}} <Icon name="next"/></button></div>
       </template>
-      <OrderHistory @action="(...args)=>$emit('action',...args)" v-else-if="sections.쇼핑활동.slice(0,3).includes(page)" :page="page" :orders="orders" :account="account" @product="$emit('product',$event)"/>
+      <OrderHistory @action="(...args)=>$emit('action',...args)" v-else-if="sections.쇼핑활동.slice(0,2).includes(page)" :page="page" :orders="orders" :account="account" @product="$emit('product',$event)"/>
       <template v-else-if="page==='좋아요'">
         <p class="acEmpty" v-if="!likes.length">좋아요를 누른 상품이 없어요.</p>
         <div class="acLine" v-for="id in likes" :key="id">
@@ -129,11 +142,7 @@ function favorite(i) {
           <button class="acBtn" @click="account.alerts.splice(i,1)">신청 취소</button>
         </div>
       </template>
-      <form v-else-if="page==='회원정보 수정'" @submit.prevent="account.name=name.trim()">
-        <label>가입 이메일<input readonly :value="user.email"></label>
-        <label>닉네임<input v-model="name" required maxlength="24"></label>
-        <button class="primary" :disabled="!name.trim()||busy">변경사항 저장</button>
-      </form>
+      <ProfileEditor v-else-if="page==='회원정보 수정'" :account="account" :busy="busy" @action="(...args)=>$emit('action',...args)" />
       <template v-else-if="page==='배송지'">
         <div v-for="(a,i) in account.addresses" :key="i" class="acRecord">
           <b>{{i===0?'기본 배송지 · ':''}}{{a.recipient}}</b><p>({{a.zip}}) {{a.street}} {{a.detail}}</p>
@@ -144,6 +153,7 @@ function favorite(i) {
         </div>
         <form @submit.prevent="addAddress">
           <label>받는 분<input v-model="address.recipient" maxlength="30" required></label>
+          <AddressLookup @select="data=>{address.zip=data.zonecode;address.street=data.address;address.detail=''}" />
           <label>우편번호<input v-model="address.zip" pattern="[0-9]{5}" maxlength="5" inputmode="numeric" required></label>
           <label>기본주소<input v-model="address.street" maxlength="120" required></label>
           <label>상세주소<input v-model="address.detail" maxlength="100"></label>
@@ -151,10 +161,13 @@ function favorite(i) {
         </form>
       </template>
       <template v-else-if="page==='관심 매장 관리'">
-        <input type="search" v-model="filter" placeholder="지역, 매장명 또는 ST 코드로 검색">
+        <p>기본 관심 매장 · {{stores[account.preferred_store_id]||'미지정'}} <button class="acBtn" @click="$emit('go','회원정보 수정')">변경</button></p>
+        <div class="areaTabs"><button v-for="(items,r) in regionalStores" :key="r" :aria-pressed="region===r" @click="region=r;filter='';maxStores=50">{{r}} <small>{{items.length}}</small></button></div>
+        <input v-if="region" type="search" v-model="filter" placeholder="지역, 매장명 또는 ST 코드로 검색">
+        <p v-if="region&&!matching.length">해당 권역에 일치하는 매장이 없어요.</p>
         <div class="acLine" v-for="{name:v,i,code} in matching.slice(0,maxStores)" :key="i">
           <button @click="$emit('store',i)">{{v}} · {{code}} {{i===store?'· 선택됨':''}}</button>
-          <button class="acBtn" :aria-pressed="account.favorites.includes(i)" @click="favorite(i)">{{account.favorites.includes(i)?'관심 해제':'관심 등록'}}</button>
+          <button class="acBtn" :disabled="i===account.preferred_store_id" :aria-pressed="account.favorites.includes(i)" @click="favorite(i)">{{i===account.preferred_store_id?'기본 매장':account.favorites.includes(i)?'관심 해제':'관심 등록'}}</button>
         </div>
         <button v-if="matching.length>maxStores" class="acBtn" @click="maxStores+=50">매장 더 보기</button>
       </template>
@@ -170,14 +183,25 @@ function favorite(i) {
       </form>
       <template v-else-if="page==='1:1 문의내역' || topic">
         <form @submit.prevent="ask">
-          <label v-if="topic">상품<select v-model="product"><option v-for="p in products" :key="p.id" :value="p.id">{{p.brand}} {{p.name}}</option></select></label>
+          <label>문의 유형<select required v-model="category">
+            <option disabled value="">문의 유형을 선택해 주세요</option>
+            <option v-for="v in topic?['상품 정보','사용법','성분','재입고','옵션','기타']:['주문','배송','취소','반품','교환','회원','기타']" :key="v">{{v}}</option>
+          </select></label>
+          <template v-if="topic">
+            <label>문의 상품<input type="search" v-model="term" @input="product=null" placeholder="브랜드 또는 상품명 두 글자 이상 입력"></label>
+            <div class="suggestions" v-if="!product && term.trim().length>=2">
+              <button type="button" v-for="p in results" :key="p.id" @click="product=p.id;term=p.name"><span class="pack" :style="p.photo"></span>{{p.name}}</button>
+              <p v-if="!results.length">일치하는 상품이 없어요.</p>
+            </div>
+            <p v-if="product">선택 상품 · {{byId[product].name}}</p>
+          </template>
           <label>제목<input v-model="subject" required maxlength="80"></label>
           <label>문의 내용<textarea v-model="message" required maxlength="1000" placeholder="비밀번호 등 민감한 정보는 입력하지 마세요."></textarea></label>
-          <button class="primary" :disabled="!subject.trim()||!message.trim()">문의 등록</button>
+          <button class="primary" :disabled="busy || !category || (topic&&!product) || !subject.trim()||!message.trim()">문의 등록</button>
         </form>
         <h4>문의 {{questions.length}}건</h4>
         <details v-for="(q,i) in questions" :key="i">
-          <summary>{{q.title}} · {{q.answer?'답변 완료':'접수'}} · {{q.date}}</summary>
+          <summary>{{q.category?'['+q.category+'] ':''}}{{q.title}} · {{q.answer?'답변 완료':'접수'}} · {{q.date.slice(0,10).replaceAll('-','.')}}</summary>
           <b v-if="topic">{{byId[q.product].name}}</b><p>{{q.body}}</p><p v-if="q.answer">{{q.answer}}</p>
         </details>
       </template>
