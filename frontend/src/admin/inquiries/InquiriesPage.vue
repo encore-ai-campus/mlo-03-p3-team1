@@ -3,7 +3,8 @@ import { reactive, ref } from 'vue'
 import { adminToken as token } from '../shared/admin_api'
 import { orderTime } from '../orders/order_api'
 import {
-  PAGE_SIZE, answerFilters, answerInquiry, appendPage, getInquiry, inquiryLabel, listInquiries, syncDrafts,
+  PAGE_SIZE, PUBLIC_ANSWER_NOTICE, answerFilters, answerInquiry, appendPage, getInquiry, inquiryLabel, listInquiries,
+  syncDrafts, visibilityLabel,
 } from './inquiry_api'
 
 const answered = ref('false')
@@ -117,6 +118,7 @@ function useLatest(inquiry) {
       <article v-for="inquiry in inquiries" :key="inquiry.inquiry_id" class="inquiry">
         <header class="row">
           <strong>{{ inquiryLabel(inquiry) }}</strong>
+          <span class="visibility" :class="{ open: inquiry.is_public }">{{ visibilityLabel(inquiry) }}</span>
           <span class="hint">
             {{ inquiry.answer ? '답변 완료' : '답변 대기' }} · {{ inquiry.email }} · 문의 {{ orderTime(inquiry.created_at) }}
             <template v-if="inquiry.answered_at"> · 답변 {{ orderTime(inquiry.answered_at) }}</template>
@@ -129,6 +131,7 @@ function useLatest(inquiry) {
           <p>{{ conflicts[inquiry.inquiry_id] || '(답변 없음)' }}</p>
           <button type="button" :disabled="busy" @click="useLatest(inquiry)">최신 답변으로 바꾸기</button>
         </div>
+        <p v-if="inquiry.is_public" class="publicNotice" role="note">{{ PUBLIC_ANSWER_NOTICE }}</p>
         <form @submit.prevent="save(inquiry)">
           <textarea v-model="drafts[inquiry.inquiry_id]" maxlength="2000" rows="3"
             :aria-label="`문의 ${inquiry.inquiry_id}번 답변`" placeholder="답변을 입력하세요."></textarea>
@@ -155,4 +158,7 @@ function useLatest(inquiry) {
 .inquiry textarea { flex:1; min-height:64px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; resize:vertical }
 .inquiry .conflict { margin:0 0 10px; padding:10px 12px; border:1px solid #f0b4b4; background:#fff6f6; border-radius:8px }
 .inquiry .conflict p { margin:6px 0; white-space:pre-wrap }
+.inquiry .visibility { padding:2px 8px; border:1px solid var(--line); border-radius:999px; font-size:12px }
+.inquiry .visibility.open { border-color:#d97706; color:#b45309; background:#fff7ed; font-weight:600 }
+.inquiry .publicNotice { margin:0 0 8px; padding:8px 12px; border-radius:8px; background:#fff7ed; color:#9a3412; font-weight:600 }
 </style>

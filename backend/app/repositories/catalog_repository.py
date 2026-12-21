@@ -64,18 +64,21 @@ def read_stats(connection, pid):
 
 
 def mask_author(email):
-    """공개 화면의 작성자 표시. 이메일 앞 두 글자만 남기고 가린다. (예: ab***)"""
+    """공개 화면의 작성자 표시. 이메일 아이디를 최대 두 글자까지만 보여 준다.
+    1자 이하는 회원***, 2~3자는 첫 한 글자, 4자 이상은 첫 두 글자 (예: a***, ab***)."""
     local = (email or "").split("@")[0]
-    return (local[:2] or "회원") + "***"
+    if len(local) <= 1:
+        return "회원***"
+    return local[:1 if len(local) <= 3 else 2] + "***"
 
 
 def read_reviews(connection, pid, limit, offset):
     """상품 상세에 보여 줄 회원 리뷰. 최신순이며 작성자는 가린다."""
     rows = connection.execute(text("""
-        SELECT r.created_at AS date, r.stars, r.body, u.email
+        SELECT r.review_id AS id, r.created_at AS date, r.stars, r.body, u.email
         FROM reviews r JOIN users u ON u.user_id = r.user_id
         WHERE r.product_id = :pid
-        ORDER BY r.created_at DESC, r.user_id, r.order_id
+        ORDER BY r.created_at DESC, r.review_id DESC
         LIMIT :limit OFFSET :offset
     """), {"pid": pid, "limit": limit, "offset": offset}).mappings().all()
     summary = connection.execute(text("""
@@ -85,8 +88,9 @@ def read_reviews(connection, pid, limit, offset):
         "total": summary["total"],
         # DECIMAL은 JSON에서 문자열이 되므로 소수 첫째 자리 실수로 보낸다.
         "average": round(float(summary["average"]), 1) if summary["average"] is not None else None,
-        "items": [{"date": r["date"], "stars": r["stars"], "body": r["body"], "author": mask_author(r["email"])}
-                  for r in rows],
+        # id는 공개용 리뷰 번호(review_id)라 회원 ID·주문번호를 드러내지 않는다.
+        "items": [{"id": r["id"], "date": r["date"], "stars": r["stars"], "body": r["body"],
+                   "author": mask_author(r["email"])} for r in rows],
     }
 
 

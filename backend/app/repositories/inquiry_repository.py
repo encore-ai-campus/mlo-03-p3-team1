@@ -5,7 +5,7 @@ from sqlalchemy import text
 
 _SELECT = """
     SELECT q.inquiry_id, q.created_at, q.user_id, u.email, q.category, q.title, q.body, q.answer,
-           q.answered_at, q.product_id, p.product_name
+           q.answered_at, q.is_public, q.product_id, p.product_name
     FROM inquiries q
     JOIN users u ON u.user_id = q.user_id
     LEFT JOIN products p ON p.product_id = q.product_id

@@ -48,7 +48,8 @@ def catalog_engine():
         conn.execute(text("""CREATE TABLE product_category_links (
             product_id INTEGER, category_id INTEGER, display_rank INTEGER)"""))
         conn.execute(text("""CREATE TABLE reviews (
-            created_at TEXT, user_id INTEGER, order_id INTEGER, product_id INTEGER, stars INTEGER, body TEXT)"""))
+            created_at TEXT, user_id INTEGER, order_id INTEGER, product_id INTEGER, stars INTEGER, body TEXT,
+            review_id INTEGER PRIMARY KEY)"""))
         conn.execute(text("CREATE TABLE users (user_id INTEGER PRIMARY KEY, email TEXT)"))
         conn.execute(text("""CREATE TABLE inquiries (
             inquiry_id INTEGER PRIMARY KEY, created_at TEXT, user_id INTEGER, product_id INTEGER, category TEXT,
@@ -62,9 +63,9 @@ def catalog_engine():
             (1, 103, '라운드랩', '독도 수분 크림 80ml', 20000, 15000, '쿠폰,증정', 10, 'https://image.example/1.jpg', 92.4),
             (2, 103, 'Torriden', 'DIVE-IN 세럼 100%_A', 20000, 20000, NULL, NULL, NULL, NULL),
             (3, 1101, '피지오겔', '데일리 바디 로션', 18000, 9000, '오늘드림', 0, NULL, 80)"""))
-        conn.execute(text("INSERT INTO users VALUES (1, 'alice@example.com'), (2, 'b@example.com')"))
+        conn.execute(text("INSERT INTO users VALUES (1, 'alice@example.com'), (2, 'b@example.com'), (3, 'bob@example.com')"))
         conn.execute(text("""INSERT INTO reviews VALUES
-            ('2026-12-01 10:00:00', 1, 11, 1, 5, '촉촉해요'), ('2026-12-03 09:00:00', 2, 12, 1, 4, '무난해요')"""))
+            ('2026-12-01 10:00:00', 1, 11, 1, 5, '촉촉해요', 1), ('2026-12-03 09:00:00', 2, 12, 1, 4, '무난해요', 2)"""))
         conn.execute(text("""INSERT INTO inquiries VALUES
             (1, '2026-12-01', 1, 1, '성분', '비공개 질문', '내용1', NULL, NULL, 0),
             (2, '2026-12-02', 2, 1, '사용법', '공개 질문', '내용2', '하루 두 번', '2026-12-03', 1),
@@ -266,8 +267,10 @@ def test_product_reviews_are_newest_first_with_masked_author(client, catalog_eng
     assert response.status_code == 200
     data = response.json()["data"]
     assert (data["total"], data["average"]) == (2, 4.5)
-    assert [(r["author"], r["stars"], r["body"]) for r in data["items"]] == [("b***", 4, "무난해요"), ("al***", 5, "촉촉해요")]
-    assert "email" not in data["items"][0]
+    assert [(r["id"], r["author"], r["stars"], r["body"]) for r in data["items"]] == [
+        (2, "회원***", 4, "무난해요"), (1, "al***", 5, "촉촉해요")]
+    # 공개 응답에는 회원 ID·주문번호·이메일이 없다.
+    assert not {"email", "user_id", "order_id"} & set(data["items"][0])
     page = client.get("/api/v1/user/products/1/reviews", params={"limit": 1, "offset": 1}).json()["data"]
     assert [r["body"] for r in page["items"]] == ["촉촉해요"] and page["total"] == 2
     empty = client.get("/api/v1/user/products/2/reviews").json()["data"]
@@ -278,7 +281,7 @@ def test_product_questions_show_only_public_ones(client, catalog_engine):
     data = client.get("/api/v1/user/products/1/questions").json()["data"]
     assert data["total"] == 1
     [item] = data["items"]
-    assert (item["title"], item["answer"], item["author"]) == ("공개 질문", "하루 두 번", "b***")
+    assert (item["title"], item["answer"], item["author"]) == ("공개 질문", "하루 두 번", "회원***")
     assert "email" not in item and "user_id" not in item
 
 
@@ -286,3 +289,22 @@ def test_product_questions_show_only_public_ones(client, catalog_engine):
                                   "/api/v1/user/products/1/reviews?offset=-1"])
 def test_product_board_rejects_invalid_paging(client, path):
     assert client.get(path).status_code == 422
+
+
+
+def test_same_time_and_text_reviews_stay_separate(client, catalog_engine):
+    # 같은 시각·같은 내용·같은 가림 결과여도 리뷰 번호로 구분된다.
+    with catalog_engine.begin() as conn:
+        conn.execute(text("""INSERT INTO reviews VALUES
+            ('2026-12-05 10:00:00', 1, 21, 3, 5, '좋아요', 10), ('2026-12-05 10:00:00', 3, 22, 3, 5, '좋아요', 11)"""))
+    items = client.get("/api/v1/user/products/3/reviews").json()["data"]["items"]
+    assert [r["id"] for r in items] == [11, 10]
+
+
+@pytest.mark.parametrize("email, shown", [
+    ("a@example.com", "회원***"), ("@example.com", "회원***"), (None, "회원***"),
+    ("ab@example.com", "a***"), ("abc@example.com", "a***"), ("abcd@example.com", "ab***"), ("alice@example.com", "al***"),
+])
+def test_mask_author_shows_at_most_two_letters_and_never_whole_short_id(email, shown):
+    from app.repositories.catalog_repository import mask_author
+    assert mask_author(email) == shown

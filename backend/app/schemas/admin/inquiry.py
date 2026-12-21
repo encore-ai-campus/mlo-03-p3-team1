@@ -17,6 +17,8 @@ class AdminInquiryResponse(BaseModel):
     body: str
     answer: str | None = None
     answered_at: datetime | None = None
+    # 회원이 상품 상세에 공개를 선택한 문의. 답변도 함께 공개된다.
+    is_public: bool = False
     product_id: int | None = None
     product_name: str | None = None
 

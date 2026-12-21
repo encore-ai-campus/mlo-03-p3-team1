@@ -244,6 +244,13 @@ test('상품 Q&A 작성은 공개 여부를 고를 수 있고 기본은 비공�
   assert.match(page, /public:topic\.value&&isPublic\.value/)
   assert.match(page, /<label v-if="topic" class="publicChoice"><input type="checkbox" v-model="isPublic">/)
   assert.match(page, /const product = ref\(props\.askProduct && byId\[props\.askProduct\]/)
+  // 등록에 성공하면(문의 수 증가) 공개 선택을 비공개로 되돌린다.
+  assert.match(page, /if\(n>old\)isPublic\.value=false/)
+  assert.match(page, /이메일 아이디를 최대 두 글자까지 표시합니다/)
+  const reviews = readFileSync(new URL('../src/stores/components/ProductReviews.vue', import.meta.url), 'utf8')
+  // 리뷰는 공개용 리뷰 번호로 구분한다.
+  assert.match(reviews, /appendBoard\(items\.value, data\.items, r => r\.id\)/)
+  assert.match(reviews, /:key="r\.id"/)
   const shop = readFileSync(new URL('../src/stores/views/BeautyShop.vue', import.meta.url), 'utf8')
   assert.match(shop, /<ProductReviews :key="'reviews-'\+current\.id"/)
   assert.match(shop, /<ProductQuestions :key="'questions-'\+current\.id" :product="current" @ask="askAbout\(current\)"/)

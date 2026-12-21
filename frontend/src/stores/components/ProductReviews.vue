@@ -9,14 +9,13 @@ const total = ref(0)
 const average = ref(null)
 const loading = ref(false)
 const failed = ref('')
-const reviewKey = r => r.date + r.author + r.body
 
 async function load(more = false) {
   loading.value = true
   failed.value = ''
   try {
     const data = await fetchBoard('reviews', props.product.id, more ? items.value.length : 0)
-    items.value = more ? appendBoard(items.value, data.items, reviewKey) : data.items
+    items.value = more ? appendBoard(items.value, data.items, r => r.id) : data.items
     total.value = data.total
     average.value = data.average
   } catch (e) {
@@ -35,7 +34,7 @@ onMounted(() => load())
     </p>
     <p v-if="failed" role="alert">{{ failed }} <button class="acBtn" @click="load(items.length > 0)">다시 시도</button></p>
     <p v-else-if="!loading && !items.length" class="boardEmpty">아직 작성된 회원 리뷰가 없어요.</p>
-    <article v-for="r in items" :key="reviewKey(r)" class="boardItem">
+    <article v-for="r in items" :key="r.id" class="boardItem">
       <header><span class="stars" :aria-label="`별점 ${r.stars}점`">{{ '★'.repeat(r.stars) }}{{ '☆'.repeat(5 - r.stars) }}</span>
         <span>{{ r.author }} · {{ koreaDay(r.date) }}</span></header>
       <p>{{ r.body }}</p>
