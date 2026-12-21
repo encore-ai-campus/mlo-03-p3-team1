@@ -85,12 +85,7 @@ const counts = computed(() => types.map(type => ({
   type, count: local.value.filter(p => p.type === type).length,
 })))
 const selected = computed(() => visible.value.find(p => p.id === route.query.facility))
-const expectedDate = computed(() => {
-  if (selected.value?.days == null) return selected.value?.expected === 0 ? '없음' : '—'
-  const date = new Date()
-  date.setDate(date.getDate() + selected.value.days)
-  return date.toLocaleDateString('ko-KR', { month:'long', day:'numeric' })
-})
+const ledger = computed(() => route.params.ledger)
 const fleet = computed(() => network.value.fleet.filter(t => !region.value ||
   (areaOf(t.from) === region.value && areaOf(t.to) === region.value)))
 const activeTrip = computed(() => fleet.value.find(t => t.vehicle === driving.value) ?? fleet.value[0])
@@ -157,7 +152,16 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
 </script>
 
 <template>
-  <section class="command" :class="{driving:mode!=='지도'}">
+  <template v-if="ledger">
+    <FacilityDialog v-if="selected" :key="selected.id" :site="selected" :token="token"
+      :product="product" :ledger="ledger" :loading="loading" :error="error"
+      @unlock="loadNetwork" @lock="lock"/>
+    <div v-else>
+      <p role="status">{{loading ? '거점 불러오는 중…' : error || '거점을 찾을 수 없습니다.'}}</p>
+      <RouterLink to="/admin/network">← 전국 물류 네트워크</RouterLink>
+    </div>
+  </template>
+  <section v-else class="command" :class="{driving:mode!=='지도'}">
     <div class="modes" aria-label="화면 선택">
       <button v-for="name in ['주행','분할','지도']" :key="name" :aria-pressed="mode===name"
         :disabled="unavailable && name!=='지도'" @click="mode=name">
@@ -178,7 +182,7 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
       :trips="trips" :speed="speed" :focus="focus" @region="changeArea($event.hub)"
       @select="select" @track="track"/>
     <FacilityDialog v-if="detailOpen && selected" :key="selected.id" :site="selected" :token="token"
-      :product="product" :expected-date="expectedDate" :loading="loading" :error="error"
+      :product="product" :loading="loading" :error="error"
       @close="detailOpen=false" @unlock="loadNetwork" @lock="lock"/>
     <aside class="console">
       <div class="heading">

@@ -1,16 +1,21 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { format, getFacility } from '../shared/simulation'
+import StockOverview from './StockOverview.vue'
 import { request } from './warehouse'
 import { filterMovements, koreaDate, matchesProduct, movements, summarizeMovements } from './movements'
 
-const props = defineProps(['site','token','product','loading','error','expectedDate'])
+const props = defineProps(['site','token','product','loading','error','ledger'])
 const emit = defineEmits(['close','unlock','lock'])
 const dialog = ref()
 const key = ref('')
-const tab = ref('입출고 내역')
+const tab = computed(() => props.ledger)
 const now = Date.now()
 const today = koreaDate(now)
+const expectedDate = computed(() => {
+  if (props.site.expected === 0) return '없음'
+  return props.site.days == null ? '미집계' : koreaDate(now,-props.site.days)
+})
 const first = koreaDate(now,29)
 const start = ref(koreaDate(now,6))
 const end = ref(today)
@@ -23,7 +28,7 @@ const failure = ref('')
 const pending = ref(false)
 const history = computed(() => movements(props.site.id,rows.value,now))
 const todayStats = computed(() => summarizeMovements(history.value.filter(r => r.date === today)))
-const isHistory = computed(() => tab.value === '입출고 내역')
+const isHistory = computed(() => tab.value === 'movements')
 const invalid = computed(() => isHistory.value && (!start.value || !end.value || start.value>end.value || start.value<first || end.value>today))
 const results = computed(() => {
   if (invalid.value) return []
@@ -37,7 +42,7 @@ const metrics = computed(() => [
   ['현재 재고',props.site.stock],['최대 수용량',props.site.capacity],
   ['금일 모의 입고',props.token ? todayStats.value.inbound : null],
   ['금일 모의 출고',props.token ? todayStats.value.outbound : null],
-  ['입고 예정',props.site.expected],['출고 대기',props.site.pending],
+  ['모의 입고 예정',props.site.expected ?? '미집계'],['모의 출고 대기',props.site.pending ?? '미집계'],
 ])
 function period(days) {
   start.value = koreaDate(now,days-1)
@@ -47,7 +52,7 @@ function unlock() {
   emit('unlock',key.value)
   key.value = ''
 }
-onMounted(() => dialog.value.showModal())
+onMounted(() => dialog.value.showModal?.())
 watch([tab,search,start,end,kind], () => { page.value = 1 })
 watch([page,tab,search,start,end,kind], () => dialog.value?.querySelector('.ledger')?.scrollTo(0,0))
 watch(() => [props.site.id,props.token], async ([id, token], _, cleanup) => {
@@ -71,9 +76,10 @@ watch(() => [props.site.id,props.token], async ([id, token], _, cleanup) => {
 </script>
 
 <template>
-  <dialog ref="dialog" class="facility-dialog" aria-labelledby="site-title" @close="emit('close')"
-    @click.self="dialog.close()">
+  <component :is="ledger ? 'section' : 'dialog'" ref="dialog" :class="ledger ? 'records' : 'facility-dialog'"
+    aria-labelledby="site-title" @close="emit('close')" @click.self="dialog.close?.()">
     <div class="sheet">
+      <RouterLink v-if="ledger" class="back" :to="{name:'network',params:{ledger:''},query:{facility:site.id}}">← 거점 상세로 돌아가기</RouterLink>
       <div class="site-head">
         <div>
           <small>{{site.type}} · {{site.id}}</small>
@@ -83,32 +89,38 @@ watch(() => [props.site.id,props.token], async ([id, token], _, cleanup) => {
         <div class="actions">
           <RouterLink v-if="getFacility(site.id)" :to="{name:'analytics',query:{facility:site.id}}">거점 분석 ↗</RouterLink>
           <button v-if="token" @click="emit('lock')">재고 잠금</button>
-          <button class="close" aria-label="거점 상세 닫기" autofocus @click="dialog.close()">×</button>
+          <button v-if="!ledger" class="close" aria-label="거점 상세 닫기" autofocus @click="dialog.close()">×</button>
         </div>
       </div>
-      <dl class="metrics">
+      <dl v-if="!ledger" class="metrics">
         <div v-for="[label,value] in metrics" :key="label">
           <dt>{{label}}</dt><dd>{{(pending || failure) && label.startsWith('금일') ? '—' : format(value)}}</dd>
         </div>
       </dl>
-      <div class="utilization">
+      <div v-if="!ledger" class="utilization">
         적재율 <b>{{site.utilization == null ? '—' : site.utilization.toFixed(1)+'%'}}</b>
         <progress v-if="site.utilization != null" :value="site.utilization" max="100" aria-label="적재율"/>
-        <span>입고 예정일 <b>{{expectedDate}}</b></span>
+        <b v-if="site.delayed" class="out">배송 지연 {{format(site.delayed)}}건</b>
+        <span>모의 입고 예정일 <b>{{expectedDate}}</b></span>
       </div>
       <div class="sections">
-        <button v-for="name in ['입출고 내역','상품별 재고']" :key="name" :aria-pressed="tab===name" @click="tab=name">{{name}}</button>
+        <strong v-if="!ledger">재고 및 발주 판단</strong>
+        <RouterLink v-for="[id,label] in [['movements','입출고 내역'],['stock','상품별 재고']]" :key="id"
+          :to="{name:'network',params:{ledger:id},query:{facility:site.id}}" :aria-current="ledger===id ? 'page' : null">
+          {{label}}{{ledger ? '' : ' ↗'}}
+        </RouterLink>
         <small>시뮬레이션 · 단위 개</small>
       </div>
       <form v-if="!token" class="unlock" @submit.prevent="unlock">
         <b>관리자 재고 조회</b>
-        <p>조회 키를 입력하면 거점의 상품별 배분 재고와 최근 30일 모의 입출고 내역이 열립니다.</p>
+        <p>조회 키를 입력하면 상품별 부족량과 모의 발주 판단, 입출고 내역을 확인할 수 있습니다.</p>
         <input type="password" v-model="key" required placeholder="관리자 조회 키" aria-label="거점 상세 조회 키" autocomplete="off">
         <button :disabled="loading">{{loading?'조회 중…':'조회하기'}}</button>
         <p v-if="error" role="alert">{{error}}</p>
       </form>
       <p v-else-if="pending" role="status">상품 재고를 불러오는 중입니다.</p>
       <p v-else-if="failure" role="alert">{{failure}}</p>
+      <StockOverview v-else-if="!ledger" :site="site" :items="rows" :history="history" :now="now" :product="product"/>
       <template v-else>
         <div class="criteria">
           <template v-if="isHistory">
@@ -158,13 +170,13 @@ watch(() => [props.site.id,props.token], async ([id, token], _, cleanup) => {
         </template>
       </template>
     </div>
-  </dialog>
+  </component>
 </template>
 
 <style scoped>
-.facility-dialog {width:min(1140px,95vw);max-width:none;height:min(900px,92dvh);max-height:none;border:none;padding:0;border-radius:24px;color:#193223;box-shadow:0 20px 90px #19312344;overscroll-behavior:contain}
+.facility-dialog {width:min(1420px,97vw);max-width:none;height:min(1080px,96dvh);max-height:none;border:none;padding:0;border-radius:24px;color:#193223;box-shadow:0 20px 90px #19312344;overscroll-behavior:contain}
 .facility-dialog::backdrop {background:#13352766;backdrop-filter:blur(4px)}
-.sheet {padding:26px 32px;min-height:100%}
+.sheet {padding:26px 32px;min-height:100%;overflow-wrap:anywhere}
 .site-head,.actions,.sections,.criteria,.totals,.pager,.utilization {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .site-head {justify-content:space-between;align-items:flex-start}
 .site-head h2 {font-size:26px;margin:6px 0}
@@ -175,13 +187,18 @@ watch(() => [props.site.id,props.token], async ([id, token], _, cleanup) => {
 .metrics {display:grid;grid-template-columns:repeat(6,1fr);background:#f3f8f0;border-radius:15px;margin:16px 0 10px;padding:18px 0}
 .metrics div {padding-inline:18px}
 .metrics div+div {border-left:1px solid #dfe8dc}
-.metrics dd {font-size:22px;margin:5px 0 0;font-weight:750}
+.metrics dd {font-size:clamp(17px,1.6vw,22px);margin:5px 0 0;font-weight:750}
 .utilization {font-size:13px}
 .utilization progress {accent-color:#3bb408;max-width:30%}
 .utilization span {margin-left:auto}
 .sections {border-bottom:1px solid #d8e2d5;margin:18px 0}
-.sections button {font-weight:700;border:0;background:none;border-radius:0;padding:13px 10px;border-bottom:3px solid transparent;font-size:16px}
-.sections button[aria-pressed=true] {color:#185d0c;border-color:var(--lime)}
+.sections strong {font-size:20px;margin-right:12px}
+.back {display:inline-block;margin-bottom:18px}
+.records {min-width:0;background:white;border-radius:20px}
+.records .ledger {max-height:56dvh}
+.back,.sections a {color:#236615;text-decoration:none}
+.sections a {font-weight:700;border:0;background:none;border-radius:0;padding:13px 10px;border-bottom:3px solid transparent;font-size:16px}
+.sections a:hover,.sections a.router-link-exact-active {color:#185d0c;border-color:var(--lime)}
 .sections small {margin-left:auto}
 .criteria input[type=search] {flex:1;min-width:180px}
 .criteria button[aria-pressed=true],.unlock button {background:var(--lime);color:#113105;border-color:var(--lime);font-weight:700}
@@ -209,7 +226,9 @@ watch(() => [props.site.id,props.token], async ([id, token], _, cleanup) => {
   .sheet .close {position:absolute;top:15px;right:15px}
   .site-head>div:first-child {padding-right:36px}
   .sections {gap:4px}
-  .sections small {display:none}
+  .sections strong {width:100%}
+  .sections a {font-size:14px;padding:10px 4px}
+  .sections small {font-size:11px}
   .criteria {gap:5px}
   .criteria input[type=date] {width:46%;padding:7px 3px}
   .totals {gap:9px;font-size:12px}

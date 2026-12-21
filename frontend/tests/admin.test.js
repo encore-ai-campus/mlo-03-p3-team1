@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { replenishment } from '../src/admin/network/replenishment.js'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { summarize } from '../src/admin/analytics/metrics.js'
@@ -290,4 +291,32 @@ test('관리자 문의는 공개 여부를 표시하고 공개 문의에는 개�
   const page = readFileSync(new URL('../src/admin/inquiries/InquiriesPage.vue', import.meta.url), 'utf8')
   assert.match(page, /<p v-if="inquiry\.is_public" class="publicNotice" role="note">\{\{ PUBLIC_ANSWER_NOTICE \}\}<\/p>/)
   assert.match(page, /\{\{ visibilityLabel\(inquiry\) \}\}/)
+})
+
+
+test('내일 출고 전 부족과 3일 내 추가 발주량을 구분하고 늦은 입고로 긴급분을 상쇄하지 않는다', () => {
+  const now = Date.UTC(2026,11,21)
+  const item = {id:1,quantity:2}
+  const history = [{item,qty:-14,date:koreaDate(now,7)}]
+  const plan = days => replenishment({pending:5,expected:10,days},[item],history,now)[0]
+  assert.equal(plan(1).action,'입고 확인')
+  assert.equal(plan(1).reorder,0)
+  assert.equal(plan(2).urgent,3)
+  assert.equal(plan(2).reorder,3)
+  assert.equal(plan(4).reorder,7)
+  assert.equal(plan(null).reorder,7)
+})
+
+test('계획 미집계와 예정 없음 구분, 완료된 7일 출고량으로 수요 추정 및 모의 계획 총량 보존', () => {
+  const now = Date.UTC(2026,11,21)
+  const items = [{id:1,quantity:1},{id:2,quantity:20}]
+  const history = [0,1,8].map(d => ({item:items[0],qty:-9,date:koreaDate(now,d)}))
+  const [risk] = replenishment({},items,history,now)
+  assert.equal(risk.incoming,null)
+  assert.equal(risk.outbound,2)
+  assert.equal(risk.reorder,4)
+  const rows = replenishment({pending:3,expected:0},items,[],now)
+  assert.equal(rows[0].incoming,0)
+  assert.equal(rows.reduce((sum,r) => sum+r.outbound,0),3)
+  assert.deepEqual(replenishment({},[],[],now),[])
 })
