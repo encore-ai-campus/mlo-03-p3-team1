@@ -1,1 +1,39 @@
-# 물류센터 관리 요청과 응답의 Pydantic 모델을 정의합니다.
+from pydantic import BaseModel
+
+
+class Location(BaseModel):
+    id: str
+    name: str
+    type: str
+    area: int
+    address: str | None
+    lon: float
+    lat: float
+    source: str
+    status: str
+
+
+class Warehouse(Location):
+    stock: int
+    capacity: int
+    delayed: int
+
+
+class Product(BaseModel):
+    id: int
+    name: str
+    brand: str
+    total: int
+
+
+class Item(Product):
+    quantity: int
+
+
+class Allocation(BaseModel):
+    id: str
+    quantity: int
+
+
+class Distribution(Product):
+    allocations: list[Allocation]
