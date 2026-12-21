@@ -115,17 +115,39 @@
 @media(max-width:760px){.shop .personal select{flex:1}.shop .personal div{width:100%}}
 
 
-.shop .stockFilters{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.shop .stockFilters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .shop .stockFilters label{margin-top:0}
+.shop .stockSearchField{position:relative;display:block}
+.shop .stockSearchField input{padding-right:38px}
+.shop .stockSearchField svg{position:absolute;right:13px;top:50%;translate:0 -50%;width:17px;height:17px;color:#596662;pointer-events:none}
+@media(max-width:480px){.shop .stockFilters{grid-template-columns:1fr;gap:8px}}
+.shop .nearbyStock{margin-top:24px;padding:18px 0 0;border-top:1px solid #e2e9e6}
+.shop .nearbyStock>.row{flex-wrap:wrap;gap:12px}
+.shop .nearbyStock h3{margin:0;scroll-margin-top:18px}
+.shop .nearbyStock .acBtn{display:inline-flex;align-items:center;gap:6px;padding:8px 12px}
+.shop .nearbyStock .acBtn svg{width:16px;height:16px;color:var(--accent)}
+.shop .nearbyStock p{margin:10px 0 0}
+.shop .nearbyStock .nearbyNote,.shop .nearbyStock small{color:#566462;font-size:14px}
+.shop .nearbyStock ul{margin:8px 0 0;padding:0;list-style:none}
+.shop .nearbyStock li{gap:12px;border-top:1px solid #e2e9e6;padding:12px 0}
+.shop .nearbyStock small{display:block;margin:3px 0 0}
+.shop .nearbyStock a{flex-shrink:0;color:var(--accent);font-weight:600}
 .shop .rankBox{margin:8px 0 26px;border:1px solid #bcded4;border-radius:10px;overflow:hidden}
 .shop .rankBox summary{list-style:none;cursor:pointer;background:#effaf6;display:flex;align-items:center;gap:8px;padding:15px;font-weight:650}
 .shop .rankBox summary strong,.shop .rankRows b:first-child{color:var(--accent)}
 .shop .rankBox summary svg{margin-left:auto;transform:rotate(90deg);width:18px}
 .shop .rankBox[open] summary svg{transform:rotate(-90deg)}
-.shop .rankRows,.shop .stockRows{overflow-y:auto;padding:0 12px;max-height:310px;border-bottom:1px solid #eee}
+.shop .rankRows,.shop .stockRows{overflow-y:auto;padding:0 12px;max-height:310px}
+.shop .rankRows,.shop .stockRows,.shop .storeStockRows{border-bottom:1px solid #eee}
 .shop .rankRows .inventory .pack{flex:0 0 45px}
 .shop .rankRows span:nth-child(3){flex:1;text-align:left}
 .shop .stockRows{max-height:380px}
+.shop .acBtn.stockMore{margin:12px 0;padding:6px 12px}
+.shop .stockProductPicker{display:flex;align-items:center;gap:12px}
+.shop .stockProductPicker select{flex:1;min-width:0}
+.shop .stockProductPicker a{flex-shrink:0;color:var(--accent);font-size:14px;text-decoration:underline;text-underline-offset:3px}
+.shop .sheet .stockStoreSort{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:4px 0}
+.shop .stockStoreSort select{width:auto;margin:0;padding:6px 8px;font-size:14px}
 .shop #stockControls{margin-bottom:0}
 .shop .storeMap{margin:38px 0 0}
 .shop .storeMap .mapHost{width:100%;height:clamp(300px,35vw,450px);border:0;border-radius:15px}

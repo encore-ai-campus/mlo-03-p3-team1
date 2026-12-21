@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 const route=useRoute(),router=useRouter()
 import MyPage from './MyPage.vue'
@@ -7,7 +7,7 @@ import {accountPages} from '../services/account'
 import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
-import { products, byId, stores, storeList as branches, stations, quantity, campaigns, categories } from '../services/catalog'
+import { products, byId, stores, storeList as branches, storeRegions, gyeonggiCities, stations, quantity, nearestStores, campaigns, categories } from '../services/catalog'
 import '../styles/shop.css'
 import '../styles/play.css'
 
@@ -52,6 +52,13 @@ function alertMe(){
   go('재입고 알림')
 }
 const store = saved('store', branches[0].i)
+const branchById = new Map(branches.map(branch => [branch.i, branch]))
+const region = ref(branchById.get(store.value).region)
+const city = ref(branchById.get(store.value).city)
+const userLocation = ref(null)
+const locating = ref(false)
+const locationError = ref('')
+const nearbyHeading = ref()
 const slide = ref(0),
   hero = computed(() => campaigns[slide.value])
 const recent = saved('recent', [])
@@ -139,8 +146,29 @@ const total = computed(() => basket.value.reduce((n, p) => n + p.price * cart.va
 const shipping = computed(() => (total.value >= 30000 ? 0 : 3000))
 const station = computed(()=>stations[store.value])
 const coordinates = computed(() => station.value.slice(1).join(','))
+const nearbyStores = computed(() => userLocation.value
+  ? nearestStores(userLocation.value, byStore.value ? undefined : current.value.id)
+  : [])
+const formatDistance = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 1})
+function useCurrentLocation() {
+  if (!navigator.geolocation) {
+    locationError.value = '이 브라우저에서는 현재 위치를 확인할 수 없어요.'
+    return
+  }
+  locating.value = true
+  locationError.value = ''
+  navigator.geolocation.getCurrentPosition(({coords}) => {
+    userLocation.value = {lat: coords.latitude, lon: coords.longitude}
+    locating.value = false
+  }, () => {
+    userLocation.value = null
+    locationError.value = '현재 위치를 확인하지 못했어요. 브라우저의 위치 설정을 확인한 뒤 다시 시도해 주세요.'
+    locating.value = false
+  }, {timeout: 8000})
+}
 const rankBox=ref()
 const stockGroup=ref(-1)
+const stockStoreSort = ref('code')
 const categoryItems = computed(() => products.filter(p => stockGroup.value < 0 || p.paths.some(c=>c.group === stockGroup.value)))
 const rankedItems = computed(() => [...categoryItems.value]
   .sort((a,b)=>rank(a)-rank(b)).slice(0,6))
@@ -163,18 +191,45 @@ watch(stockItems, (items) => {
   if (items.length && !items.some((p) => p.id === current.value.id)) current.value = items[0]
 })
 const matchBranch=(b,q)=>key(b.name).includes(key(q)) || key(b.code).includes(key(q))
-watch(branch, q=>{
-  const found=branches.filter(b=>matchBranch(b,q))
-  if(found.length===1) store.value=found[0].i
+const storeList = computed(() => branches.filter(b =>
+  b.region === region.value && (!city.value || b.city === city.value) && matchBranch(b, branch.value.trim()),
+))
+const stockStores = computed(() => {
+  const matches = storeList.value.map(b => ({...b, stock:quantity(current.value.id, b.i)}))
+  if (stockStoreSort.value === 'quantity') matches.sort((a, b) => b.stock - a.stock || a.i - b.i)
+  return matches
 })
-const storeList = computed(() =>
-  branches.filter(b=>matchBranch(b,branch.value)),
-)
+watch([stockStoreSort, current], () => {
+  if (panel.value === '매장 재고 찾기' && !byStore.value) limit.value = 40
+})
+const selectedBranch = computed({
+  get: () => storeList.value.some(b => b.i === store.value) ? store.value : '',
+  set: id => store.value = id,
+})
+watch(branch, () => {
+  if (storeList.value.length === 1) store.value = storeList.value[0].i
+  limit.value = 40
+})
+watch(store, id => {
+  const selected = branchById.get(id)
+  if (selected.region !== region.value || city.value) city.value = selected.city
+  region.value = selected.region
+})
+function selectRegion() {
+  const first = branches.find(b => b.region === region.value)
+  city.value = first?.city ?? ''
+  selectCity()
+}
+function selectCity() {
+  branch.value = ''
+  limit.value = 40
+  if (selectedBranch.value === '' && storeList.value.length) store.value = storeList.value[0].i
+}
 function browse(name = 'home', i = -1, child = '', q = '') {
   router.push({path:'/',query:name==='home'?{}:{list:name,group:i>=0?i:undefined,sub:child||undefined,q:q||undefined}})
 }
-function show(page,p=current.value,value=''){
-  router.push({path:'/',query:{page,id:p.id,lookup:value||undefined,mode:page==="매장 재고 찾기" && panel.value==="상품 상세"?"product":undefined}})
+function show(page,p=current.value,value='',hash=''){
+  router.push({path:'/',query:{page,id:p.id,lookup:value||undefined,mode:page==="매장 재고 찾기" && panel.value==="상품 상세"?"product":undefined},hash})
 }
 watch(()=>route.fullPath,()=>{
   const params = Object.fromEntries(Object.entries(route.query).filter(([, value]) => typeof value === 'string'))
@@ -198,6 +253,7 @@ watch(()=>route.fullPath,()=>{
   }
   if(panel.value==='매장 재고 찾기'){
     stockGroup.value=-1
+    stockStoreSort.value='code'
     byStore.value=params.mode!=='product'
     branch.value=stockSearch.value=''
     const value=String(params.lookup||'')
@@ -207,7 +263,12 @@ watch(()=>route.fullPath,()=>{
     store.value = branches.find(b=>matchBranch(b,input)).i
   } else stockSearch.value = input
 }
-  window.scrollTo(0,0)
+  if (panel.value === '매장 재고 찾기' && route.hash === '#nearby-stores') {
+    nextTick(() => {
+      nearbyHeading.value?.focus({preventScroll:true})
+      nearbyHeading.value?.scrollIntoView({block:'start'})
+    })
+  } else window.scrollTo(0,0)
 },{immediate:true})
 function search(q) {
   q = q.trim()
@@ -524,6 +585,7 @@ async function place() {
           <div class="acFilters">
             <button @click="show('상품 Q&A 내역',current)">상품 Q&A</button>
             <button v-if="!quantity(current.id,store)" @click="alertMe">재입고 알림 신청</button>
+            <button v-if="!quantity(current.id,store)" @click="show('매장 재고 찾기', current, '', '#nearby-stores')">가까운 재고 매장 보기</button>
           </div>
           <div class="actions">
             <button
@@ -537,9 +599,24 @@ async function place() {
           </div>
         </div></template>
         <template v-if="panel === '매장 재고 찾기'">
-          <label>매장명 또는 매장 코드<input type="search" v-model="branch" placeholder="지역 · 매장명 · ST 코드"></label>
           <div class="stockFilters">
-            <label>매장 선택<select v-model="store" aria-label="매장 선택">
+            <label>지역 선택<select v-model="region" @change="selectRegion">
+              <option v-for="name in storeRegions" :key="name">{{ name }}</option>
+            </select></label>
+            <label v-if="region === '경기'">시 선택<select v-model="city" @change="selectCity">
+              <option value="">경기 전체</option>
+              <option v-for="name in gyeonggiCities" :key="name">{{ name }}</option>
+            </select></label>
+            <label>매장명 또는 매장 코드
+              <span class="stockSearchField">
+                <input type="search" v-model="branch" placeholder="선택한 지역에서 검색">
+                <Icon name="search"/>
+              </span>
+            </label>
+            <label>매장 선택<select v-model="selectedBranch" aria-label="매장 선택" :disabled="!storeList.length">
+              <option v-if="selectedBranch === ''" value="" disabled>
+                {{ storeList.length ? '매장을 선택해 주세요' : '검색 결과가 없어요' }}
+              </option>
               <option v-for="{name:v,i,code} in storeList" :key="i" :value="i">{{v}} · {{code}}</option>
             </select></label>
             <label>카테고리<select aria-label="재고 카테고리" v-model="stockGroup"><option :value="-1">전체 카테고리</option><option v-for="(c,i) in categories" :key="c.name" :value="i">{{c.name}}</option></select></label>
@@ -554,13 +631,15 @@ async function place() {
             </div>
           </details>
           <div class="chips" id="stockControls">
-
-            <button :class="{ selected: !byStore }" @click="byStore = false">상품별 재고</button
-            ><button :class="{ selected: byStore }" @click="byStore = true">매장별 재고</button>
+            <button :class="{ selected: byStore }" :aria-pressed="byStore" @click="byStore = true">상품별 재고</button>
+            <button :class="{ selected: !byStore }" :aria-pressed="!byStore" @click="byStore = false">매장별 재고</button>
           </div>
-          <label
-            >상품 검색<input type="search" v-model="stockSearch" placeholder="상품명 또는 브랜드"
-          /></label>
+          <label>상품 검색
+            <span class="stockSearchField">
+              <input type="search" v-model="stockSearch" placeholder="상품명 또는 브랜드">
+              <Icon name="search"/>
+            </span>
+          </label>
           <template v-if="byStore">
             <h3>{{stores[store]}} · {{categories[stockGroup]?.name || '전체'}} · {{stockItems.length}}개 상품</h3>
             <div ref="stockRows" class="stockRows" tabindex="0" aria-label="전체 상품 재고">
@@ -574,44 +653,77 @@ async function place() {
               <span>{{ p.brand }} {{ p.name }}</span
               ><b>{{ quantity(p.id,store) ? quantity(p.id,store) + '개' : '품절' }}</b>
             </button>
-            <button v-if="limit<stockItems.length" class="acBtn" @click="limit+=40">더 보기</button>
+            <button v-if="limit<stockItems.length" class="acBtn stockMore" @click="limit+=40">더 보기</button>
             </div>
             <p v-if="!stockItems.length">검색한 상품이 없어요.</p>
           </template>
           <template v-else>
-            <select
-              v-model="current"
-              aria-label="재고 조회 상품"
-              v-if="stockItems.length"
-              @change="stockSearch = ''"
-            >
-              <option v-for="p in stockItems" :value="p" :key="p.id">
-                {{ p.brand }} · {{ p.name }}
-              </option>
-            </select>
+            <div v-if="stockItems.length" class="stockProductPicker">
+              <select v-model="current" aria-label="재고 조회 상품" @change="stockSearch = ''">
+                <option v-for="p in stockItems" :value="p" :key="p.id">
+                  {{ p.brand }} · {{ p.name }}
+                </option>
+              </select>
+              <RouterLink :to="{path:'/', query:{page:'상품 상세', id:current.id}}">상품 상세 보기</RouterLink>
+            </div>
             <p v-else>검색한 상품이 없어요.</p>
             <template v-if="stockItems.some((p) => p.id === current.id)">
-              <button
-                v-for="b in storeList.slice(0,limit)"
-                :key="b.i"
-                class="row store"
-                :class="{ chosen: store === b.i }"
-                @click="store = b.i"
-              >
-                <span>{{ b.name }} {{ store === b.i ? '✓' : '' }}</span
-                ><b>{{ quantity(current.id,b.i) ? quantity(current.id,b.i) + '개 남음' : '품절' }}</b>
-              </button>
-              <button class="acBtn" v-if="limit<storeList.length" @click="limit+=40">매장 더 보기</button><p v-if="!storeList.length">해당 매장이 없어요.</p>
-              <button class="primary" @click="show('상품 상세', current)">상품 보기</button>
+              <template v-if="stockStores.length">
+                <label class="stockStoreSort">정렬
+                  <select v-model="stockStoreSort">
+                    <option value="code">매장 코드순</option>
+                    <option value="quantity">재고 많은 순</option>
+                  </select>
+                </label>
+                <div class="storeStockRows">
+                  <button
+                    v-for="b in stockStores.slice(0,limit)"
+                    :key="b.i"
+                    class="row store"
+                    :class="{ chosen: store === b.i }"
+                    @click="store = b.i"
+                  >
+                    <span>{{ b.name }} {{ store === b.i ? '✓' : '' }}</span
+                    ><b>{{ b.stock ? b.stock + '개 남음' : '품절' }}</b>
+                  </button>
+                  <button class="acBtn stockMore" v-if="limit<stockStores.length" @click="limit+=40">매장 더 보기</button>
+                </div>
+              </template>
+              <p v-else>해당 매장이 없어요.</p>
             </template>
           </template>
           <section class="storeMap">
-            <h3>{{stores[store]}} · {{station[0]}} 주변</h3>
+            <h3>위치</h3>
             <a :href="'https://www.google.com/maps/search/?api=1&query='+coordinates" target="_blank" rel="noopener">Google 지도에서 열기 ↗</a>
             <iframe class="mapHost" :key="store" :title="station[0]+' 주변 Google 지도'"
               :src="'https://www.google.com/maps?q='+coordinates+'&hl=ko&z=16&output=embed'"
               allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
 
+          </section>
+          <section v-if="byStore || stockItems.some(p => p.id === current.id)" class="nearbyStock" aria-labelledby="nearby-stores">
+            <div class="row">
+              <h3 id="nearby-stores" ref="nearbyHeading" tabindex="-1">가까운 매장 찾기</h3>
+              <button class="acBtn" :disabled="locating" @click="useCurrentLocation">
+                <Icon name="pin"/>
+                {{ locating ? '위치 확인 중…' : userLocation ? '내 위치 다시 확인' : '내 위치로 찾기' }}
+              </button>
+            </div>
+            <p v-if="!byStore" class="nearbyNote">{{ current.name }} 재고 보유 매장 · 시연용 재고</p>
+            <p v-if="locationError" role="status">{{ locationError }}</p>
+            <template v-if="userLocation">
+              <p v-if="nearbyStores.length" class="nearbyNote" role="status">내 위치 기준 직선거리</p>
+              <ul v-if="nearbyStores.length">
+                <li v-for="b in nearbyStores" :key="b.i" class="row">
+                  <div>
+                    <strong>{{ b.name }}</strong>
+                    <small>{{ formatDistance.format(b.distance) }} km<span v-if="b.stock !== null"> · 재고 {{ b.stock }}개</span></small>
+                  </div>
+                  <a :href="'https://www.google.com/maps/dir/?api=1&destination='+b.lat+','+b.lon"
+                    target="_blank" rel="noopener" :aria-label="b.name+' 길찾기'">길찾기 ↗</a>
+                </li>
+              </ul>
+              <p v-else role="status">이 상품의 재고를 보유한 매장이 없어요.</p>
+            </template>
           </section>
         </template>
         <template v-if="panel === '장바구니' || panel === '주문서'">
