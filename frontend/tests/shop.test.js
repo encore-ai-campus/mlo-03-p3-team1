@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compileScript, parse } from 'vue/compiler-sfc'
-import { categories, products, byId, storeList, storeRegions, gyeonggiCities, quantity, nearestStores, installCatalog, rememberProducts } from '../src/stores/services/catalog.js'
+import { categories, products, byId, storeList, storeRegions, gyeonggiCities, quantity, nearestStores, installCatalog, rememberProducts, buyLimit } from '../src/stores/services/catalog.js'
 import {orderStatus} from '../src/stores/services/account.js'
 
 test('쇼핑몰 초기 화면에 필요한 메뉴와 상품 필터 상태가 선언되어 있다', () => {
@@ -78,6 +78,29 @@ test('검색 응답의 최신 상품 정보로 기존 상품을 갱신하고 새
   assert.equal(products.length,2)
   assert.equal(byId[99],undefined)
   assert.deepEqual(rememberProducts([98,12345]).map(p=>p.id),[98])
+})
+
+test('온라인 재고로 구매 가능 수량을 정하고 재고를 모르면 기존 최대 20개를 쓴다',()=>{
+  assert.equal(buyLimit({stock:0}),0)
+  assert.equal(buyLimit({stock:3}),3)
+  assert.equal(buyLimit({stock:500}),20)
+  assert.equal(buyLimit({}),20)
+  assert.equal(buyLimit(undefined),20)
+})
+
+test('품절 상품은 주문 메뉴 대신 비활성 품절 버튼을 보여준다',()=>{
+  const source=readFileSync(new URL('../src/stores/components/BuyChoice.vue', import.meta.url),'utf8')
+  assert.match(source,/v-if="soldOut" class="buyNow" disabled>품절</)
+  assert.match(source,/v-if="open && !soldOut"/)
+})
+
+test('주문서는 모의 결제수단을 함께 보내고 재고가 모자라면 결제 버튼을 막는다',()=>{
+  const source=readFileSync(new URL('../src/stores/views/BeautyShop.vue', import.meta.url),'utf8')
+  assert.match(source,/method:payMethod\.value/)
+  assert.match(source,/:disabled="busy\|\|!validDelivery\|\|stockShort"/)
+  const {descriptor}=parse(source,{filename:'BeautyShop.vue'})
+  const {bindings}=compileScript(descriptor,{id:'beauty-shop'})
+  for(const name of ['stockLimit','stockShort','payMethods','payMethod']) assert.ok(Object.hasOwn(bindings,name),name)
 })
 
 test('주문과 클레임 상태를 구분한다',()=>{

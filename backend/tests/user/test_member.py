@@ -1,13 +1,14 @@
 from unittest.mock import MagicMock
 
 import pytest
+from pydantic import ValidationError
 from fastapi.testclient import TestClient
 
 from app.core.exceptions import ConflictException
 from app.database.dependencies import get_db_engine
 from app.main import app
 from app.repositories.member_repository import Members
-from app.schemas.user.member import Address, Checkout, Revision
+from app.schemas.user.member import Address, Checkout, Claim, Revision
 from app.services.user.member_service import digest
 
 
@@ -57,19 +58,80 @@ def test_price_mismatch_cannot_place_order():
     assert db.execute.call_count == 1
 
 
-def test_direct_checkout_keeps_cart_and_uses_database_price():
-    db = MagicMock()
-    db.execute.return_value.all.return_value = [(97, 2, 15000)]
-    body = Checkout(user_id=1, revision=0, amount=30000,
-                    address=Address(recipient="홍길동", zip="12345", street="서울", detail=""),
-                    direct={"id": 97, "quantity": 2})
+class CheckoutConnection:
+    # 주문 SQL은 MariaDB 전용 구문(FOR UPDATE, UPDATE ... JOIN)을 써서 SQLite로 실행할 수 없다.
+    # 실행된 SQL과 파라미터를 기록하고 SQL 종류별로 준비한 결과를 돌려준다.
+    def __init__(self, items=(), stock=(), stage=0):
+        self.items, self.stock, self.stage, self.calls = items, stock, stage, []
+
+    def execute(self, statement, params):
+        sql = " ".join(str(statement).split())
+        self.calls.append((sql, params))
+        result = MagicMock()
+        if "LEFT JOIN product_stock" in sql:
+            result.all.return_value = self.stock
+        elif sql.startswith("SELECT product_id"):
+            result.all.return_value = self.items
+        elif sql.startswith("SELECT stage"):
+            result.scalar.return_value = self.stage
+        elif sql.startswith("INSERT INTO orders"):
+            result.lastrowid = 55
+        return result
+
+    def find(self, prefix):
+        return [(sql, params) for sql, params in self.calls if sql.startswith(prefix)]
+
+
+def checkout_body(**values):
+    return Checkout(user_id=1, revision=0,
+                    address=Address(recipient="홍길동", zip="12345", street="서울", detail=""), **values)
+
+
+def test_direct_checkout_keeps_cart_uses_database_price_and_records_mock_payment():
+    db = CheckoutConnection(items=[(97, 2, 15000)], stock=[(97, "독도 크림", 5)])
     repo = Members(db)
     repo.uid = 1
-    repo.checkout(body)
-    statements = [str(call.args[0]) for call in db.execute.call_args_list]
-    assert "FROM products" in statements[0]
-    assert not any("cart_items" in sql for sql in statements)
-    assert db.execute.call_args_list[2].args[1]["price"] == 15000
+    repo.checkout(checkout_body(amount=30000, direct={"id": 97, "quantity": 2}, method="간편결제"))
+    assert "FROM products" in db.calls[0][0]
+    assert not any("cart_items" in sql for sql, _ in db.calls)
+    assert db.find("INSERT INTO order_items")[0][1]["price"] == 15000
+    # 주문 수량만큼 재고를 차감한다.
+    assert [params for _, params in db.find("UPDATE product_stock")] == [{"uid": 1, "pid": 97, "qty": 2}]
+    [(_, payment)] = db.find("INSERT INTO order_payments")
+    assert (payment["oid"], payment["method"], payment["amount"]) == (55, "간편결제", 30000)
+    assert len(payment["approval"]) == 12 and int(payment["approval"], 16) >= 0
+
+
+def test_checkout_rejects_short_stock_without_writing_anything():
+    db = CheckoutConnection(items=[(97, 3, 10000), (98, 1, 5000)],
+                            stock=[(97, "독도 크림", 2), (98, "수분 토너", 4)])
+    repo = Members(db)
+    repo.uid = 1
+    with pytest.raises(ConflictException) as error:
+        repo.checkout(checkout_body(amount=35000))
+    assert "독도 크림 (2개 남음)" in error.value.message and "수분 토너" not in error.value.message
+    # 상품 ID 순서로 재고 행을 잠근다.
+    assert db.calls[1][1]["ids"] == [97, 98] and "FOR UPDATE" in db.calls[1][0]
+    assert not any(sql.startswith(("INSERT", "UPDATE", "DELETE")) for sql, _ in db.calls)
+
+
+def test_checkout_payment_method_defaults_to_card_and_rejects_unknown():
+    assert checkout_body(amount=1).method == "카드"
+    with pytest.raises(ValidationError):
+        checkout_body(amount=1, method="현금")
+
+
+def test_cancel_restores_stock_and_refunds_but_return_does_not():
+    db = CheckoutConnection(stage=0)
+    repo = Members(db)
+    repo.uid = 1
+    repo.claim(Claim(user_id=1, revision=0, order=7, action="주문 취소"))
+    assert len(db.find("UPDATE product_stock")) == 1 and "s.quantity + i.quantity" in db.find("UPDATE product_stock")[0][0]
+    assert db.find("UPDATE order_payments")[0][1] == {"uid": 1, "oid": 7}
+    db.calls.clear()
+    db.stage = 3
+    repo.claim(Claim(user_id=1, revision=0, order=7, action="반품"))
+    assert [sql.split()[0] for sql, _ in db.calls] == ["SELECT", "INSERT"]
 
 
 def test_member_request_applies_elapsed_order_progress_for_own_orders(monkeypatch, fake_engine):

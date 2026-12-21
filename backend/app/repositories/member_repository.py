@@ -1,3 +1,5 @@
+from secrets import token_hex
+
 from sqlalchemy import bindparam, text
 
 from ..common.search import literal_contains_pattern, split_keywords
@@ -69,6 +71,7 @@ class Members:
         """):
             orders[oid]["items"][pid] = qty
             orders[oid]["prices"][pid] = price
+        self.attach_payments(orders)
         return dict(user, age_picks=self.age_picks() if user["age"] else [], orders=list(orders.values()), **self.saved_items(),
             questions=self.rows("""SELECT created_at AS date,category,title,body,answer,product_id AS product
                                   FROM inquiries WHERE user_id=:uid ORDER BY inquiry_id DESC"""),
@@ -76,6 +79,20 @@ class Members:
                                  WHERE user_id=:uid ORDER BY event_id DESC"""),
             reviews=self.rows("""SELECT product_id AS id,order_id AS `order`,stars,body
                                 FROM reviews WHERE user_id=:uid ORDER BY created_at DESC"""))
+
+    def attach_payments(self, orders):
+        """주문(id → 주문 dict)마다 모의 결제 정보를 payment에 넣는다. 결제 기록 전 주문은 None."""
+        for order in orders.values():
+            order["payment"] = None
+        if not orders:
+            return
+        query = text("""
+            SELECT order_id, method, approval_no AS approval, created_at AS paid_at, refunded_at
+            FROM order_payments WHERE user_id = :uid AND order_id IN :order_ids
+        """).bindparams(bindparam("order_ids", expanding=True))
+        for row in self.db.execute(query, {"uid": self.uid, "order_ids": list(orders)}).mappings():
+            payment = dict(row)
+            orders[payment.pop("order_id")]["payment"] = payment
 
     def saved_items(self):
         return dict(
@@ -139,6 +156,7 @@ class Members:
             ):
                 orders[order_id]["items"][product_id] = quantity
                 orders[order_id]["prices"][product_id] = unit_price
+            self.attach_payments(orders)
             # 화면이 첫 화면 카탈로그 없이도 상품명·이미지를 그리도록 주문 상품 정보를 함께 보낸다.
             info = {p["id"]: p for p in read_products(self.db, [pid for o in orders.values() for pid in o["items"]])}
             for order in orders.values():
@@ -192,15 +210,37 @@ class Members:
         total = sum(qty*price for _, qty, price in items)
         if not items or total + (3000 if total < 30000 else 0) != data.amount:
             raise ConflictException("장바구니 또는 가격이 변경됐어요. 새로고침해 주세요.")
+        self.reserve_stock({pid: qty for pid, qty, _ in items})
         oid = self.run("""INSERT INTO orders(user_id,amount,recipient,postcode,street,detail)
                           VALUES(:uid,:amount,:recipient,:zip,:street,:detail)""",
                        amount=data.amount, **data.address.model_dump()).lastrowid
         for pid, qty, price in items:
             self.run("""INSERT INTO order_items(user_id,order_id,product_id,quantity,unit_price)
                         VALUES(:uid,:oid,:pid,:qty,:price)""", oid=oid, pid=pid, qty=qty, price=price)
+        # 결제대행 연동 전 모의 결제: 항상 승인하고 결제수단과 무작위 승인번호만 남긴다.
+        self.run("""INSERT INTO order_payments(user_id,order_id,method,approval_no,amount)
+                    VALUES(:uid,:oid,:method,:approval,:amount)""",
+                 oid=oid, method=data.method, approval=token_hex(6).upper(), amount=data.amount)
         if not data.direct:
             self.run("DELETE FROM cart_items WHERE user_id=:uid")
         self.event("주문 접수 · 배송지 이용")
+
+    def reserve_stock(self, need):
+        """주문 수량(need: 상품 ID → 수량)만큼 온라인 재고(product_stock)를 차감한다.
+        상품 ID 순서로 행을 잠가 동시 주문의 교착을 피하고, 하나라도 모자라면 아무것도 바꾸지 않는다."""
+        query = text("""
+            SELECT p.product_id, p.product_name, COALESCE(s.quantity, 0)
+            FROM products p LEFT JOIN product_stock s USING(product_id)
+            WHERE p.product_id IN :ids ORDER BY p.product_id FOR UPDATE
+        """).bindparams(bindparam("ids", expanding=True))
+        rows = self.db.execute(query, {"ids": sorted(need)}).all()
+        short = [f"{name} ({stock}개 남음)" for pid, name, stock in rows if stock < need[pid]]
+        if short or len(rows) != len(need):
+            raise ConflictException("재고가 부족해요: " + ", ".join(short or ["판매 종료 상품"])
+                                    + ". 수량을 조정해 주세요.")
+        for pid in sorted(need):
+            self.run("UPDATE product_stock SET quantity=quantity-:qty WHERE product_id=:pid",
+                     pid=pid, qty=need[pid])
 
     def claim(self, data):
         stage = self.run("""SELECT stage FROM orders WHERE user_id=:uid AND order_id=:oid
@@ -209,6 +249,14 @@ class Members:
             raise InvalidRequestException("주문 상태를 확인해 주세요.")
         self.run("""INSERT INTO order_claims(user_id,order_id,claim_type) VALUES(:uid,:oid,:kind)""",
                  oid=data.order, kind=data.action.replace("주문 ", ""))
+        if data.action == "주문 취소":
+            # 클레임은 주문당 하나(PK)라 위 INSERT가 중복 취소를 막고, 재고 복원·환불은 한 번만 일어난다.
+            # 반품·교환은 관리자 처리 기능이 생기면 회수 확인 후 재고에 반영한다.
+            self.run("""UPDATE product_stock s JOIN order_items i ON i.product_id = s.product_id
+                        SET s.quantity = s.quantity + i.quantity
+                        WHERE i.user_id=:uid AND i.order_id=:oid""", oid=data.order)
+            self.run("""UPDATE order_payments SET refunded_at=CURRENT_TIMESTAMP
+                        WHERE user_id=:uid AND order_id=:oid AND refunded_at IS NULL""", oid=data.order)
 
     def review(self, data):
         if data.remove:

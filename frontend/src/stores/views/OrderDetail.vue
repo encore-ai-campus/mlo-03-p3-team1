@@ -33,6 +33,10 @@ function postReview(){
           class="acBtn" @click="review={order:order.id,id:Number(id)};body='';stars=5">리뷰 작성</button>
       </div>
       <p>배송비 {{money(order.amount-subtotal)}} · 주문금액 {{money(order.amount)}}</p>
+      <p v-if="order.payment" class="orderPayment">
+        결제수단 {{order.payment.method}} (모의 결제) · 승인번호 {{order.payment.approval}}
+        <b v-if="order.payment.refunded_at"> · 환불 완료</b>
+      </p>
       <template v-if="!order.cancelled && !order.claim">
         <ol class="acSteps"><li v-for="(s,i) in stages" :key="s" :class="{on:i<=(order.stage||0)}">{{s}}</li></ol>
         <div class="acFilters">
