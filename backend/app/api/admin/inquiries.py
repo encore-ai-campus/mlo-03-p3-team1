@@ -26,8 +26,15 @@ def list_inquiries(
     answered: Annotated[bool | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    before_id: Annotated[int | None, Query(ge=1)] = None,
 ):
-    return ok(service.list_inquiries(answered, limit, offset))
+    return ok(service.list_inquiries(answered, limit, offset, before_id))
+
+
+@router.get("/{inquiry_id}", response_model=ApiResponse[AdminInquiryResponse])
+def get_inquiry(service: ServiceDep, inquiry_id: Annotated[int, Path(ge=1)]):
+    # 답변 저장이 충돌(409)했을 때 화면이 최신 답변을 다시 읽는다.
+    return ok(service.get_inquiry(inquiry_id))
 
 
 @router.post("/{inquiry_id}/answer", response_model=ApiResponse[AnswerResponse])

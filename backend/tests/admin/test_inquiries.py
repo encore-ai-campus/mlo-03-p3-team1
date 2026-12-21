@@ -42,9 +42,18 @@ def test_list_inquiries_passes_filter(client, admin_env, monkeypatch):
     response = client.get(BASE_URL, params={"answered": "false", "limit": 20}, headers=HEADERS)
     assert response.status_code == 200
     assert response.json()["data"][0]["title"] == "언제 오나요"
-    assert received == {"answered": False, "limit": 20, "offset": 0}
-    client.get(BASE_URL, headers=HEADERS)
-    assert received["answered"] is None
+    assert received == {"answered": False, "limit": 20, "offset": 0, "before_id": None}
+    client.get(BASE_URL, params={"before_id": 30}, headers=HEADERS)
+    assert received["answered"] is None and received["before_id"] == 30
+    assert client.get(BASE_URL, params={"before_id": 0}, headers=HEADERS).status_code == 422
+
+
+def test_get_inquiry_returns_latest_or_404(client, admin_env, monkeypatch):
+    monkeypatch.setattr(repository, "find_inquiry", lambda conn, iid: {**ROW, "answer": "최신"} if iid == 4 else None)
+    assert client.get(f"{BASE_URL}/4", headers=HEADERS).json()["data"]["answer"] == "최신"
+    response = client.get(f"{BASE_URL}/5", headers=HEADERS)
+    assert response.status_code == 404 and response.json()["error"]["code"] == "INQUIRY_NOT_FOUND"
+    assert client.get(f"{BASE_URL}/4").status_code == 401
 
 
 def test_answer_saves_trimmed_text_with_expected_previous(client, admin_env, monkeypatch):
@@ -75,18 +84,26 @@ def test_save_answer_sql_compares_previous_answer_null_safely():
     db = MagicMock()
     repository.save_answer(db, 4, "답변", None)
     sql, params = str(db.execute.call_args.args[0]), db.execute.call_args.args[1]
-    assert "answer <=> :expected" in sql
+    # 대소문자·끝 공백만 바뀐 답변도 다른 값으로 보도록 바이트 단위로 비교한다.
+    assert "BINARY answer <=> BINARY :expected" in sql
     assert params == {"iid": 4, "answer": "답변", "expected": None}
 
 
-@pytest.mark.parametrize("answered, condition", [(True, "WHERE q.answer IS NOT NULL"), (False, "WHERE q.answer IS NULL"), (None, None)])
-def test_find_inquiries_filter_sql(answered, condition):
+@pytest.mark.parametrize("answered, before_id, condition", [
+    (True, None, "WHERE q.answer IS NOT NULL"),
+    (False, None, "WHERE q.answer IS NULL"),
+    (False, 30, "WHERE q.answer IS NULL AND q.inquiry_id < :before_id"),
+    (None, 30, "WHERE q.inquiry_id < :before_id"),
+    (None, None, None),
+])
+def test_find_inquiries_filter_sql(answered, before_id, condition):
     db = MagicMock()
-    repository.find_inquiries(db, answered=answered)
-    sql = str(db.execute.call_args.args[0])
+    repository.find_inquiries(db, answered=answered, before_id=before_id)
+    sql, params = str(db.execute.call_args.args[0]), db.execute.call_args.args[1]
     if condition:
         assert condition in sql
     else:
         assert "WHERE" not in sql
-    # 답변 대기 문의를 먼저 보여 준다.
-    assert "ORDER BY q.answer IS NOT NULL, q.inquiry_id DESC" in sql
+    assert params["before_id"] == before_id
+    # 답변 여부와 관계없이 문의번호 순서라, 답변해도 다음 페이지 기준이 바뀌지 않는다.
+    assert "ORDER BY q.inquiry_id DESC" in sql

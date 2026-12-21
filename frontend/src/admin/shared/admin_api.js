@@ -14,6 +14,12 @@ export async function adminRequest(url, token, body) {
   })
   let json = null
   try { json = await response.json() } catch {}
-  if (!response.ok) throw new Error(json?.error?.message || '관리자 서비스에 연결하지 못했습니다.')
+  if (!response.ok) {
+    // 화면이 충돌(409)·없음(404)을 구분해 처리하도록 서버 오류 코드와 상태를 함께 넘긴다.
+    const error = new Error(json?.error?.message || '관리자 서비스에 연결하지 못했습니다.')
+    error.status = response.status
+    error.code = json?.error?.code
+    throw error
+  }
   return json.data
 }

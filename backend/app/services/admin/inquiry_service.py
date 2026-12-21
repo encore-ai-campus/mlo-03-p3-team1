@@ -10,10 +10,19 @@ class AdminInquiryService:
     def __init__(self, engine: Engine):
         self._engine = engine
 
-    def list_inquiries(self, answered: bool | None, limit: int, offset: int) -> list[AdminInquiryResponse]:
+    def list_inquiries(self, answered: bool | None, limit: int, offset: int,
+                       before_id: int | None = None) -> list[AdminInquiryResponse]:
         with self._engine.begin() as conn:
-            rows = repository.find_inquiries(conn, answered=answered, limit=limit, offset=offset)
+            rows = repository.find_inquiries(conn, answered=answered, limit=limit, offset=offset,
+                                             before_id=before_id)
         return [AdminInquiryResponse.model_validate(row) for row in rows]
+
+    def get_inquiry(self, inquiry_id: int) -> AdminInquiryResponse:
+        with self._engine.begin() as conn:
+            row = repository.find_inquiry(conn, inquiry_id)
+        if row is None:
+            raise NotFoundException("문의를 찾을 수 없습니다.", "INQUIRY_NOT_FOUND")
+        return AdminInquiryResponse.model_validate(row)
 
     def answer(self, inquiry_id: int, answer: str, expected: str | None) -> AnswerResponse:
         with self._engine.begin() as conn:

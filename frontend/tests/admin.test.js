@@ -232,8 +232,8 @@ test('문의 관리는 답변 상태로 거르고 기존 답변을 함께 보내
     await answerInquiry('t', { inquiry_id: 4, answer: null }, '첫 답변')
     await answerInquiry('t', { inquiry_id: 4, answer: '첫 답변' }, '수정')
   } finally { globalThis.fetch = original }
-  assert.deepEqual(calls[0], ['/api/v1/admin/inquiries?limit=100&answered=false', 'GET', undefined, 't'])
-  assert.equal(calls[1][0], '/api/v1/admin/inquiries?limit=100')
+  assert.deepEqual(calls[0], ['/api/v1/admin/inquiries?limit=50&answered=false', 'GET', undefined, 't'])
+  assert.equal(calls[1][0], '/api/v1/admin/inquiries?limit=50')
   assert.deepEqual(JSON.parse(calls[2][2]), { answer: '첫 답변', expected_answer: null })
   assert.deepEqual(JSON.parse(calls[3][2]), { answer: '수정', expected_answer: '첫 답변' })
 })
@@ -244,5 +244,38 @@ test('관리자 API 오류는 서버 메시지를 그대로 보여준다', async
   globalThis.fetch = async () => ({ ok: false, json: async () => ({ error: { message: '관리자 토큰을 확인해 주세요.' } }) })
   try {
     await assert.rejects(adminRequest('/api/v1/admin/inquiries', 'x'), /관리자 토큰을 확인해 주세요/)
+  } finally { globalThis.fetch = original }
+})
+
+test('문의 다음 페이지는 마지막 문의번호 기준으로 받고 중복 없이 이어 붙인다', async () => {
+  const { appendPage, listInquiries } = await import('../src/admin/inquiries/inquiry_api.js')
+  const urls = []
+  const original = globalThis.fetch
+  globalThis.fetch = async url => { urls.push(url); return { ok: true, json: async () => ({ data: [] }) } }
+  try { await listInquiries('t', 'false', 31) } finally { globalThis.fetch = original }
+  assert.equal(urls[0], '/api/v1/admin/inquiries?limit=50&answered=false&before_id=31')
+  const merged = appendPage([{ inquiry_id: 40 }, { inquiry_id: 31 }], [{ inquiry_id: 31 }, { inquiry_id: 20 }])
+  assert.deepEqual(merged.map(i => i.inquiry_id), [40, 31, 20])
+})
+
+test('목록을 다시 받아도 고친 초안은 지키고 손대지 않은 초안만 최신 답변으로 바꾼다', async () => {
+  const { syncDrafts } = await import('../src/admin/inquiries/inquiry_api.js')
+  const drafts = {}, pristine = {}
+  syncDrafts(drafts, pristine, [{ inquiry_id: 1, answer: null }, { inquiry_id: 2, answer: '기존' }])
+  assert.deepEqual(drafts, { 1: '', 2: '기존' })
+  drafts[1] = '작성 중인 답변'
+  syncDrafts(drafts, pristine, [{ inquiry_id: 1, answer: null }, { inquiry_id: 2, answer: '다른 관리자 수정' }])
+  assert.equal(drafts[1], '작성 중인 답변')
+  assert.equal(drafts[2], '다른 관리자 수정')
+})
+
+test('관리자 API 오류는 화면이 구분하도록 상태와 오류 코드를 함께 넘긴다', async () => {
+  const { adminRequest } = await import('../src/admin/shared/admin_api.js')
+  const original = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: false, status: 409,
+    json: async () => ({ error: { code: 'ANSWER_CHANGED', message: '다른 관리자가 먼저 답변을 바꿨습니다.' } }) })
+  try {
+    await assert.rejects(adminRequest('/api/v1/admin/inquiries/4/answer', 't', { answer: 'x' }),
+      error => error.status === 409 && error.code === 'ANSWER_CHANGED')
   } finally { globalThis.fetch = original }
 })
