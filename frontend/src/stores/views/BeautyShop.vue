@@ -43,7 +43,7 @@ function saved(key, fallback) {
 for(const key of ['cart','likes','orders','recent','store']){
   try { localStorage.removeItem('omni:'+key) } catch {}
 }
-const {user,account,busy,error,cart,likes,orders,action,refresh}=useMember(
+const {user,account,busy,error,cart,likes,orders,action,refresh,waitForSave}=useMember(
   saved('cart',{}),saved('likes',[]),go,toast)
 function go(page){
   if(page==='home') browse()
@@ -346,11 +346,26 @@ function toast(s) {
   timer = setTimeout(() => (notice.value = ''), 2200)
 }
 onUnmounted(() => clearTimeout(timer))
-function add(p, n = 1) {
-  if ((cart.value[p.id] || 0) + n > 20) return toast('상품별 최대 20개까지 담을 수 있어요.')
-  cart.value[p.id] = (cart.value[p.id] || 0) + n
-  if (panel.value) show('장바구니')
-  else toast('장바구니에 담았어요.')
+const cartAdded=ref('')
+let addedTimer
+let adding=false
+onUnmounted(()=>clearTimeout(addedTimer))
+async function add(p,n=1,openCart=false){
+  if(adding)return
+  const previous=cart.value[p.id]||0
+  if(previous+n>20)return toast('상품별 최대 20개까지 담을 수 있어요.')
+  adding=true
+  try{
+    const memberId=user.value?.user_id
+    cart.value[p.id]=previous+n
+    await nextTick()
+    await waitForSave()
+    if(error.value || memberId!==user.value?.user_id || cart.value[p.id]!==previous+n)return
+    if(openCart)await router.push({path:'/',query:{page:'장바구니'}})
+    cartAdded.value=n+'개 담기'
+    clearTimeout(addedTimer)
+    addedTimer=setTimeout(()=>cartAdded.value='',1000)
+  }finally{adding=false}
 }
 const validDelivery = computed(() => recipient.value.trim() && /^\d{5}$/.test(postcode.value) && address.value.trim())
 async function findAddress() {
@@ -443,7 +458,7 @@ async function place() {
         </div>
       </div>
       <nav class="wrap" @mouseover="e=>{if(!e.target.closest('.all'))menuOpen=false}" @focusin="e=>{if(!e.target.closest('.all'))menuOpen=false}">
-        <button class="all" :class="{active:menuOpen}" :aria-expanded="menuOpen" @mouseenter="menuOpen=true" @click="menuOpen=true">
+        <button class="all" :class="{active:menuOpen}" :aria-expanded="menuOpen" @click="menuOpen=!menuOpen">
           <Icon name="menu" />카테고리
         </button>
         <button @mouseenter="menuOpen=false" @focus="menuOpen=false" :class="{active:!panel && view==='home'}" @click="browse()">홈</button>
@@ -539,10 +554,10 @@ async function place() {
           </option>
         </select>
       </div>
-      <div v-if="chosenSub" class="chips">
+      <div v-if="chosenSub" class="chips categoryGrid">
         <button v-for="v in ['',...tools]" :key="v" :class="{selected:tool===v}" @click="tool=v;selectedBrands=[];limit=40">{{v||'전체'}}</button>
       </div>
-      <div v-else-if="group >= 0" class="chips">
+      <div v-else-if="group >= 0" class="chips categoryGrid">
         <button
           v-for="v in ['', ...categories[group].subs]"
           :key="v"
@@ -553,11 +568,16 @@ async function place() {
         </button>
       </div>
       <section class="brandSelect" v-if="group>=0 && availableBrands.length">
-        <div class="row"><b>브랜드</b><button v-if="selectedBrands.length" @click="selectedBrands=[]">선택 해제</button>
-          <button v-if="availableBrands.length>15" @click="expandedBrands=!expandedBrands">{{expandedBrands?'접기':'더 보기'}}</button></div>
+        <div class="brandHeading"><b>브랜드</b><span>총 {{availableBrands.length}}개</span></div>
         <div class="brandChoices" :class="{expanded:expandedBrands}">
-          <button v-for="brand in availableBrands" :key="brand" :aria-pressed="selectedBrands.includes(brand)"
-            @click="selectedBrands=selectedBrands.includes(brand)?selectedBrands.filter(b=>b!==brand):[...selectedBrands,brand];limit=40">{{brand}}</button>
+          <label v-for="brand in availableBrands" :key="brand">
+            <input type="checkbox" :value="brand" v-model="selectedBrands" @change="limit=40">
+            <span :title="brand">{{brand}}</span>
+          </label>
+        </div>
+        <div class="brandActions">
+          <button v-if="availableBrands.length>6" @click="expandedBrands=!expandedBrands" :aria-expanded="expandedBrands">{{expandedBrands?'접기':'더보기'}} ⌄</button>
+          <button v-if="selectedBrands.length" @click="selectedBrands=[];limit=40">선택 초기화</button>
         </div>
       </section>
       <div class="grid">
@@ -583,7 +603,7 @@ async function place() {
           </button>
           <div class="pairBuy"><button class="quick" :aria-label="p.name + ' 담기'" @click="add(p)">
             <Icon name="bag" />담기
-          </button><BuyChoice @cart="go('장바구니')" @buy="buy(p)" /></div>
+          </button><BuyChoice @cart="add(p,1,true)" @buy="buy(p)" /></div>
         </article>
       </div>
       <button class="acBtn more" v-if="view!=='home' && limit<listing.length" @click="limit+=40">상품 더 보기 · {{limit}} / {{listing.length}}</button>
@@ -670,7 +690,7 @@ async function place() {
               <Icon name="heart" />
             </button>
             <button class="primary" @click="add(current, qty)">담기</button>
-            <BuyChoice @cart="go('장바구니')" @buy="buy(current,qty)" />
+            <BuyChoice @cart="add(current,1,true)" @buy="buy(current,qty)" />
           </div>
         </div>
         <RelatedProducts :key="current.id" :product="current" :account="account" @select="show('상품 상세',$event)" />
@@ -868,6 +888,7 @@ async function place() {
       <button class="toTop" v-if="topVisible" @click="toTop" aria-label="맨 위로">▲ TOP</button>
       <footer>엄니도영</footer>
     </div>
+<div class="cartAdded" v-if="cartAdded" role="status">{{cartAdded}}</div>
 <div v-if="notice && !panel" role="status">{{notice}}</div>
   </div>
 </template>
