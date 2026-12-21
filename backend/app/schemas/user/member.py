@@ -97,3 +97,5 @@ class Inquiry(Revision):
     product: PositiveInt | None
     title: str = Field(min_length=1, max_length=80)
     body: str = Field(min_length=1, max_length=1000)
+    # 상품 Q&A를 상품 상세에 공개할지. 1:1 문의(상품 없음)는 항상 비공개로 저장한다.
+    public: bool = False

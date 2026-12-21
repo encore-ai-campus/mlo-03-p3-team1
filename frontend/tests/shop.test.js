@@ -205,3 +205,47 @@ test('보완 전인 랭킹·신상품·세일·뷰티 추천 메뉴는 닫혀 �
   assert.match(source, /<button v-if="!pausedMenus\.has\('랭킹'\)" class="acBtn" @click="browse\('랭킹'\)">인기 상품 보기<\/button>/)
   assert.equal(source.match(/browse\('랭킹'\)/g).length, 1)
 })
+
+test('상품 평점은 만족도를 5점 별점으로 바꾸고 값이 없으면 숨긴다', async () => {
+  const { ratingScore } = await import('../src/stores/services/catalog.js')
+  assert.equal(ratingScore({ rating: 92 }), 4.6)
+  assert.equal(ratingScore({ rating: 100 }), 5)
+  assert.equal(ratingScore({ rating: 40 }), 2)
+  assert.equal(ratingScore({ rating: null }), null)
+  assert.equal(ratingScore({}), null)
+  assert.equal(ratingScore({ rating: 0 }), null)
+})
+
+test('혜택 배지는 쿠폰·증정만 보이고 세일·오늘드림은 표시하지 않는다', async () => {
+  const { benefitBadges } = await import('../src/stores/services/catalog.js')
+  assert.deepEqual(benefitBadges({ flags: '세일,쿠폰,증정,오늘드림' }), ['쿠폰', '증정'])
+  assert.deepEqual(benefitBadges({ flags: '세일, 오늘드림' }), [])
+  assert.deepEqual(benefitBadges({ flags: null }), [])
+})
+
+test('상품 리뷰·Q&A는 10건씩 받아 중복 없이 이어 붙이고 실패하면 서버 메시지를 넘긴다', async () => {
+  const { fetchBoard, appendBoard } = await import('../src/stores/services/product_board.js')
+  const urls = []
+  const original = globalThis.fetch
+  globalThis.fetch = async url => { urls.push(url); return { ok: true, json: async () => ({ data: { total: 0, items: [] } }) } }
+  try {
+    await fetchBoard('reviews', 7)
+    await fetchBoard('questions', 7, 10)
+    globalThis.fetch = async () => ({ ok: false, json: async () => ({ error: { message: '잘못된 요청' } }) })
+    await assert.rejects(fetchBoard('reviews', 7), /잘못된 요청/)
+  } finally { globalThis.fetch = original }
+  assert.deepEqual(urls, ['/api/v1/user/products/7/reviews?limit=10&offset=0', '/api/v1/user/products/7/questions?limit=10&offset=10'])
+  assert.deepEqual(appendBoard([{ id: 3 }, { id: 2 }], [{ id: 2 }, { id: 1 }], q => q.id).map(q => q.id), [3, 2, 1])
+})
+
+test('상품 Q&A 작성은 공개 여부를 고를 수 있고 기본은 비공개이며, 상세의 질문하기는 상품을 미리 고른다', () => {
+  const page = readFileSync(new URL('../src/stores/views/MyPage.vue', import.meta.url), 'utf8')
+  assert.match(page, /const isPublic=ref\(false\)/)
+  assert.match(page, /public:topic\.value&&isPublic\.value/)
+  assert.match(page, /<label v-if="topic" class="publicChoice"><input type="checkbox" v-model="isPublic">/)
+  assert.match(page, /const product = ref\(props\.askProduct && byId\[props\.askProduct\]/)
+  const shop = readFileSync(new URL('../src/stores/views/BeautyShop.vue', import.meta.url), 'utf8')
+  assert.match(shop, /<ProductReviews :key="'reviews-'\+current\.id"/)
+  assert.match(shop, /<ProductQuestions :key="'questions-'\+current\.id" :product="current" @ask="askAbout\(current\)"/)
+  assert.match(shop, /query:\{page:'상품 Q&A 내역',id:p\.id,ask:'1'\}/)
+})

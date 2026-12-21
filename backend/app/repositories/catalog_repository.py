@@ -9,7 +9,8 @@ PRODUCT_SELECT = """
            product_name AS name, list_price AS list, sale_price AS price,
            CAST(COALESCE(review_count,0)+COALESCE(r.total,0) AS UNSIGNED) AS reviews,
            COALESCE(w.total,0) AS likes, image_url AS image, flags,
-           CAST(COALESCE(st.quantity,0) AS UNSIGNED) AS stock
+           CAST(COALESCE(st.quantity,0) AS UNSIGNED) AS stock,
+           CAST(ROUND(rating_pct) AS UNSIGNED) AS rating
     FROM products
     LEFT JOIN product_stock st USING(product_id)
     LEFT JOIN (SELECT product_id,COUNT(*) total FROM reviews GROUP BY product_id) r USING(product_id)
@@ -60,6 +61,52 @@ def read_stats(connection, pid):
         FROM products p WHERE p.product_id=:pid
     """), {"pid":pid}).mappings().first()
     return dict(row) if row else None
+
+
+def mask_author(email):
+    """공개 화면의 작성자 표시. 이메일 앞 두 글자만 남기고 가린다. (예: ab***)"""
+    local = (email or "").split("@")[0]
+    return (local[:2] or "회원") + "***"
+
+
+def read_reviews(connection, pid, limit, offset):
+    """상품 상세에 보여 줄 회원 리뷰. 최신순이며 작성자는 가린다."""
+    rows = connection.execute(text("""
+        SELECT r.created_at AS date, r.stars, r.body, u.email
+        FROM reviews r JOIN users u ON u.user_id = r.user_id
+        WHERE r.product_id = :pid
+        ORDER BY r.created_at DESC, r.user_id, r.order_id
+        LIMIT :limit OFFSET :offset
+    """), {"pid": pid, "limit": limit, "offset": offset}).mappings().all()
+    summary = connection.execute(text("""
+        SELECT COUNT(*) AS total, AVG(stars) AS average FROM reviews WHERE product_id = :pid
+    """), {"pid": pid}).mappings().one()
+    return {
+        "total": summary["total"],
+        # DECIMAL은 JSON에서 문자열이 되므로 소수 첫째 자리 실수로 보낸다.
+        "average": round(float(summary["average"]), 1) if summary["average"] is not None else None,
+        "items": [{"date": r["date"], "stars": r["stars"], "body": r["body"], "author": mask_author(r["email"])}
+                  for r in rows],
+    }
+
+
+def read_questions(connection, pid, limit, offset):
+    """상품 상세에 보여 줄 공개 상품 Q&A. 작성자가 공개를 선택한 질문만, 최신순으로 작성자를 가려 돌려준다."""
+    rows = connection.execute(text("""
+        SELECT q.inquiry_id AS id, q.created_at AS date, q.category, q.title, q.body,
+               q.answer, q.answered_at AS answered, u.email
+        FROM inquiries q JOIN users u ON u.user_id = q.user_id
+        WHERE q.product_id = :pid AND q.is_public
+        ORDER BY q.inquiry_id DESC
+        LIMIT :limit OFFSET :offset
+    """), {"pid": pid, "limit": limit, "offset": offset}).mappings().all()
+    total = connection.scalar(text(
+        "SELECT COUNT(*) FROM inquiries WHERE product_id = :pid AND is_public"), {"pid": pid})
+    return {
+        "total": total,
+        "items": [{**{k: r[k] for k in ("id", "date", "category", "title", "body", "answer", "answered")},
+                   "author": mask_author(r["email"])} for r in rows],
+    }
 
 
 def read_stock(connection, ids):
