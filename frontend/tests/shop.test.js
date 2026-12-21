@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compileScript, parse } from 'vue/compiler-sfc'
-import { categories, products, byId, storeList, storeRegions, gyeonggiCities, quantity, nearestStores, installCatalog, rememberProducts, buyLimit } from '../src/stores/services/catalog.js'
-import {orderStatus} from '../src/stores/services/account.js'
+import { categories, products, byId, storeList, storeRegions, gyeonggiCities, quantity, nearestStores, installCatalog, rememberProducts, buyLimit, fetchStock } from '../src/stores/services/catalog.js'
+import {orderStatus, koreaDay} from '../src/stores/services/account.js'
 
 test('쇼핑몰 초기 화면에 필요한 메뉴와 상품 필터 상태가 선언되어 있다', () => {
   const source = readFileSync(new URL('../src/stores/views/BeautyShop.vue', import.meta.url), 'utf8')
@@ -127,4 +127,35 @@ test('8개 권역에 모든 매장이 한 번씩만 포함된다',()=>{
   assert.equal(new Set(areas.flat().map(s=>s.i)).size,1360)
   assert.equal(nearest(37.53752,127.07915),1)
   assert.equal(nearest(0,0),null)
+})
+
+test('최신 온라인 재고는 중복 없이 최대 100개를 한 번에 받고 실패하면 빈 값을 돌려준다', async () => {
+  const urls = []
+  const original = globalThis.fetch
+  globalThis.fetch = async url => { urls.push(url); return { ok: true, json: async () => ({ data: { '3': 0, '5': 12, '7': '9' } }) } }
+  try {
+    assert.deepEqual(await fetchStock(['5', 3, 5, 0, 'x']), { 3: 0, 5: 12 })
+    assert.deepEqual(await fetchStock([]), {})
+    await fetchStock(Array.from({ length: 150 }, (_, i) => i + 1))
+    globalThis.fetch = async () => { throw new Error('offline') }
+    assert.deepEqual(await fetchStock([1]), {})
+  } finally { globalThis.fetch = original }
+  assert.equal(urls[0], '/api/v1/user/products/stock?ids=5,3')
+  assert.equal(urls.length, 2)
+  assert.equal(urls[1].split('=')[1].split(',').length, 100)
+})
+
+test('쇼핑몰은 주문·취소·장바구니 열기 때 최신 재고를 다시 받는다', () => {
+  const source = readFileSync(new URL('../src/stores/views/BeautyShop.vue', import.meta.url), 'utf8')
+  assert.match(source, /refreshStock\(ordered\)/)
+  assert.match(source, /if\(path!=='claim'\|\|error\.value\)return/)
+  assert.match(source, /@action="accountAction"/)
+  assert.match(source, /if\(open\)refreshStock\(Object\.keys\(quantities\.value\)\)/)
+  // 좋아요가 stats를 덮어써도 재고는 따로 둔 stocks를 본다.
+  assert.match(source, /const stockLimit=p=>buyLimit\(Number\.isInteger\(stocks\.value\[p\.id\]\)/)
+})
+
+test('답변 시각은 UTC DB 값을 한국 날짜로 표시한다', () => {
+  assert.equal(koreaDay('2026-12-21T16:30:00'), '2026.12.22')
+  assert.equal(koreaDay('2026-12-21T01:00:00Z'), '2026.12.21')
 })

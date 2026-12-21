@@ -11,7 +11,7 @@ import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
 import { useSearch } from '../services/search'
-import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, categories, rememberProducts, buyLimit } from '../services/catalog'
+import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, categories, rememberProducts, buyLimit, fetchStock } from '../services/catalog'
 import { storeLocation, useStockRequest } from '../services/store_stock'
 import '../styles/shop.css'
 import '../styles/play.css'
@@ -77,13 +77,23 @@ const stats=ref({})
 async function detailStats(id){
   try{
     const r=await fetch('/api/v1/user/products/'+id+'/stats',{cache:'no-store'})
-    if(r.ok)stats.value[id]=(await r.json()).data
+    if(r.ok){
+      const data=(await r.json()).data
+      stats.value[id]=data
+      if(Number.isInteger(data?.stock))stocks.value[id]=data.stock
+    }
   }catch { /* 최초 목록의 집계값 유지 */ }
 }
+// 첫 화면 목록 이후 바뀐 온라인 재고(상품 ID → 수량). 상세 열기·장바구니·주문·취소 때 갱신하고 목록 값보다 우선한다.
+// 좋아요 등으로 stats를 덮어써도 지워지지 않도록 따로 둔다.
+const stocks=ref({})
+async function refreshStock(ids){
+  Object.assign(stocks.value,await fetchStock(ids))
+}
 // 상품 상세를 열 때 받은 최신 재고가 있으면 그 값으로 구매 가능 수량을 정한다.
-const stockLimit=p=>buyLimit(Number.isInteger(stats.value[p.id]?.stock)?stats.value[p.id]:p)
+const stockLimit=p=>buyLimit(Number.isInteger(stocks.value[p.id])?{stock:stocks.value[p.id]}:p)
 const stockText=p=>{
-  const s=Number.isInteger(stats.value[p.id]?.stock)?stats.value[p.id].stock:p.stock
+  const s=Number.isInteger(stocks.value[p.id])?stocks.value[p.id]:p.stock
   return Number.isInteger(s)?(s?'온라인 재고 '+s.toLocaleString('ko-KR')+'개':'온라인 품절'):''
 }
 function stockToast(p){
@@ -487,10 +497,24 @@ watch(()=>user.value?.user_id,()=>{
 async function place() {
   if (!user.value) return go('로그인')
   if (!validDelivery.value || !basket.value.length || busy.value || stockShort.value) return
+  const ordered=basket.value.map(p=>p.id)
   await action(direct.value?'direct-checkout':'checkout',{direct:direct.value,address:{recipient:recipient.value,zip:postcode.value,street:address.value,
     detail:detail.value},amount:total.value+shipping.value,method:payMethod.value},'주문 완료')
+  // 주문 성공·실패와 관계없이 차감된(또는 부족한) 재고를 다시 받아 목록·상세 표시를 맞춘다.
+  refreshStock(ordered)
   if(!error.value) recipient.value=postcode.value=address.value=detail.value=''
 }
+// 마이페이지 요청. 주문 취소는 재고를 되돌리므로 해당 주문 상품의 재고를 다시 받는다.
+async function accountAction(path,body,next){
+  await action(path,body,next)
+  if(path!=='claim'||error.value)return
+  const order=orders.value.find(o=>o.id===body.order)
+  if(order)refreshStock(Object.keys(order.items))
+}
+// 장바구니·주문서를 열면 담긴 상품의 최신 재고로 수량 경고와 결제 버튼을 맞춘다.
+watch(()=>panel.value==='장바구니'||panel.value==='주문서',open=>{
+  if(open)refreshStock(Object.keys(quantities.value))
+},{immediate:true})
 </script>
 
 <template>
@@ -698,7 +722,7 @@ async function place() {
         :order-id="Number(route.query.order)||0" :order-source="route.query.from==='claims'?'claims':'orders'" :busy="busy" :error="error"
         @go="go" @detail="(id,from)=>router.push({path:'/',query:{page:'주문 상세',order:id,from}})" @like="like" @store="store=$event" @product="show('상품 상세',$event)"
         @login="login"
-        @withdraw="password=>action('withdraw',{password},'home')" @action="action" />
+        @withdraw="password=>action('withdraw',{password},'home')" @action="accountAction" />
       <SignupForm v-if="panel==='회원가입'" @home="go('로그인')" />
         <div class="brands" v-if="panel==='브랜드관'">
           <button class="row store" v-for="brand in brands.slice(0,limit)" :key="brand" @click="brandShop(brand)"><span class="pack" :style="item.photo" v-for="item in [products.find(p=>p.brand===brand)]" :key="item.id"></span>{{brand}}<Icon name="next"/></button>

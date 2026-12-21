@@ -59,9 +59,11 @@ def test_get_inquiry_returns_latest_or_404(client, admin_env, monkeypatch):
 def test_answer_saves_trimmed_text_with_expected_previous(client, admin_env, monkeypatch):
     calls = []
     monkeypatch.setattr(repository, "save_answer", lambda conn, iid, answer, expected: calls.append((iid, answer, expected)) or 1)
+    monkeypatch.setattr(repository, "find_inquiry", lambda conn, iid: {**ROW, "answered_at": datetime(2026, 12, 21, 11)})
     response = client.post(f"{BASE_URL}/4/answer", headers=HEADERS, json={"answer": "  내일 도착합니다.  "})
     assert response.status_code == 200
-    assert response.json()["data"] == {"inquiry_id": 4, "answer": "내일 도착합니다."}
+    # 저장한 답변 시각을 함께 돌려준다.
+    assert response.json()["data"] == {"inquiry_id": 4, "answer": "내일 도착합니다.", "answered_at": "2026-12-21T11:00:00"}
     client.post(f"{BASE_URL}/4/answer", headers=HEADERS, json={"answer": "수정", "expected_answer": "내일 도착합니다."})
     assert calls == [(4, "내일 도착합니다.", None), (4, "수정", "내일 도착합니다.")]
 
@@ -86,6 +88,8 @@ def test_save_answer_sql_compares_previous_answer_null_safely():
     sql, params = str(db.execute.call_args.args[0]), db.execute.call_args.args[1]
     # 대소문자·끝 공백만 바뀐 답변도 다른 값으로 보도록 바이트 단위로 비교한다.
     assert "BINARY answer <=> BINARY :expected" in sql
+    # 등록·수정할 때마다 마지막 답변 시각을 남긴다.
+    assert "answered_at = CURRENT_TIMESTAMP" in sql
     assert params == {"iid": 4, "answer": "답변", "expected": None}
 
 

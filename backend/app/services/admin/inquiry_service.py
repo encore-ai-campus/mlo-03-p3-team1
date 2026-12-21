@@ -30,4 +30,5 @@ class AdminInquiryService:
                 if not repository.inquiry_exists(conn, inquiry_id):
                     raise NotFoundException("문의를 찾을 수 없습니다.", "INQUIRY_NOT_FOUND")
                 raise ConflictException("다른 관리자가 먼저 답변을 바꿨습니다. 새로고침해 주세요.", "ANSWER_CHANGED")
-        return AnswerResponse(inquiry_id=inquiry_id, answer=answer)
+            saved = repository.find_inquiry(conn, inquiry_id)
+        return AnswerResponse(inquiry_id=inquiry_id, answer=answer, answered_at=saved and saved["answered_at"])

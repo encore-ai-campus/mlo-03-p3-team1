@@ -59,7 +59,8 @@ async function save(inquiry) {
   busy.value = true
   message.value = ''
   try {
-    await answerInquiry(token.value, inquiry, answer)
+    const result = await answerInquiry(token.value, inquiry, answer)
+    inquiry.answered_at = result.answered_at
     message.value = `문의 ${id}번 답변을 ${inquiry.answer ? '수정' : '등록'}했습니다.`
     inquiry.answer = answer
     drafts[id] = pristine[id] = answer
@@ -117,7 +118,8 @@ function useLatest(inquiry) {
         <header class="row">
           <strong>{{ inquiryLabel(inquiry) }}</strong>
           <span class="hint">
-            {{ inquiry.answer ? '답변 완료' : '답변 대기' }} · {{ inquiry.email }} · {{ orderTime(inquiry.created_at) }}
+            {{ inquiry.answer ? '답변 완료' : '답변 대기' }} · {{ inquiry.email }} · 문의 {{ orderTime(inquiry.created_at) }}
+            <template v-if="inquiry.answered_at"> · 답변 {{ orderTime(inquiry.answered_at) }}</template>
           </span>
         </header>
         <p v-if="inquiry.product_name" class="hint">상품 · {{ inquiry.product_name }}</p>

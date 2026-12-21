@@ -35,6 +35,21 @@ export function buyLimit(product) {
   return Number.isInteger(product?.stock) ? Math.min(20, Math.max(0, product.stock)) : 20
 }
 
+// 상품 ID별 최신 온라인 재고를 한 번에 받는다(최대 100개). 실패하면 빈 값을 돌려주고 기존 표시를 유지한다.
+export async function fetchStock(ids) {
+  const unique = [...new Set(ids.map(Number))].filter(id => Number.isInteger(id) && id > 0).slice(0, 100)
+  if (!unique.length) return {}
+  try {
+    const response = await fetch('/api/v1/user/products/stock?ids=' + unique.join(','), {cache: 'no-store'})
+    if (!response.ok) return {}
+    const data = (await response.json()).data || {}
+    return Object.fromEntries(Object.entries(data).map(([id, stock]) => [Number(id), stock])
+      .filter(([, stock]) => Number.isInteger(stock)))
+  } catch {
+    return {}
+  }
+}
+
 export function nearestStores({lat, lon}, productId) {
   return closestStores({lat, lon}, storeList, store =>
     productId === undefined ? null : quantity(productId, store.i))
