@@ -5,22 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/src/assets/omni_favicon.svg" />
     <title>엄니도영</title>
-    <script>
-      // 배포 확인용: Jenkins가 서버별로 만드는 /server_number.txt("서버번호 IP뒷자리", 예: "1 125")를 읽어
-      // 탭 제목에 "(OMNI #1 · .125)"를 붙인다. IP 뒷자리가 없으면 "(OMNI #1)"만 붙인다.
-      // 모든 서버에 같은 index.html이 배포되므로 번호는 HTML이 아닌 서버별 파일에서 읽는다.
-      fetch('/server_number.txt', { cache: 'no-store' })
-        .then((response) => (response.ok ? response.text() : ''))
-        .then((text) => {
-          const match = text.trim().match(/^([0-9]{1,2})(?:\s+([0-9]{1,3}))?$/)
-          if (match) {
-            const [, server_id, ip_suffix] = match
-            const ip_label = ip_suffix ? ` · .${ip_suffix}` : ''
-            document.title += ` (OMNI #${server_id}${ip_label})`
-          }
-        })
-        .catch(() => {})
-    </script>
   </head>
   <body>
     <div id="app"></div>

@@ -45,14 +45,13 @@ Node.js 24 환경에서 `frontend/`로 이동해 최초 한 번 `npm ci`를 실�
 
 ### 배포 서버 구분 (`server_number.txt`)
 
-Jenkins 프론트엔드 배포(`infra/jenkins/frontend/Jenkinsfile`)가 서버마다 `/var/www/html/server_number.txt`를 `서버번호 IP뒷자리` 형식으로 만듭니다. 탭 제목과 홈 화면이 모두 이 파일 하나를 읽습니다.
+Jenkins 프론트엔드 배포(`infra/jenkins/frontend/Jenkinsfile`)가 서버마다 `/var/www/html/server_number.txt`를 `서버번호 IP뒷자리` 형식으로 만듭니다. 탭 제목은 `엄니도영`으로 표시하고, 응답 서버 번호는 `/server`에서 확인합니다.
 
-| 서버 | IP | `server_number.txt` | 탭 제목 | 홈 화면 |
-| --- | --- | --- | --- | --- |
-| Nginx-01 (Blue) | 192.168.0.125 | `1 125` | `물류 관리 테스트 Frontend (OMNI #1 · .125)` | `1` |
-| Nginx-02 (Green) | 192.168.0.126 | `2 126` | `물류 관리 테스트 Frontend (OMNI #2 · .126)` | `2` |
+| 서버 | IP | `server_number.txt` | `/server` 표시 |
+| --- | --- | --- | --- |
+| Nginx-01 (Blue) | 192.168.0.125 | `1 125` | `1` |
+| Nginx-02 (Green) | 192.168.0.126 | `2 126` | `2` |
 
-- `index.html`: 로드 시 한 번 읽어 탭 제목 끝에 붙입니다. 서버 번호만 있으면 `(OMNI #1)`, 파일이 없거나 형식이 다르면 제목을 그대로 둡니다(로컬 개발 환경 포함).
 - `src/views/home/ServerNumber.vue`: 2초마다 읽어 첫 번째 값(서버 번호)만 표시합니다.
 
 모든 서버에 같은 `index.html`이 배포되므로 번호는 HTML이 아니라 이 파일에서 읽습니다. 배포할 때마다 Jenkins가 다시 만들므로 서버에서 직접 고치지 않고, `frontend/public/`에도 추가하지 않습니다.
