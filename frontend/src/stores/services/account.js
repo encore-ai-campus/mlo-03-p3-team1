@@ -4,7 +4,7 @@ export const sections = {
   문의: ['1:1 문의내역', '상품 Q&A 내역'],
 }
 
-export const accountPages = ['마이페이지', '고객센터', '로그인',
+export const accountPages = ['마이페이지', '고객센터', '로그인', '주문 상세',
   ...Object.values(sections).flat().filter(name => name !== '장바구니')]
 
 export const stages = ['주문 완료', '상품 준비 중', '배송 중', '배송 완료']
@@ -38,4 +38,17 @@ export function orderLabel(order) {
 export function shortTitle(name, count) {
   const chars=Array.from(name)
   return chars.slice(0,20).join('')+(chars.length>20?'...':'')+(count>1?' 외 '+(count-1)+'건':'')
+}
+
+export function orderPeriod(months, now=new Date()){
+  if(!months)return {start:'',end:''}
+  const today=new Date(now.getTime()+9*3600000)
+  const end=today.toISOString().slice(0,10)
+  const start=new Date(today)
+  const day=start.getUTCDate()
+  start.setUTCDate(1)
+  start.setUTCMonth(start.getUTCMonth()-months)
+  const monthEnd=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+1,0)).getUTCDate()
+  start.setUTCDate(Math.min(day,monthEnd))
+  return {start:start.toISOString().slice(0,10),end}
 }

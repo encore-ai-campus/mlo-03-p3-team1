@@ -43,7 +43,7 @@ function saved(key, fallback) {
 for(const key of ['cart','likes','orders','recent','store']){
   try { localStorage.removeItem('omni:'+key) } catch {}
 }
-const {user,account,busy,error,cart,likes,orders,action,refresh,waitForSave}=useMember(
+const {user,account,busy,error,cart,likes,orders,action,refresh,waitForSave,sessionReady}=useMember(
   saved('cart',{}),saved('likes',[]),go,toast)
 function go(page){
   if(page==='home') browse()
@@ -113,7 +113,14 @@ function hasTool(p){
 }
 const slide = ref(0),
   hero = computed(() => campaigns[slide.value])
-const recent = saved('recent', [])
+const recentKey=computed(()=>user.value?'omni:recent:member:'+user.value.user_id:'omni:products:recent')
+const recent=ref([])
+function readRecent(){
+  try{
+    const ids=JSON.parse(localStorage.getItem(recentKey.value))
+    return Array.isArray(ids)?ids.filter(validId).slice(0,12):[]
+  }catch{return []}
+}
 const brands = [...new Set(products.map(p=>p.brand))]
 function brandShop(name){
   router.push({path:'/',query:{list:name,brand:name}})
@@ -308,7 +315,6 @@ watch(()=>route.fullPath,()=>{
   if(panel.value==='상품 상세'){
     detailStats(current.value.id)
     qty.value=1
-    recent.value=[current.value.id,...recent.value.filter(id=>id!==current.value.id)].slice(0,12)
   }
   if(panel.value==='매장 재고 찾기'){
     stockGroup.value=-1
@@ -346,7 +352,7 @@ function toast(s) {
   timer = setTimeout(() => (notice.value = ''), 2200)
 }
 onUnmounted(() => clearTimeout(timer))
-const cartAdded=ref('')
+const cartAdded=ref(null)
 let addedTimer
 let adding=false
 onUnmounted(()=>clearTimeout(addedTimer))
@@ -362,9 +368,9 @@ async function add(p,n=1,openCart=false){
     await waitForSave()
     if(error.value || memberId!==user.value?.user_id || cart.value[p.id]!==previous+n)return
     if(openCart)await router.push({path:'/',query:{page:'장바구니'}})
-    cartAdded.value=n+'개 담기'
+    cartAdded.value={id:p.id,text:n+'개 담기',inCart:openCart}
     clearTimeout(addedTimer)
-    addedTimer=setTimeout(()=>cartAdded.value='',1000)
+    addedTimer=setTimeout(()=>cartAdded.value=null,1000)
   }finally{adding=false}
 }
 const validDelivery = computed(() => recipient.value.trim() && /^\d{5}$/.test(postcode.value) && address.value.trim())
@@ -408,9 +414,19 @@ function fillAddress(a){
   address.value=a.street
   detail.value=a.detail
 }
+watch([sessionReady,recentKey],()=>{
+  recent.value=sessionReady.value?readRecent():[]
+},{immediate:true,flush:'post'})
+watch([sessionReady,()=>route.fullPath],()=>{
+  if(!sessionReady.value)return
+  recent.value=readRecent()
+  if(panel.value!=='상품 상세')return
+  const id=current.value.id
+  recent.value=[id,...recent.value.filter(item=>item!==id)].slice(0,12)
+  try{localStorage.setItem(recentKey.value,JSON.stringify(recent.value))}catch{}
+},{immediate:true,flush:'post'})
 watch(()=>user.value?.user_id,()=>{
   recipient.value=postcode.value=address.value=detail.value=''
-  if(recent.value.length) recent.value=[]
 })
 async function place() {
   if (!user.value) return go('로그인')
@@ -601,9 +617,9 @@ async function place() {
           >
             <Icon name="heart" />
           </button>
-          <div class="pairBuy"><button class="quick" :aria-label="p.name + ' 담기'" @click="add(p)">
+          <div class="pairBuy"><div class="cartAnchor"><div v-if="cartAdded?.id===p.id && !cartAdded.inCart" class="cartAdded" role="status">{{cartAdded.text}}</div><button class="quick" :aria-label="p.name + ' 담기'" @click="add(p)">
             <Icon name="bag" />담기
-          </button><BuyChoice @cart="add(p,1,true)" @buy="buy(p)" /></div>
+          </button></div><BuyChoice @cart="add(p,1,true)" @buy="buy(p)" /></div>
         </article>
       </div>
       <button class="acBtn more" v-if="view!=='home' && limit<listing.length" @click="limit+=40">상품 더 보기 · {{limit}} / {{listing.length}}</button>
@@ -612,13 +628,15 @@ async function place() {
         }}<button class="primary" @click="browse('전체 상품')">전체 상품 보기</button>
       </div>
 </template>
-<section v-else class="sheet" :class="{wide:accountPages.includes(panel)||['상품 상세','최근 본 상품','브랜드관','뷰티 추천','매장 재고 찾기'].includes(panel),productPage:panel==='상품 상세'}">
+<section v-else class="sheet wide" :class="{productPage:panel==='상품 상세'}">
 <div class="crumb"><button @click="browse()">홈</button> / <CategoryTrail v-if="panel==='상품 상세'" :group="current.group" :sub="current.sub" @browse="browse" /><template v-else>{{panel}}</template></div>
+<div v-if="panel==='장바구니' && cartAdded?.inCart" class="cartAdded cartAddedInCart" role="status">{{cartAdded.text}}</div>
 <h2 v-if="(!accountPages.includes(panel) || ['로그인','고객센터'].includes(panel)) && panel!=='매장 재고 찾기' && panel!=='상품 상세'">{{panel}}</h2>
       <MyPage v-if="accountPages.includes(panel)" :key="panel+(user?.user_id||'')" :page="panel"
         :account="account" :orders="orders" :likes="likes" :count="count" :store="store"
-        :current="current" :user="user" :busy="busy" :error="error"
-        @go="go" @like="like" @store="store=$event" @product="show('상품 상세',$event)"
+        :current="current" :user="user" :session-ready="sessionReady"
+        :order-id="Number(route.query.order)||0" :order-source="route.query.from==='claims'?'claims':'orders'" :busy="busy" :error="error"
+        @go="go" @detail="(id,from)=>router.push({path:'/',query:{page:'주문 상세',order:id,from}})" @like="like" @store="store=$event" @product="show('상품 상세',$event)"
         @login="login"
         @withdraw="password=>action('withdraw',{password},'home')" @action="action" />
       <SignupForm v-if="panel==='회원가입'" @home="go('로그인')" />
@@ -689,7 +707,10 @@ async function place() {
             >
               <Icon name="heart" />
             </button>
-            <button class="primary" @click="add(current, qty)">담기</button>
+            <div class="cartAnchor">
+              <div v-if="cartAdded?.id===current.id && !cartAdded.inCart" class="cartAdded" role="status">{{cartAdded.text}}</div>
+              <button class="primary" @click="add(current, qty)">담기</button>
+            </div>
             <BuyChoice @cart="add(current,1,true)" @buy="buy(current,qty)" />
           </div>
         </div>
@@ -888,7 +909,6 @@ async function place() {
       <button class="toTop" v-if="topVisible" @click="toTop" aria-label="맨 위로">▲ TOP</button>
       <footer>엄니도영</footer>
     </div>
-<div class="cartAdded" v-if="cartAdded" role="status">{{cartAdded}}</div>
 <div v-if="notice && !panel" role="status">{{notice}}</div>
   </div>
 </template>

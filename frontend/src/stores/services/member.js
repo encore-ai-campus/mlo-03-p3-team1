@@ -74,7 +74,8 @@ export function useMember(guestCart,guestLikes,go,toast){
     })
   }
   const refresh=()=>run(async()=>install(await request('session')))
-  refresh()
+  const sessionReady=ref(false)
+  refresh().finally(()=>{sessionReady.value=true})
   const waitForSave=()=>pending
-  return {user,account,busy,error,cart,likes,orders,action,refresh,waitForSave}
+  return {user,account,busy,error,cart,likes,orders,action,refresh,waitForSave,sessionReady}
 }
