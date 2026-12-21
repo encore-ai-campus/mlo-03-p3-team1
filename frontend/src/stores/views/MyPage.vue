@@ -3,7 +3,7 @@ import ProfileEditor from '../components/ProfileEditor.vue'
 import AddressLookup from '../components/AddressLookup.vue'
 import {regionalStores} from '../services/regions'
 import { computed, ref, watch } from 'vue'
-import { products, byId, stores, quantity } from '../services/catalog'
+import { products, byId, stores, quantity, gyeonggiCities } from '../services/catalog'
 import { sections, faq } from '../services/account'
 import OrderHistory from './OrderHistory.vue'
 import Icon from '../components/ShopIcon.vue'
@@ -25,6 +25,7 @@ const product = ref(null)
 const term=ref('')
 const category=ref('')
 const region=ref('')
+const city=ref('')
 const results=computed(()=>{
   const q=term.value.trim().replaceAll(' ','').toLowerCase()
   return q.length>=2?products.filter(p=>(p.brand+p.name).toLowerCase().replaceAll(' ','').includes(q)).slice(0,40):[]
@@ -38,7 +39,7 @@ const edit = ref(-1)
 const confirmed = ref(false)
 
 const maxStores=ref(50)
-const matching=computed(()=>(regionalStores[region.value]||[]).filter(b=>(b.name+b.code).toLowerCase().replaceAll(' ','').includes(filter.value.trim().toLowerCase().replaceAll(' ','')))
+const matching=computed(()=>(regionalStores[region.value]||[]).filter(b=>(!city.value||b.city===city.value)&&(b.name+b.code).toLowerCase().replaceAll(' ','').includes(filter.value.trim().toLowerCase().replaceAll(' ','')))
   .sort((a,b)=>Number(account.value.favorites.includes(b.i))-Number(account.value.favorites.includes(a.i))) )
 const topic = computed(() => props.page === '상품 Q&A 내역')
 const questions = computed(() => account.value.questions.filter(q => (q.product != null) === topic.value))
@@ -162,7 +163,10 @@ function favorite(i) {
       </template>
       <template v-else-if="page==='관심 매장 관리'">
         <p>기본 관심 매장 · {{stores[account.preferred_store_id]||'미지정'}} <button class="acBtn" @click="$emit('go','회원정보 수정')">변경</button></p>
-        <div class="areaTabs"><button v-for="(items,r) in regionalStores" :key="r" :aria-pressed="region===r" @click="region=r;filter='';maxStores=50">{{r}} <small>{{items.length}}</small></button></div>
+        <div class="areaTabs"><button v-for="(items,r) in regionalStores" :key="r" :aria-pressed="region===r" @click="region=r;city='';filter='';maxStores=50">{{r}} <small>{{items.length}}</small></button></div>
+        <label v-if="region==='경기'">시 선택<select v-model="city" @change="maxStores=50">
+          <option value="">전체 시</option><option v-for="v in gyeonggiCities" :key="v">{{v}}</option>
+        </select></label>
         <input v-if="region" type="search" v-model="filter" placeholder="지역, 매장명 또는 ST 코드로 검색">
         <p v-if="region&&!matching.length">해당 권역에 일치하는 매장이 없어요.</p>
         <div class="acLine" v-for="{name:v,i,code} in matching.slice(0,maxStores)" :key="i">
