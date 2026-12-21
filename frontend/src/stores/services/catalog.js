@@ -30,16 +30,21 @@ export function quantity(productId, storeId) {
 }
 
 export function nearestStores({lat, lon}, productId) {
+  return closestStores({lat, lon}, storeList, store =>
+    productId === undefined ? null : quantity(productId, store.i))
+}
+
+export function closestStores({lat, lon}, branches, getStock = () => null) {
   const radians = Math.PI / 180
-  return storeList.map(store => {
-    const stock = productId === undefined ? null : quantity(productId, store.i)
+  return branches.map(store => {
+    const stock = getStock(store)
     const latHalf = Math.sin((store.lat - lat) * radians / 2)
     const lonHalf = Math.sin((store.lon - lon) * radians / 2)
     const arc = latHalf ** 2 + Math.cos(lat * radians) * Math.cos(store.lat * radians) * lonHalf ** 2
     const distance = 6371 * 2 * Math.asin(Math.sqrt(Math.min(1, arc)))
     return {...store, stock, distance}
   }).filter(store => store.stock !== 0)
-    .sort((a, b) => a.distance - b.distance || a.i - b.i)
+    .sort((a, b) => a.distance - b.distance || a.code.localeCompare(b.code, 'en', {numeric: true}))
     .slice(0, 3)
 }
 export const campaigns = [
