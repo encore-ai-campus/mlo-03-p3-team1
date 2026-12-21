@@ -5,7 +5,9 @@ from fastapi import APIRouter
 
 from .analytics import router as analytics_router
 from .logistics_network import router as logistics_network_router
+from .warehouses import router as warehouses_router
 
 router = APIRouter()
+router.include_router(warehouses_router, prefix="/warehouses", tags=["거점별 재고"])
 router.include_router(logistics_network_router, prefix="/logistics-network", tags=["Level 1. 전국 물류 네트워크"])
 router.include_router(analytics_router, prefix="/analytics", tags=["Level 4. 데이터 분석"])
