@@ -188,3 +188,18 @@ test('답변 시각은 UTC DB 값을 한국 날짜로 표시한다', () => {
   assert.equal(koreaDay('2026-12-21T16:30:00'), '2026.12.22')
   assert.equal(koreaDay('2026-12-21T01:00:00Z'), '2026.12.21')
 })
+
+test('보완 전인 랭킹·신상품·세일·뷰티 추천 메뉴는 닫혀 있고 다시 열기 쉽게 한 곳에서 관리한다', async () => {
+  const { pausedMenus, campaigns } = await import('../src/stores/services/catalog.js')
+  assert.deepEqual([...pausedMenus], ['랭킹', '신상품', '세일', '뷰티 추천'])
+  // 세일 배너는 메뉴가 닫혀 있는 동안 보이지 않는다.
+  assert.equal(campaigns.some(c => c[5] === '세일'), false)
+  assert.ok(campaigns.length >= 1)
+  const source = readFileSync(new URL('../src/stores/views/BeautyShop.vue', import.meta.url), 'utf8')
+  assert.match(source, /v-for="name in listMenus"/)
+  assert.match(source, /v-if="!pausedMenus\.has\('뷰티 추천'\)" class="lucky"/)
+  assert.match(source, /if\(pausedMenus\.has\('뷰티 추천'\)\) return/)
+  // 예전 주소로 들어와도 닫힌 화면을 열지 않고 돌려보낸다.
+  assert.match(source, /if\(pausedMenus\.has\(params\.list\) \|\| pausedMenus\.has\(params\.page\)\)\{\s*router\.replace/)
+  assert.doesNotMatch(source, /browse\('랭킹'\)">/)
+})

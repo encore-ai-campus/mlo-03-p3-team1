@@ -103,11 +103,16 @@ export function closestStores({lat, lon}, branches, getStock = () => null) {
     .sort((a, b) => a.distance - b.distance || a.code.localeCompare(b.code, 'en', {numeric: true}))
     .slice(0, 3)
 }
+// 기능을 보완하기 전까지 잠시 닫아 둔 메뉴. 화면에서 숨기고, 예전 주소로 들어와도 열리지 않는다.
+// 다시 열려면 이 목록에서 이름만 빼면 된다. (목록 화면: 랭킹·신상품·세일, 추천: 뷰티 추천)
+export const pausedMenus = new Set(['랭킹', '신상품', '세일', '뷰티 추천'])
+
+// 홈 배너. 마지막 값이 닫힌 메뉴(세일)인 배너는 그 메뉴를 다시 열 때까지 보이지 않는다.
 export const campaigns = [
   ['pink','엄니도영 PICK','뷰티 베스트전','오늘의 세일','할인 중인 상품을 한눈에','세일'],
   ['water','SKIN CARE','피부에 차오르는','깊은 수분감','나에게 맞는 보습 아이템 찾기','보습'],
   ['gloss','MAKE UP','입술 위에 더하는','맑은 빛','촉촉하게 빛나는 립 컬러','립'],
-]
+].filter(campaign => !pausedMenus.has(campaign[5]))
 export const products = []
 export const categories = []
 export const byId = Object.create(null)
