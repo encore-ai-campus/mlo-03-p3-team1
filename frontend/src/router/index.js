@@ -6,7 +6,17 @@ export default createRouter({
   routes: [
     ...(import.meta.env.MODE === 'admin'
       ? [{ path: '/', redirect: { name: 'network' } }]
-      : [{ path: '/', name: 'home', component: () => import('../stores/views/StoreFront.vue') }]),
+      : [
+        { path: '/', name: 'home', component: () => import('../stores/views/StoreFront.vue') },
+        {
+          path: '/page=:parameters',
+          redirect: to => ({
+            name: 'home',
+            query: {...Object.fromEntries(new URLSearchParams(to.path.slice(1))), ...to.query},
+            hash: to.hash,
+          }),
+        },
+      ]),
     { path: '/server', component: () => import('../views/home/ServerNumber.vue') },
     ...(import.meta.env.MODE === 'user' ? [] : [{
       path: '/admin',

@@ -43,6 +43,18 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 ## 동작 확인
 
+### 사용자 매장 재고 조회
+
+MariaDB의 `warehouse`와 `warehouse_stock`이 준비된 환경에서 백엔드의 `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`를 설정합니다. 기존 DB 연결을 재사용하며 두 테이블에 대한 읽기 권한이 필요합니다.
+
+| GET 경로 | 반환 데이터 |
+| --- | --- |
+| `/api/v1/user/store-stock/stores` | 오프라인 매장의 코드, 이름, 주소, 권역, 좌표 |
+| `/api/v1/user/store-stock/stores/{store_code}` | 상품 ID별 양수 재고. 등록된 오프라인 매장이 아니면 404 |
+| `/api/v1/user/store-stock/products/{product_id}` | 오프라인 매장 코드별 양수 재고 |
+
+### 헬스 체크
+
 서버에서 다른 터미널을 열고 다음 요청을 보냅니다.
 
 ```sh
