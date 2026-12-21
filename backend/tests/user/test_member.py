@@ -55,3 +55,18 @@ def test_price_mismatch_cannot_place_order():
     with pytest.raises(ConflictException):
         Members(db).checkout(body)
     assert db.execute.call_count == 1
+
+
+def test_direct_checkout_keeps_cart_and_uses_database_price():
+    db = MagicMock()
+    db.execute.return_value.all.return_value = [(97, 2, 15000)]
+    body = Checkout(user_id=1, revision=0, amount=30000,
+                    address=Address(recipient="홍길동", zip="12345", street="서울", detail=""),
+                    direct={"id": 97, "quantity": 2})
+    repo = Members(db)
+    repo.uid = 1
+    repo.checkout(body)
+    statements = [str(call.args[0]) for call in db.execute.call_args_list]
+    assert "FROM products" in statements[0]
+    assert not any("cart_items" in sql for sql in statements)
+    assert db.execute.call_args_list[2].args[1]["price"] == 15000

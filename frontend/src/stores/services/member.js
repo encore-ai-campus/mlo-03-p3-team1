@@ -69,6 +69,8 @@ export function useMember(guestCart,guestLikes,go,toast){
         guestLikes.value=[]
       }
       if(next) go(next)
+      if(path==='password') toast('비밀번호를 변경했어요. 다시 로그인해 주세요.')
+      if(path==='profile') toast('회원정보를 저장했습니다.')
     })
   }
   const refresh=()=>run(async()=>install(await request('session')))

@@ -51,7 +51,7 @@ class Members:
             raise ConflictException("다른 창에서 변경되었습니다. 새로고침해 주세요.")
 
     def read(self):
-        user = self.run("""SELECT user_id,email,nickname AS name,revision
+        user = self.run("""SELECT user_id,email,nickname AS name,revision,age,gender,preferred_store_id
                            FROM users WHERE user_id=:uid""").mappings().one()
         orders = {}
         for row in self.rows("""
@@ -67,8 +67,8 @@ class Members:
         """):
             orders[oid]["items"][pid] = qty
             orders[oid]["prices"][pid] = price
-        return dict(user, orders=list(orders.values()), **self.saved_items(),
-            questions=self.rows("""SELECT created_at AS date,title,body,answer,product_id AS product
+        return dict(user, age_picks=self.age_picks() if user["age"] else [], orders=list(orders.values()), **self.saved_items(),
+            questions=self.rows("""SELECT created_at AS date,category,title,body,answer,product_id AS product
                                   FROM inquiries WHERE user_id=:uid ORDER BY inquiry_id DESC"""),
             activity=self.rows("""SELECT created_at AS date,event_name AS event FROM user_privacy_events
                                  WHERE user_id=:uid ORDER BY event_id DESC"""),
@@ -122,8 +122,13 @@ class Members:
                         VALUES(:uid,:pid,:store)""", pid=pid, store=store)
 
     def checkout(self, data):
-        items = self.run("""SELECT product_id,quantity,sale_price FROM cart_items
-                            JOIN products USING(product_id) WHERE user_id=:uid FOR UPDATE""").all()
+        if data.direct:
+            items = self.run("""SELECT product_id,:quantity,sale_price FROM products
+                                WHERE product_id=:pid FOR UPDATE""",
+                             pid=data.direct.id, quantity=data.direct.quantity).all()
+        else:
+            items = self.run("""SELECT product_id,quantity,sale_price FROM cart_items
+                                JOIN products USING(product_id) WHERE user_id=:uid FOR UPDATE""").all()
         total = sum(qty*price for _, qty, price in items)
         if not items or total + (3000 if total < 30000 else 0) != data.amount:
             raise ConflictException("장바구니 또는 가격이 변경됐어요. 새로고침해 주세요.")
@@ -133,7 +138,8 @@ class Members:
         for pid, qty, price in items:
             self.run("""INSERT INTO order_items(user_id,order_id,product_id,quantity,unit_price)
                         VALUES(:uid,:oid,:pid,:qty,:price)""", oid=oid, pid=pid, qty=qty, price=price)
-        self.run("DELETE FROM cart_items WHERE user_id=:uid")
+        if not data.direct:
+            self.run("DELETE FROM cart_items WHERE user_id=:uid")
         self.event("주문 접수 · 배송지 이용")
 
     def claim(self, data):
@@ -157,6 +163,32 @@ class Members:
             raise InvalidRequestException("배송 완료된 주문을 확인해 주세요.")
 
     def inquiry(self, data):
-        self.run("""INSERT INTO inquiries(user_id,product_id,title,body)
-                    VALUES(:uid,:product,:title,:body)""",
-                 product=data.product, title=data.title, body=data.body)
+        self.run("""INSERT INTO inquiries(user_id,product_id,title,body,category)
+                    VALUES(:uid,:product,:title,:body,:category)""",
+                 product=data.product, title=data.title, body=data.body, category=data.category)
+
+    def profile(self, data):
+        self.run("""UPDATE users SET nickname=:name, age=:age, gender=:gender,
+                    preferred_store_id=:store WHERE user_id=:uid""",
+                 name=data.name.strip(), age=data.age, gender=data.gender, store=data.preferred_store_id)
+        if data.preferred_store_id:
+            self.run("""INSERT INTO user_favorite_stores(user_id,store_id) VALUES(:uid,:store)
+                        ON DUPLICATE KEY UPDATE store_id=:store""", store=data.preferred_store_id)
+        self.event("회원정보 수정")
+
+    def change_password(self, password_hash):
+        self.run("UPDATE users SET password_hash=:value WHERE user_id=:uid", value=password_hash)
+        self.run("DELETE FROM user_sessions WHERE user_id=:uid")
+        self.event("비밀번호 변경")
+
+    def age_picks(self):
+        # 소수 고객의 구매 이력이 노출되지 않도록 그룹별 구매자 3명 이상만 사용한다.
+        return self.run("""
+            SELECT i.product_id FROM users me JOIN users u ON u.age DIV 10 = me.age DIV 10
+            JOIN orders o ON o.user_id=u.user_id
+            JOIN order_items i ON i.order_id=o.order_id AND i.user_id=o.user_id
+            LEFT JOIN order_claims c ON c.order_id=o.order_id AND c.user_id=o.user_id
+            WHERE me.user_id=:uid AND c.claim_type IS NULL
+            GROUP BY i.product_id HAVING COUNT(DISTINCT u.user_id)>=3
+            ORDER BY SUM(i.quantity) DESC, i.product_id LIMIT 20
+        """).scalars().all()
