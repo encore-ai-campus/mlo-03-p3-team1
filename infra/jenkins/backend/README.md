@@ -101,8 +101,11 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 작업 `mlo-01/backend`의 Pipeline script에 `Jenkinsfile` 내용을 넣어 두었습니다 (2026-12-17).
 `Jenkinsfile`을 수정하면 Jenkins 작업에도 같은 내용을 반영해야 합니다.
 
-- 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper (모두 설치되어 있음)
-- 사용 Credential: `github-credentials` (기존 등록된 저장소 체크아웃용)
+- 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper, Credentials Binding (모두 설치되어 있음)
+- 사용 Credential: `github-credentials` (기존 등록된 저장소 체크아웃용), `discord-webhook-url` (실패 알림용)
+- 빌드가 실패·불안정·중단(30분 타임아웃 포함)으로 끝나면 `post { unsuccessful }`에서 Discord로 알립니다.
+  webhook URL은 `mlo-01` 폴더 Credential `discord-webhook-url`(Secret text)에서 읽고 저장소에는 두지 않습니다.
+  Credential이 없거나 전송에 실패하면 콘솔에 `Discord 알림 전송 실패`만 남기고 빌드 결과는 바꾸지 않습니다.
 - 트래픽 전환은 frontend 작업이 쓰는 Publish Over SSH 서버 `mlo-01-haproxy`(root)를 함께 사용합니다.
 - Publish Over SSH 서버 `mlo-01-fastapi-blue`, `mlo-01-fastapi-green`은 `root`로 접속하고
   Remote Directory가 비어 있습니다(업로드 위치 `/root/omni_backend/incoming/`).

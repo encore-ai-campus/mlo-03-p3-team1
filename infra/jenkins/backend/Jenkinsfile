@@ -53,6 +53,42 @@ def waitForSsh(String host) {
     }
 }
 
+// 빌드가 실패·불안정·중단(타임아웃 포함)으로 끝나면 Discord로 알린다.
+// webhook URL은 Jenkins mlo-01 폴더 Credential(Secret text, ID: discord-webhook-url)에서 읽고 저장소에 두지 않는다.
+// 체크아웃 전에 실패해도 보낼 수 있도록 다른 파일을 load하지 않으며, 알림 전송 실패는 빌드 결과를 바꾸지 않는다.
+def notifyDiscord() {
+    def labels = [FAILURE: '실패', UNSTABLE: '불안정', ABORTED: '중단(타임아웃 포함)']
+    def result = currentBuild.currentResult
+    try {
+        withCredentials([string(credentialsId: 'discord-webhook-url', variable: 'DISCORD_WEBHOOK_URL')]) {
+            withEnv([
+                "NOTIFY_STATUS=${labels[result] ?: result}",
+                "NOTIFY_DETAIL=${currentBuild.description ?: ''}",
+            ]) {
+                sh '''python3 - <<'NOTIFY_DISCORD'
+import json, os, urllib.request
+env = os.environ
+build_url = env.get("BUILD_URL", "")
+lines = [
+    f"🚨 Jenkins 빌드 {env['NOTIFY_STATUS']}: {env.get('JOB_NAME', '')} #{env.get('BUILD_NUMBER', '')}",
+    env.get("NOTIFY_DETAIL", "")[:500],
+    f"로그: {build_url}console" if build_url else "",
+]
+body = {"content": "\\n".join(line for line in lines if line), "allowed_mentions": {"parse": []}}
+request = urllib.request.Request(
+    env["DISCORD_WEBHOOK_URL"],
+    data=json.dumps(body).encode("utf-8"),
+    headers={"Content-Type": "application/json", "User-Agent": "mlo-01-jenkins"},
+)
+urllib.request.urlopen(request, timeout=10).close()
+NOTIFY_DISCORD'''
+            }
+        }
+    } catch (err) {
+        echo "Discord 알림 전송 실패(빌드 결과에는 영향 없음): ${err}"
+    }
+}
+
 pipeline {
     agent any
 
@@ -391,6 +427,9 @@ fi
         }
         failure {
             echo "배포 또는 전환 실패: ${env.DEPLOY_ORDER ?: env.DEPLOY_TARGETS ?: '-'} (${env.RELEASE_ID ?: '-'}), 트래픽: ${env.SWITCH_RESULT ?: '전환 전'}. 배포 서버 롤백과 HAProxy 설정 복구 여부를 로그에서 확인하세요."
+        }
+        unsuccessful {
+            notifyDiscord()
         }
         always {
             deleteDir()
