@@ -968,7 +968,7 @@ watch(stockView,view=>{
         <template v-if="panel === '장바구니' || panel === '주문서'">
           <div v-if="!basket.length" class="empty">
             <h3>장바구니가 비어 있어요.</h3><p>지금 인기 있는 상품부터 둘러보세요.</p>
-            <button class="primary" @click="browse('전체 상품')">제품 둘러보기</button><button class="acBtn" @click="browse(pausedMenus.has('랭킹')?'전체 상품':'랭킹')">인기 상품 보기</button>
+            <button class="primary" @click="browse('전체 상품')">제품 둘러보기</button><button v-if="!pausedMenus.has('랭킹')" class="acBtn" @click="browse('랭킹')">인기 상품 보기</button>
           </div>
           <template v-else>
             <div v-for="p in basket" :key="p.id" class="line">

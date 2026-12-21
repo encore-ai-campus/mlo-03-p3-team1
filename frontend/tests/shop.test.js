@@ -201,5 +201,7 @@ test('보완 전인 랭킹·신상품·세일·뷰티 추천 메뉴는 닫혀 �
   assert.match(source, /if\(pausedMenus\.has\('뷰티 추천'\)\) return/)
   // 예전 주소로 들어와도 닫힌 화면을 열지 않고 돌려보낸다.
   assert.match(source, /if\(pausedMenus\.has\(params\.list\) \|\| pausedMenus\.has\(params\.page\)\)\{\s*router\.replace/)
-  assert.doesNotMatch(source, /browse\('랭킹'\)">/)
+  // 빈 장바구니의 '인기 상품 보기'는 랭킹이 열려 있을 때만 보인다(제품 둘러보기와 같은 곳으로 가는 중복 버튼 방지).
+  assert.match(source, /<button v-if="!pausedMenus\.has\('랭킹'\)" class="acBtn" @click="browse\('랭킹'\)">인기 상품 보기<\/button>/)
+  assert.equal(source.match(/browse\('랭킹'\)/g).length, 1)
 })
