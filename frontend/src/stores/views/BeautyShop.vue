@@ -1,5 +1,8 @@
 <script setup>
-import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
+import BuyChoice from '../components/BuyChoice.vue'
+import CategoryTrail from '../components/CategoryTrail.vue'
+import RelatedProducts from '../components/RelatedProducts.vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 const route=useRoute(),router=useRouter()
 import MyPage from './MyPage.vue'
@@ -60,6 +63,54 @@ const userLocation = ref(null)
 const locating = ref(false)
 const locationError = ref('')
 const nearbyHeading = ref()
+watch(()=>account.value.preferred_store_id,id=>{if(stores[id])store.value=id})
+const menuOpen=ref(false)
+const topVisible=ref(false)
+function trackScroll(){topVisible.value=window.scrollY>480}
+function toTop(){window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})}
+onMounted(()=>{trackScroll();window.addEventListener('scroll',trackScroll,{passive:true})})
+onUnmounted(()=>window.removeEventListener('scroll',trackScroll))
+const stats=ref({})
+async function detailStats(id){
+  try{
+    const r=await fetch('/api/v1/user/products/'+id+'/stats',{cache:'no-store'})
+    if(r.ok)stats.value[id]=(await r.json()).data
+  }catch { /* 최초 목록의 집계값 유지 */ }
+}
+const pendingBuy=ref(null)
+function buy(p,n=1){
+  pendingBuy.value={id:p.id,quantity:n}
+  if(!user.value)return go('로그인')
+  openBuy()
+}
+function openBuy(){
+  const {id,quantity}=pendingBuy.value
+  pendingBuy.value=null
+  router.push({path:'/',query:{page:'주문서',id,buy:id,quantity}})
+}
+async function login(email,password){
+  await action('login',{email,password})
+  if(!user.value||error.value)return
+  if(pendingBuy.value)openBuy()
+  else go('마이페이지')
+}
+const direct=computed(()=>{
+  const id=Number(route.query.buy), quantity=Number(route.query.quantity)
+  if(panel.value==='주문서' && byId[id] && Number.isInteger(quantity)&&quantity>0&&quantity<=20)
+    return {id,quantity}
+  return null
+})
+const quantities=computed(()=>direct.value?{[direct.value.id]:direct.value.quantity}:cart.value)
+const tool=ref('')
+const tools=['퍼프','브러시','스펀지','툴 클렌징']
+const selectedBrands=ref([])
+const expandedBrands=ref(false)
+const chosenSub=computed(()=>sub.value==='메이크업 툴')
+function hasTool(p){
+  if(!chosenSub.value||!tool.value)return true
+  const patterns={'퍼프':/퍼프/,'브러시':/브러시|브러쉬/,'스펀지':/스펀지|스폰지/,'툴 클렌징':/클리너|클렌|세척|워시|클린|세정/}
+  return patterns[tool.value].test(p.name)
+}
 const slide = ref(0),
   hero = computed(() => campaigns[slide.value])
 const recent = saved('recent', [])

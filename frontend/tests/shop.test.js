@@ -1,7 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { compileScript, parse } from 'vue/compiler-sfc'
 import { categories, products, byId, storeList, storeRegions, gyeonggiCities, quantity, nearestStores, installCatalog } from '../src/stores/services/catalog.js'
 import {orderStatus} from '../src/stores/services/account.js'
+
+test('쇼핑몰 초기 화면에 필요한 메뉴와 상품 필터 상태가 선언되어 있다', () => {
+  const source = readFileSync(new URL('../src/stores/views/BeautyShop.vue', import.meta.url), 'utf8')
+  const { descriptor } = parse(source, { filename: 'BeautyShop.vue' })
+  const { bindings } = compileScript(descriptor, { id: 'beauty-shop' })
+  for (const name of ['menuOpen', 'hasTool', 'selectedBrands', 'expandedBrands', 'topVisible']) {
+    assert.ok(Object.hasOwn(bindings, name), `${name} 선언이 필요합니다.`)
+  }
+})
 
 test('매장 1,360곳은 서로 다른 ST 코드로 조회하고 수량은 새로 조회해도 같다',()=>{
   assert.equal(storeList.length,1360)
