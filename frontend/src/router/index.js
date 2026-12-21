@@ -25,7 +25,7 @@ export default createRouter({
       children: [
         { path: '', redirect: { name: 'network' } },
         {
-          path: 'network', name: 'network',
+          path: 'network/:ledger(movements|stock)?', name: 'network',
           component: () => import('../admin/network/NetworkPage.vue'),
         },
         {

@@ -27,6 +27,7 @@ for (const province of provinces) land.addPath(province.path)
 const sprites = [truckSprite(false), truckSprite(true)]
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 let width, height, ratio, minScale, observer, frame, transition, hover
+let panelEdge = 0
 let elapsed = 0
 let lastTime = 0
 
@@ -58,11 +59,11 @@ function move(target, animate = true) {
 }
 
 function center() {
-  return [small.value ? width/2 : (width + 240)/2, height/2 - (small.value ? 8 : 0)]
+  return [small.value ? width/2 : (width + panelEdge - 68)/2, height/2 - (small.value ? 8 : 0)]
 }
 function fit(animate = true) {
   const [cx,cy] = center()
-  const usable = width - (small.value ? 60 : 450)
+  const usable = width - (small.value ? 60 : panelEdge + 126)
   minScale = Math.min(usable / Math.abs(national[1][0]-national[0][0]),
     (height-55) / Math.abs(national[1][1]-national[0][1]))
   const points = props.focus ? laneFor(props.focus).points
@@ -86,6 +87,8 @@ function resize() {
   width = root.value.clientWidth
   height = root.value.clientHeight
   small.value = width < 860
+  const panel = root.value.parentElement.querySelector('.console')
+  panelEdge = small.value || !panel ? 0 : panel.offsetLeft + panel.offsetWidth
   ratio = Math.min(devicePixelRatio, 2)
   for (const canvas of [base.value,traffic.value]) {
     canvas.width = width*ratio
@@ -208,7 +211,7 @@ function drawFleet() {
       ctx.font = '600 12px sans-serif'
       const w = ctx.measureText(caption).width + 16
       const left = px - w / 2
-      if (left > (small.value ? 0 : 326) && left+w < width &&
+      if (left > panelEdge && left+w < width &&
           !captions.some(c => Math.abs(c.py-py)<52 && Math.abs(c.px-px)<(w+c.w)/2)) {
         captions.push({px,py,w})
         ctx.fillStyle = '#061323ed'
