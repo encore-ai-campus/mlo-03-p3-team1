@@ -214,3 +214,12 @@ def test_order_search_without_keyword_skips_word_conditions():
     repo.search_order_ids(OrderSearch())
     sql, params = connection.calls[0]
     assert ":word0" not in sql and "word0" not in params
+
+
+def test_stock_is_cast_to_integer_for_mariadb():
+    # MariaDB의 COALESCE(INT UNSIGNED, 0)는 DECIMAL이라 JSON에 "456"처럼 문자열로 나간다.
+    # SQLite 테스트로는 재현되지 않으므로 SQL에 CAST가 있는지 확인한다.
+    import inspect
+    from app.repositories import catalog_repository
+    assert "CAST(COALESCE(st.quantity,0) AS UNSIGNED) AS stock" in catalog_repository.PRODUCT_SELECT
+    assert "AS UNSIGNED) AS stock" in inspect.getsource(catalog_repository.read_stats)
