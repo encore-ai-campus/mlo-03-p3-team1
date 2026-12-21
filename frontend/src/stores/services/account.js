@@ -27,6 +27,12 @@ export function orderLabel(order) {
   }
 }
 
+// DB의 UTC 시각을 한국 날짜(YYYY.MM.DD)로 표시한다.
+export function koreaDay(value) {
+  const time = new Date(value + (/(Z|[+-]\d{2}:?\d{2})$/.test(value.slice(10)) ? '' : 'Z'))
+  return new Date(time.getTime() + 9 * 3600000).toISOString().slice(0, 10).replaceAll('-', '.')
+}
+
 export function shortTitle(name, count) {
   const chars=Array.from(name)
   return chars.slice(0,20).join('')+(chars.length>20?'...':'')+(count>1?' 외 '+(count-1)+'건':'')

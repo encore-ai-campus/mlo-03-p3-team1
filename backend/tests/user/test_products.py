@@ -223,3 +223,18 @@ def test_stock_is_cast_to_integer_for_mariadb():
     from app.repositories import catalog_repository
     assert "CAST(COALESCE(st.quantity,0) AS UNSIGNED) AS stock" in catalog_repository.PRODUCT_SELECT
     assert "AS UNSIGNED) AS stock" in inspect.getsource(catalog_repository.read_stats)
+
+
+def test_product_stock_returns_current_stock_for_requested_ids(client, catalog_engine):
+    response = client.get("/api/v1/user/products/stock", params={"ids": "1,2,3,999,1"})
+    assert response.status_code == 200
+    # 재고 행이 없는 상품(3)은 0, 없는 상품(999)은 빠진다. JSON 키는 문자열이다.
+    assert response.json()["data"] == {"1": 7, "2": 0, "3": 0}
+    with catalog_engine.begin() as conn:
+        conn.execute(text("UPDATE product_stock SET quantity = 2 WHERE product_id = 1"))
+    assert client.get("/api/v1/user/products/stock", params={"ids": "1"}).json()["data"] == {"1": 2}
+
+
+@pytest.mark.parametrize("ids", ["", "0", "1,,2", "a", "1;2", ",".join(["1"] * 101)])
+def test_product_stock_rejects_invalid_or_too_many_ids(client, ids):
+    assert client.get("/api/v1/user/products/stock", params={"ids": ids}).status_code == 422

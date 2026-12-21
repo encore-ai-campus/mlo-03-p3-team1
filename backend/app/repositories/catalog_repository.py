@@ -62,6 +62,19 @@ def read_stats(connection, pid):
     return dict(row) if row else None
 
 
+def read_stock(connection, ids):
+    """상품 ID별 현재 온라인 재고. 재고 행이 없는 상품은 0(품절), 없는 상품은 빠진다."""
+    ids = list(dict.fromkeys(ids))
+    if not ids:
+        return {}
+    rows = connection.execute(text("""
+        SELECT p.product_id, CAST(COALESCE(st.quantity,0) AS UNSIGNED)
+        FROM products p LEFT JOIN product_stock st USING(product_id)
+        WHERE p.product_id IN :ids
+    """).bindparams(bindparam("ids", expanding=True)), {"ids": ids})
+    return {product_id: stock for product_id, stock in rows}
+
+
 def _keyword_condition(name):
     # 브랜드+상품명은 이어 붙여 비교하므로 "라운드랩독도"처럼 항목을 넘나드는 검색어도 찾는다.
     # 분류명과 혜택 표시(flags: 쿠폰·증정·오늘드림 등)는 include_categories가 참일 때만 본다.

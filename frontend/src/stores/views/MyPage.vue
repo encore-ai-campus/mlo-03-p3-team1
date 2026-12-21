@@ -4,7 +4,7 @@ import AddressLookup from '../components/AddressLookup.vue'
 import {regionalStores} from '../services/regions'
 import { computed, ref, watch } from 'vue'
 import { byId, stores, quantity, gyeonggiCities, rememberProducts } from '../services/catalog'
-import { sections } from '../services/account'
+import { sections, koreaDay } from '../services/account'
 import { useSearch } from '../services/search'
 import OrderDetail from './OrderDetail.vue'
 import OrderHistory from './OrderHistory.vue'
@@ -241,7 +241,7 @@ function favorite(i) {
         <h4>문의 {{questions.length}}건</h4>
         <details v-for="(q,i) in questions" :key="i">
           <summary>{{q.category?'['+q.category+'] ':''}}{{q.title}} · {{q.answer?'답변 완료':'접수'}} · {{q.date.slice(0,10).replaceAll('-','.')}}</summary>
-          <b v-if="topic">{{byId[q.product].name}}</b><p>{{q.body}}</p><p v-if="q.answer" class="qAnswer"><b>답변</b>{{q.answer}}</p>
+          <b v-if="topic">{{byId[q.product].name}}</b><p>{{q.body}}</p><p v-if="q.answer" class="qAnswer"><b>답변{{q.answered?' · '+koreaDay(q.answered):''}}</b>{{q.answer}}</p>
         </details>
       </template>
     </div>

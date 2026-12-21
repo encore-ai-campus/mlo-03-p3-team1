@@ -81,7 +81,7 @@ class Members:
             orders[oid]["prices"][pid] = price
         self.attach_payments(orders)
         return dict(user, age_picks=self.age_picks() if user["age"] else [], orders=list(orders.values()), **self.saved_items(),
-            questions=self.rows("""SELECT created_at AS date,category,title,body,answer,product_id AS product
+            questions=self.rows("""SELECT created_at AS date,category,title,body,answer,answered_at AS answered,product_id AS product
                                   FROM inquiries WHERE user_id=:uid ORDER BY inquiry_id DESC"""),
             activity=self.rows("""SELECT created_at AS date,event_name AS event FROM user_privacy_events
                                  WHERE user_id=:uid ORDER BY event_id DESC"""),

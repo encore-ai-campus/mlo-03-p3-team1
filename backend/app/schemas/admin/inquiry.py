@@ -16,6 +16,7 @@ class AdminInquiryResponse(BaseModel):
     title: str
     body: str
     answer: str | None = None
+    answered_at: datetime | None = None
     product_id: int | None = None
     product_name: str | None = None
 
@@ -29,3 +30,4 @@ class AnswerRequest(BaseModel):
 class AnswerResponse(BaseModel):
     inquiry_id: int
     answer: str
+    answered_at: datetime | None = None

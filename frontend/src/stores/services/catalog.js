@@ -35,6 +35,56 @@ export function buyLimit(product) {
   return Number.isInteger(product?.stock) ? Math.min(20, Math.max(0, product.stock)) : 20
 }
 
+// 최신 온라인 재고 일괄 조회. API는 요청당 상품 100개까지 받으므로 100개씩 나눠 최대 3개 요청만 동시에 보낸다.
+const STOCK_BATCH = 100
+const STOCK_CONCURRENCY = 3
+
+async function fetchStockBatch(ids) {
+  try {
+    const response = await fetch('/api/v1/user/products/stock?ids=' + ids.join(','), {cache: 'no-store'})
+    if (!response.ok) return {}
+    const data = (await response.json()).data || {}
+    return Object.fromEntries(Object.entries(data).map(([id, stock]) => [Number(id), stock])
+      .filter(([, stock]) => Number.isInteger(stock)))
+  } catch {
+    return {}
+  }
+}
+
+// 상품 ID별 최신 재고를 받아 합친다. 실패한 묶음의 상품은 결과에서 빠지므로 화면은 기존 표시를 유지한다.
+export async function fetchStock(ids) {
+  const unique = [...new Set(ids.map(Number))].filter(id => Number.isInteger(id) && id > 0)
+  const batches = []
+  for (let i = 0; i < unique.length; i += STOCK_BATCH) batches.push(unique.slice(i, i + STOCK_BATCH))
+  const result = {}
+  let next = 0
+  async function worker() {
+    while (next < batches.length) Object.assign(result, await fetchStockBatch(batches[next++]))
+  }
+  await Promise.all(Array.from({length: Math.min(STOCK_CONCURRENCY, batches.length)}, worker))
+  return result
+}
+
+// 상품별 재고 요청 순번. 상세 조회와 일괄 조회가 함께 쓴다.
+// 응답은 그 상품의 가장 최근 요청에서 온 것일 때만 반영해, 늦게 도착한 이전 응답이 최신 재고를 덮어쓰지 않게 한다.
+export function createStockTracker() {
+  const latest = new Map()
+  let sequence = 0
+  return {
+    begin(ids) {
+      const ticket = {sequence: ++sequence, ids: new Set(ids.map(Number))}
+      for (const id of ticket.ids) latest.set(id, ticket.sequence)
+      return ticket
+    },
+    apply(target, ticket, results) {
+      for (const [key, stock] of Object.entries(results)) {
+        const id = Number(key)
+        if (ticket.ids.has(id) && latest.get(id) === ticket.sequence) target[id] = stock
+      }
+    },
+  }
+}
+
 export function nearestStores({lat, lon}, productId) {
   return closestStores({lat, lon}, storeList, store =>
     productId === undefined ? null : quantity(productId, store.i))

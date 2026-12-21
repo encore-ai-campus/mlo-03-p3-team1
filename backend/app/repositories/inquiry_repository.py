@@ -5,7 +5,7 @@ from sqlalchemy import text
 
 _SELECT = """
     SELECT q.inquiry_id, q.created_at, q.user_id, u.email, q.category, q.title, q.body, q.answer,
-           q.product_id, p.product_name
+           q.answered_at, q.product_id, p.product_name
     FROM inquiries q
     JOIN users u ON u.user_id = q.user_id
     LEFT JOIN products p ON p.product_id = q.product_id
@@ -37,7 +37,7 @@ def save_answer(connection, inquiry_id, answer, expected):
     # 칼럼 정렬 규칙(utf8mb4_general_ci)은 대소문자·끝 공백을 같게 보므로 BINARY로 바이트 단위 비교한다.
     # <=>는 NULL끼리도 같다고 보므로 첫 답변(기존 답변 없음)도 그대로 처리한다.
     return connection.execute(text("""
-        UPDATE inquiries SET answer = :answer
+        UPDATE inquiries SET answer = :answer, answered_at = CURRENT_TIMESTAMP
         WHERE inquiry_id = :iid AND BINARY answer <=> BINARY :expected
     """), {"iid": inquiry_id, "answer": answer, "expected": expected}).rowcount
 

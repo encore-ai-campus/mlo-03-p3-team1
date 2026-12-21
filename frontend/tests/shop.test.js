@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compileScript, parse } from 'vue/compiler-sfc'
-import { categories, products, byId, storeList, storeRegions, gyeonggiCities, quantity, nearestStores, installCatalog, rememberProducts, buyLimit } from '../src/stores/services/catalog.js'
-import {orderStatus} from '../src/stores/services/account.js'
+import { categories, products, byId, storeList, storeRegions, gyeonggiCities, quantity, nearestStores, installCatalog, rememberProducts, buyLimit, fetchStock, createStockTracker } from '../src/stores/services/catalog.js'
+import {orderStatus, koreaDay} from '../src/stores/services/account.js'
 
 test('쇼핑몰 초기 화면에 필요한 메뉴와 상품 필터 상태가 선언되어 있다', () => {
   const source = readFileSync(new URL('../src/stores/views/BeautyShop.vue', import.meta.url), 'utf8')
@@ -127,4 +127,64 @@ test('8개 권역에 모든 매장이 한 번씩만 포함된다',()=>{
   assert.equal(new Set(areas.flat().map(s=>s.i)).size,1360)
   assert.equal(nearest(37.53752,127.07915),1)
   assert.equal(nearest(0,0),null)
+})
+
+test('최신 온라인 재고는 중복을 빼고 100개씩 나눠 받고, 실패한 묶음만 빠진다', async () => {
+  const urls = []
+  let active = 0, peak = 0
+  const original = globalThis.fetch
+  globalThis.fetch = async url => {
+    urls.push(url)
+    active++; peak = Math.max(peak, active)
+    await new Promise(resolve => setTimeout(resolve, 5))
+    active--
+    const ids = url.split('=')[1].split(',').map(Number)
+    // 두 번째 묶음(101~200)은 실패시킨다.
+    if (ids[0] === 101) return { ok: false, json: async () => ({}) }
+    return { ok: true, json: async () => ({ data: Object.fromEntries(ids.map(id => [String(id), id % 7])) }) }
+  }
+  try {
+    const result = await fetchStock([...Array.from({ length: 450 }, (_, i) => i + 1), 5, '5', 0, 'x'])
+    assert.equal(urls.length, 5)
+    assert.ok(urls.every(url => url.split('=')[1].split(',').length <= 100))
+    assert.ok(peak <= 3, `동시 요청 ${peak}개`)
+    assert.equal(result[1], 1)
+    assert.equal(result[450], 450 % 7)
+    assert.equal(101 in result || 200 in result, false)
+    assert.equal(Object.keys(result).length, 350)
+    assert.deepEqual(await fetchStock([]), {})
+    globalThis.fetch = async () => { throw new Error('offline') }
+    assert.deepEqual(await fetchStock([1]), {})
+  } finally { globalThis.fetch = original }
+})
+
+test('재고 응답은 상품별 가장 최근 요청에서 온 것만 반영한다', () => {
+  const tracker = createStockTracker()
+  const stocks = {}
+  const before = tracker.begin([1, 2])   // 주문 전 일괄 조회
+  const detail = tracker.begin([1])      // 이후 상세 조회
+  const after = tracker.begin(['1', 3])  // 주문 후 일괄 조회
+  tracker.apply(stocks, after, { 1: 8, 3: 4 })
+  tracker.apply(stocks, detail, { 1: 9 })            // 늦게 온 상세 응답은 무시
+  tracker.apply(stocks, before, { 1: 10, 2: 5, 7: 1 }) // 1은 무시, 겹치지 않은 2는 반영, 요청 안 한 7은 무시
+  assert.deepEqual(stocks, { 1: 8, 2: 5, 3: 4 })
+})
+
+test('쇼핑몰은 주문·취소·장바구니 열기 때 최신 재고를 다시 받는다', () => {
+  const source = readFileSync(new URL('../src/stores/views/BeautyShop.vue', import.meta.url), 'utf8')
+  assert.match(source, /refreshStock\(ordered\)/)
+  assert.match(source, /if\(path!=='claim'\|\|error\.value\)return/)
+  assert.match(source, /@action="accountAction"/)
+  // 장바구니↔주문서 이동과 주문 대상 변경도 감지하도록 화면 이름과 상품 ID를 함께 감시한다.
+  assert.match(source, /panel\.value\+'\|'\+Object\.keys\(quantities\.value\)\.join\(','\)/)
+  assert.match(source, /watch\(stockView,view=>\{\s*if\(view\)refreshStock/)
+  // 상세 조회와 일괄 조회가 같은 요청 순번을 쓴다.
+  assert.equal(source.match(/stockTracker\.begin\(/g).length, 2)
+  // 좋아요가 stats를 덮어써도 재고는 따로 둔 stocks를 본다.
+  assert.match(source, /const stockLimit=p=>buyLimit\(Number\.isInteger\(stocks\.value\[p\.id\]\)/)
+})
+
+test('답변 시각은 UTC DB 값을 한국 날짜로 표시한다', () => {
+  assert.equal(koreaDay('2026-12-21T16:30:00'), '2026.12.22')
+  assert.equal(koreaDay('2026-12-21T01:00:00Z'), '2026.12.21')
 })
