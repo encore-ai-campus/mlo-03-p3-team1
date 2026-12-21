@@ -1,13 +1,27 @@
 import pytest
+from dotenv import dotenv_values
 from sqlalchemy import create_engine, text
 
 from app.database.dependencies import get_db_engine
 from app.main import app
 from app.services.admin.warehouse_service import status
 from scripts.seed_warehouses import distribute
+from scripts.set_warehouse_key import save_key
 
 URL = "/api/v1/admin/warehouses"
 HEADERS = {"Authorization": "Bearer test-only"}
+
+
+def test_save_key(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("DB_NAME=example\n", encoding="utf-8")
+    save_key(env, "first")
+    save_key(env, "second")
+    for invalid in ("", "two words", "a\nDB_NAME=other"):
+        with pytest.raises(ValueError):
+            save_key(env, invalid)
+    assert dotenv_values(env) == {"DB_NAME": "example", "WAREHOUSE_ADMIN_KEY": "second"}
+    assert env.read_text().count("WAREHOUSE_ADMIN_KEY=") == 1
 
 
 @pytest.fixture

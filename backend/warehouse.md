@@ -25,6 +25,8 @@ WHERE p.quantity <> COALESCE(s.qty,0);
 
 ## 조회 API
 
+각 환경의 backend 디렉터리에서 `python -m scripts.set_warehouse_key`를 실행해 표시되지 않는 프롬프트에 키를 입력한다. 배포 서버에서는 `/home/test/omni_backend/current`에서 `./venv/bin/python -m scripts.set_warehouse_key`를 사용한다. 기존 .env의 다른 설정과 shared/.env 링크는 유지된다. 서버별 설정이므로 Git에 키를 커밋하거나 PR에 기재하지 않는다.
+
 두 FastAPI 서버의 공유 .env 각각에 동일한 무작위 WAREHOUSE_ADMIN_KEY를 설정하고 프로세스를 다시 시작한다. 키는 HTTPS Authorization 헤더의 Bearer 방식으로만 전달한다. 키가 없거나 다르면 401이다. 관리자 계정 체계가 갖춰지기 전 사용하는 공용 조회 키이므로 인원 변경 시 교체한다.
 
 기본 경로는 /api/v1/admin/warehouses 이며 모두 GET 요청이다.
