@@ -122,3 +122,23 @@
   .shop .orderDates input{width:100%}
   .shop .orderTerms select{max-width:45%}
 }
+/* 상품 상세: 평점, 혜택 배지, 회원 리뷰·상품 Q&A */
+.shop .productRating{display:flex;align-items:center;gap:6px;margin:10px 0 0;color:#f0a400;font-size:15px}
+.shop .productRating strong{color:#1d2321}
+.shop .productRating span{color:#626866;font-size:13px}
+.shop .benefitBadges{display:flex;gap:6px;margin:8px 0 4px}
+.shop .benefitBadges span{border:1px solid #008566;color:#008566;border-radius:4px;padding:2px 8px;font-size:12px;font-weight:600}
+.shop .productBoard{border-top:1px solid #e4e8e7;margin-top:28px;padding-top:20px}
+.shop .productBoard h3{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:18px}
+.shop .productBoard h3 b{color:#008566}
+.shop .productBoard .boardScore{color:#f0a400;font-size:15px}
+.shop .productBoard .boardHead{display:flex;align-items:center;justify-content:space-between}
+.shop .productBoard .boardHint,.shop .productBoard .boardEmpty{color:#626866;font-size:13px;margin:4px 0 12px}
+.shop .productBoard .boardItem{border-bottom:1px solid #eef1f0;padding:12px 0}
+.shop .productBoard .boardItem header,.shop .productBoard summary span{color:#626866;font-size:13px}
+.shop .productBoard .boardItem header{display:flex;gap:10px;align-items:center}
+.shop .productBoard .stars{color:#f0a400;letter-spacing:1px}
+.shop .productBoard .boardItem p{margin:6px 0 0;white-space:pre-wrap}
+.shop .productBoard summary{cursor:pointer;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.shop .publicChoice{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.shop .publicChoice small{flex-basis:100%;color:#626866}

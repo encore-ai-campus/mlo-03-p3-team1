@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { summarize } from '../src/admin/analytics/metrics.js'
 import { arrivalPlan, roadTurn, routeLength, travel } from '../src/admin/network/drive_motion.js'
@@ -278,4 +279,15 @@ test('관리자 API 오류는 화면이 구분하도록 상태와 오류 코드�
     await assert.rejects(adminRequest('/api/v1/admin/inquiries/4/answer', 't', { answer: 'x' }),
       error => error.status === 409 && error.code === 'ANSWER_CHANGED')
   } finally { globalThis.fetch = original }
+})
+
+test('관리자 문의는 공개 여부를 표시하고 공개 문의에는 개인정보 입력 주의를 띄운다', async () => {
+  const { visibilityLabel, PUBLIC_ANSWER_NOTICE } = await import('../src/admin/inquiries/inquiry_api.js')
+  assert.equal(visibilityLabel({ is_public: true }), '공개')
+  assert.equal(visibilityLabel({ is_public: false }), '비공개')
+  assert.equal(visibilityLabel({}), '비공개')
+  assert.equal(PUBLIC_ANSWER_NOTICE, '답변이 상품 상세에 공개됩니다. 개인정보를 입력하지 마세요.')
+  const page = readFileSync(new URL('../src/admin/inquiries/InquiriesPage.vue', import.meta.url), 'utf8')
+  assert.match(page, /<p v-if="inquiry\.is_public" class="publicNotice" role="note">\{\{ PUBLIC_ANSWER_NOTICE \}\}<\/p>/)
+  assert.match(page, /\{\{ visibilityLabel\(inquiry\) \}\}/)
 })

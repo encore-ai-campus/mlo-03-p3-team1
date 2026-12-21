@@ -111,3 +111,11 @@ def test_find_inquiries_filter_sql(answered, before_id, condition):
     assert params["before_id"] == before_id
     # 답변 여부와 관계없이 문의번호 순서라, 답변해도 다음 페이지 기준이 바뀌지 않는다.
     assert "ORDER BY q.inquiry_id DESC" in sql
+
+
+def test_admin_inquiries_include_public_flag(client, admin_env, monkeypatch):
+    # 담당자가 답변이 상품 상세에 공개되는지 알 수 있도록 공개 여부를 함께 보낸다.
+    monkeypatch.setattr(repository, "find_inquiries", lambda conn, **kw: [{**ROW, "is_public": 1}, ROW])
+    data = client.get(BASE_URL, headers=HEADERS).json()["data"]
+    assert [item["is_public"] for item in data] == [True, False]
+    assert "q.is_public" in repository._SELECT

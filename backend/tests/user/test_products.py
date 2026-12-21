@@ -44,20 +44,32 @@ def catalog_engine():
         conn.execute(text("""CREATE TABLE products (
             product_id INTEGER PRIMARY KEY, category_id INTEGER NOT NULL, brand_name TEXT NOT NULL,
             product_name TEXT NOT NULL, list_price INTEGER NOT NULL, sale_price INTEGER NOT NULL, flags TEXT,
-            review_count INTEGER, image_url TEXT)"""))
+            review_count INTEGER, image_url TEXT, rating_pct REAL)"""))
         conn.execute(text("""CREATE TABLE product_category_links (
             product_id INTEGER, category_id INTEGER, display_rank INTEGER)"""))
-        conn.execute(text("CREATE TABLE reviews (product_id INTEGER)"))
+        conn.execute(text("""CREATE TABLE reviews (
+            created_at TEXT, user_id INTEGER, order_id INTEGER, product_id INTEGER, stars INTEGER, body TEXT,
+            review_id INTEGER PRIMARY KEY)"""))
+        conn.execute(text("CREATE TABLE users (user_id INTEGER PRIMARY KEY, email TEXT)"))
+        conn.execute(text("""CREATE TABLE inquiries (
+            inquiry_id INTEGER PRIMARY KEY, created_at TEXT, user_id INTEGER, product_id INTEGER, category TEXT,
+            title TEXT, body TEXT, answer TEXT, answered_at TEXT, is_public INTEGER NOT NULL DEFAULT 0)"""))
         conn.execute(text("CREATE TABLE wishlists (product_id INTEGER)"))
         conn.execute(text("CREATE TABLE product_stock (product_id INTEGER PRIMARY KEY, quantity INTEGER)"))
         conn.execute(text("INSERT INTO product_stock VALUES (1, 7), (2, 0)"))
         conn.execute(text("""INSERT INTO product_categories VALUES
             (100, NULL, '스킨케어'), (103, 100, '크림'), (1100, NULL, '더모 코스메틱'), (1101, 1100, '바디케어')"""))
         conn.execute(text("""INSERT INTO products VALUES
-            (1, 103, '라운드랩', '독도 수분 크림 80ml', 20000, 15000, '쿠폰,증정', 10, 'https://image.example/1.jpg'),
-            (2, 103, 'Torriden', 'DIVE-IN 세럼 100%_A', 20000, 20000, NULL, NULL, NULL),
-            (3, 1101, '피지오겔', '데일리 바디 로션', 18000, 9000, '오늘드림', 0, NULL)"""))
-        conn.execute(text("INSERT INTO reviews VALUES (1), (1)"))
+            (1, 103, '라운드랩', '독도 수분 크림 80ml', 20000, 15000, '쿠폰,증정', 10, 'https://image.example/1.jpg', 92.4),
+            (2, 103, 'Torriden', 'DIVE-IN 세럼 100%_A', 20000, 20000, NULL, NULL, NULL, NULL),
+            (3, 1101, '피지오겔', '데일리 바디 로션', 18000, 9000, '오늘드림', 0, NULL, 80)"""))
+        conn.execute(text("INSERT INTO users VALUES (1, 'alice@example.com'), (2, 'b@example.com'), (3, 'bob@example.com')"))
+        conn.execute(text("""INSERT INTO reviews VALUES
+            ('2026-12-01 10:00:00', 1, 11, 1, 5, '촉촉해요', 1), ('2026-12-03 09:00:00', 2, 12, 1, 4, '무난해요', 2)"""))
+        conn.execute(text("""INSERT INTO inquiries VALUES
+            (1, '2026-12-01', 1, 1, '성분', '비공개 질문', '내용1', NULL, NULL, 0),
+            (2, '2026-12-02', 2, 1, '사용법', '공개 질문', '내용2', '하루 두 번', '2026-12-03', 1),
+            (3, '2026-12-02', 1, NULL, '배송', '1:1 문의', '내용3', NULL, NULL, 0)"""))
         conn.execute(text("INSERT INTO wishlists VALUES (1)"))
         conn.execute(text("INSERT INTO product_category_links VALUES (1, 103, 1), (1, 1101, 2), (3, 1101, 1)"))
     app.dependency_overrides[get_db_engine] = lambda: engine
@@ -96,7 +108,7 @@ def test_product_search_returns_current_product_info(client, catalog_engine):
     assert data["items"] == [{
         "id": 1, "category": 103, "brand": "라운드랩", "name": "독도 수분 크림 80ml",
         "list": 20000, "price": 15000, "reviews": 12, "likes": 1,
-        "image": "https://image.example/1.jpg", "flags": "쿠폰,증정", "stock": 7,
+        "image": "https://image.example/1.jpg", "flags": "쿠폰,증정", "stock": 7, "rating": 92,
         "links": [{"category": 103, "position": 1}, {"category": 1101, "position": 2}],
     }]
     # 검색 이후 DB가 바뀌면 다음 검색은 바뀐 값을 그대로 돌려준다.
@@ -238,3 +250,61 @@ def test_product_stock_returns_current_stock_for_requested_ids(client, catalog_e
 @pytest.mark.parametrize("ids", ["", "0", "1,,2", "a", "1;2", ",".join(["1"] * 101)])
 def test_product_stock_rejects_invalid_or_too_many_ids(client, ids):
     assert client.get("/api/v1/user/products/stock", params={"ids": ids}).status_code == 422
+
+
+def test_products_include_rating_as_integer_percent(client, catalog_engine):
+    from app.repositories.catalog_repository import PRODUCT_SELECT
+    # MariaDB DECIMAL은 JSON 문자열이 되므로 반올림한 정수로 보낸다.
+    assert "CAST(ROUND(rating_pct) AS UNSIGNED) AS rating" in PRODUCT_SELECT
+    with catalog_engine.begin() as conn:
+        from app.repositories.catalog_repository import read_products
+        products = {p["id"]: p for p in read_products(conn, [1, 2, 3])}
+    assert (products[1]["rating"], products[2]["rating"], products[3]["rating"]) == (92, None, 80)
+
+
+def test_product_reviews_are_newest_first_with_masked_author(client, catalog_engine):
+    response = client.get("/api/v1/user/products/1/reviews")
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert (data["total"], data["average"]) == (2, 4.5)
+    assert [(r["id"], r["author"], r["stars"], r["body"]) for r in data["items"]] == [
+        (2, "회원***", 4, "무난해요"), (1, "al***", 5, "촉촉해요")]
+    # 공개 응답에는 회원 ID·주문번호·이메일이 없다.
+    assert not {"email", "user_id", "order_id"} & set(data["items"][0])
+    page = client.get("/api/v1/user/products/1/reviews", params={"limit": 1, "offset": 1}).json()["data"]
+    assert [r["body"] for r in page["items"]] == ["촉촉해요"] and page["total"] == 2
+    empty = client.get("/api/v1/user/products/2/reviews").json()["data"]
+    assert empty == {"total": 0, "average": None, "items": []}
+
+
+def test_product_questions_show_only_public_ones(client, catalog_engine):
+    data = client.get("/api/v1/user/products/1/questions").json()["data"]
+    assert data["total"] == 1
+    [item] = data["items"]
+    assert (item["title"], item["answer"], item["author"]) == ("공개 질문", "하루 두 번", "회원***")
+    assert "email" not in item and "user_id" not in item
+
+
+@pytest.mark.parametrize("path", ["/api/v1/user/products/0/reviews", "/api/v1/user/products/1/questions?limit=51",
+                                  "/api/v1/user/products/1/reviews?offset=-1"])
+def test_product_board_rejects_invalid_paging(client, path):
+    assert client.get(path).status_code == 422
+
+
+
+def test_same_time_and_text_reviews_stay_separate(client, catalog_engine):
+    # 같은 시각·같은 내용·같은 가림 결과여도 리뷰 번호로 구분된다.
+    with catalog_engine.begin() as conn:
+        conn.execute(text("""INSERT INTO reviews VALUES
+            ('2026-12-05 10:00:00', 1, 21, 3, 5, '좋아요', 10), ('2026-12-05 10:00:00', 3, 22, 3, 5, '좋아요', 11)"""))
+    items = client.get("/api/v1/user/products/3/reviews").json()["data"]["items"]
+    assert [r["id"] for r in items] == [11, 10]
+
+
+@pytest.mark.parametrize("email, shown", [
+    ("a@example.com", "회원***"), ("@example.com", "회원***"), (None, "회원***"),
+    ("ab@example.com", "a***"), ("abc@example.com", "a***"), ("abcd@example.com", "ab***"), ("alice@example.com", "al***"),
+])
+def test_mask_author_shows_at_most_two_letters_and_never_whole_short_id(email, shown):
+    from app.repositories.catalog_repository import mask_author
+    assert mask_author(email) == shown

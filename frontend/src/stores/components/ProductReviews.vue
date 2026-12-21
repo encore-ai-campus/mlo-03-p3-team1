@@ -1,0 +1,47 @@
+<script setup>
+import { onMounted, ref } from 'vue'
+import { koreaDay } from '../services/account'
+import { BOARD_PAGE, appendBoard, fetchBoard } from '../services/product_board'
+
+const props = defineProps({ product: Object })
+const items = ref([])
+const total = ref(0)
+const average = ref(null)
+const loading = ref(false)
+const failed = ref('')
+
+async function load(more = false) {
+  loading.value = true
+  failed.value = ''
+  try {
+    const data = await fetchBoard('reviews', props.product.id, more ? items.value.length : 0)
+    items.value = more ? appendBoard(items.value, data.items, r => r.id) : data.items
+    total.value = data.total
+    average.value = data.average
+  } catch (e) {
+    failed.value = e.message
+  } finally { loading.value = false }
+}
+onMounted(() => load())
+</script>
+
+<template>
+  <section class="productBoard" aria-labelledby="product-reviews-title">
+    <h3 id="product-reviews-title">회원 리뷰 <b>{{ total.toLocaleString() }}</b>
+      <span v-if="average" class="boardScore">★ {{ average.toFixed(1) }}</span></h3>
+    <p v-if="product.reviews > total" class="boardHint">
+      누적 리뷰 {{ Number(product.reviews).toLocaleString() }}건 중 이 쇼핑몰 회원이 작성한 리뷰만 보여요.
+    </p>
+    <p v-if="failed" role="alert">{{ failed }} <button class="acBtn" @click="load(items.length > 0)">다시 시도</button></p>
+    <p v-else-if="!loading && !items.length" class="boardEmpty">아직 작성된 회원 리뷰가 없어요.</p>
+    <article v-for="r in items" :key="r.id" class="boardItem">
+      <header><span class="stars" :aria-label="`별점 ${r.stars}점`">{{ '★'.repeat(r.stars) }}{{ '☆'.repeat(5 - r.stars) }}</span>
+        <span>{{ r.author }} · {{ koreaDay(r.date) }}</span></header>
+      <p>{{ r.body }}</p>
+    </article>
+    <p v-if="loading" role="status">리뷰를 불러오고 있어요.</p>
+    <button v-else-if="items.length < total && !failed" class="acBtn" @click="load(true)">
+      리뷰 더 보기 · {{ items.length }}/{{ total }}
+    </button>
+  </section>
+</template>

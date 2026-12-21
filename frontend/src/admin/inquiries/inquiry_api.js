@@ -6,6 +6,12 @@ export const PAGE_SIZE = 50
 
 export const answerFilters = [['false', '답변 대기'], ['true', '답변 완료'], ['', '전체 문의']]
 
+// 공개 문의는 질문과 답변이 상품 상세에 공개된다. 답변 작성 전에 담당자가 알 수 있게 표시한다.
+export const PUBLIC_ANSWER_NOTICE = '답변이 상품 상세에 공개됩니다. 개인정보를 입력하지 마세요.'
+export function visibilityLabel(inquiry) {
+  return inquiry.is_public ? '공개' : '비공개'
+}
+
 export function inquiryLabel(inquiry) {
   return (inquiry.category ? `[${inquiry.category}] ` : '') + inquiry.title
 }

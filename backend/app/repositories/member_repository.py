@@ -81,7 +81,8 @@ class Members:
             orders[oid]["prices"][pid] = price
         self.attach_payments(orders)
         return dict(user, age_picks=self.age_picks() if user["age"] else [], orders=list(orders.values()), **self.saved_items(),
-            questions=self.rows("""SELECT created_at AS date,category,title,body,answer,answered_at AS answered,product_id AS product
+            questions=self.rows("""SELECT created_at AS date,category,title,body,answer,answered_at AS answered,product_id AS product,
+                                  is_public AS public
                                   FROM inquiries WHERE user_id=:uid ORDER BY inquiry_id DESC"""),
             activity=self.rows("""SELECT created_at AS date,event_name AS event FROM user_privacy_events
                                  WHERE user_id=:uid ORDER BY event_id DESC"""),
@@ -277,9 +278,10 @@ class Members:
             raise InvalidRequestException("배송 완료된 주문을 확인해 주세요.")
 
     def inquiry(self, data):
-        self.run("""INSERT INTO inquiries(user_id,product_id,title,body,category)
-                    VALUES(:uid,:product,:title,:body,:category)""",
-                 product=data.product, title=data.title, body=data.body, category=data.category)
+        self.run("""INSERT INTO inquiries(user_id,product_id,title,body,category,is_public)
+                    VALUES(:uid,:product,:title,:body,:category,:public)""",
+                 product=data.product, title=data.title, body=data.body, category=data.category,
+                 public=bool(data.public and data.product))
 
     def profile(self, data):
         self.run("""UPDATE users SET nickname=:name, age=:age, gender=:gender,

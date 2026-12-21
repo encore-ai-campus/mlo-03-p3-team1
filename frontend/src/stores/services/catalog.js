@@ -29,6 +29,19 @@ export function quantity(productId, storeId) {
   return ((seed ^ (seed >>> 16)) >>> 0) % 31
 }
 
+// 만족도(0~100%)를 5점 만점 별점으로 바꾼다. 값이 없으면 null이라 화면에서 숨긴다.
+export function ratingScore(product) {
+  const pct = Number(product?.rating)
+  return product?.rating != null && Number.isFinite(pct) && pct > 0 ? Math.round(pct / 2) / 10 : null
+}
+
+// 상품 혜택 배지. 세일은 할인율로 이미 보이고, 오늘드림은 이 쇼핑몰에 없는 배송 서비스라 표시하지 않는다.
+const BENEFIT_BADGES = ['쿠폰', '증정']
+export function benefitBadges(product) {
+  const flags = (product?.flags || '').split(',').map(flag => flag.trim())
+  return BENEFIT_BADGES.filter(badge => flags.includes(badge))
+}
+
 // 온라인 재고(product_stock)로 한 번에 주문할 수 있는 최대 수량. 품절이면 0이다.
 // 배포 전환 중 이전 백엔드가 재고를 보내지 않으면 기존처럼 상품별 최대 20개까지 허용한다.
 export function buyLimit(product) {

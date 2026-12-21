@@ -171,3 +171,19 @@ def test_guest_session_does_not_touch_orders(monkeypatch, fake_engine):
     monkeypatch.setattr(member_service.order_repository, "progress_by_elapsed_time",
                         lambda *args, **kwargs: pytest.fail("비회원 요청은 주문을 갱신하지 않는다"))
     assert member_service.session(fake_engine, "") is None
+
+
+def test_inquiry_public_choice_only_applies_to_product_questions():
+    from app.schemas.user.member import Inquiry
+    db = MagicMock()
+    repo = Members(db)
+    repo.uid = 1
+    calls = []
+    repo.run = lambda sql, **params: calls.append((sql, params))
+    base = dict(user_id=1, revision=0, title="질문", body="내용")
+    repo.inquiry(Inquiry(**base, category="성분", product=5, public=True))
+    repo.inquiry(Inquiry(**base, category="배송", product=None, public=True))
+    repo.inquiry(Inquiry(**base, category="성분", product=5))
+    assert "is_public" in calls[0][0]
+    # 상품 Q&A만 공개를 고를 수 있고, 기본값과 1:1 문의는 비공개다.
+    assert [params["public"] for _, params in calls] == [True, False, False]

@@ -14,7 +14,7 @@ import '../styles/account.css'
 const props = defineProps({
   page: String, account: Object, orders: Array, likes: Array, count: Number,
   store: Number, current: Object, user: Object, busy: Boolean, error: String,
-  orderId: Number, orderSource: String, sessionReady: Boolean,
+  orderId: Number, orderSource: String, sessionReady: Boolean, askProduct: Number,
 })
 const emit = defineEmits(['go','product','store','login','withdraw','like','action','detail'])
 const selectedOrder=computed(()=>props.orders.find(order=>order.id===props.orderId))
@@ -26,8 +26,11 @@ const password = ref('')
 const message = ref('')
 const subject = ref('')
 const filter = ref('')
-const product = ref(null)
-const term=ref('')
+// 상품 상세의 "질문하기"로 들어오면 그 상품을 미리 고른다.
+const product = ref(props.askProduct && byId[props.askProduct] ? props.askProduct : null)
+const term=ref(product.value ? byId[product.value].name : '')
+// 상품 Q&A를 상품 상세에 공개할지. 기본은 비공개다.
+const isPublic=ref(false)
 const category=ref('')
 const region=ref('')
 const city=ref('')
@@ -44,6 +47,8 @@ const {results: faq, pending: searchingFaq, failed: faqFailed, retry: retryFaq} 
 watch(()=>props.account.questions.length,(n,old)=>{
   if(n>old)subject.value=message.value=term.value=category.value=''
   if(n>old)product.value=null
+  // 등록에 성공하면 다음 문의가 의도치 않게 공개되지 않도록 비공개로 되돌린다. 실패하면 선택을 유지한다.
+  if(n>old)isPublic.value=false
 })
 const address = ref({ recipient:'', zip:'', street:'', detail:'' })
 const edit = ref(-1)
@@ -79,7 +84,8 @@ function addAddress() {
 }
 function ask() {
   if (!subject.value.trim() || !message.value.trim()) return
-  emit('action','inquiry',{category:category.value,title:subject.value.trim(),body:message.value.trim(),product:topic.value?product.value:null})
+  emit('action','inquiry',{category:category.value,title:subject.value.trim(),body:message.value.trim(),
+    product:topic.value?product.value:null,public:topic.value&&isPublic.value})
 }
 function favorite(i) {
   account.value.favorites=account.value.favorites.includes(i)?account.value.favorites.filter(n=>n!==i):[...account.value.favorites,i]
@@ -236,11 +242,13 @@ function favorite(i) {
           </template>
           <label>제목<input v-model="subject" required maxlength="80"></label>
           <label>문의 내용<textarea v-model="message" required maxlength="1000" placeholder="비밀번호 등 민감한 정보는 입력하지 마세요."></textarea></label>
+          <label v-if="topic" class="publicChoice"><input type="checkbox" v-model="isPublic">
+            다른 고객에게 공개 <small>상품 상세 Q&amp;A에 제목·내용·답변이 표시되고, 작성자는 이메일 아이디를 최대 두 글자까지 표시합니다.</small></label>
           <button class="primary" :disabled="busy || !category || (topic&&!product) || !subject.trim()||!message.trim()">문의 등록</button>
         </form>
         <h4>문의 {{questions.length}}건</h4>
         <details v-for="(q,i) in questions" :key="i">
-          <summary>{{q.category?'['+q.category+'] ':''}}{{q.title}} · {{q.answer?'답변 완료':'접수'}} · {{q.date.slice(0,10).replaceAll('-','.')}}</summary>
+          <summary>{{q.category?'['+q.category+'] ':''}}{{q.title}} · {{q.answer?'답변 완료':'접수'}}{{topic?(q.public?' · 공개':' · 비공개'):''}} · {{q.date.slice(0,10).replaceAll('-','.')}}</summary>
           <b v-if="topic">{{byId[q.product].name}}</b><p>{{q.body}}</p><p v-if="q.answer" class="qAnswer"><b>답변{{q.answered?' · '+koreaDay(q.answered):''}}</b>{{q.answer}}</p>
         </details>
       </template>

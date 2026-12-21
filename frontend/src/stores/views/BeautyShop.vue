@@ -2,6 +2,8 @@
 import BuyChoice from '../components/BuyChoice.vue'
 import CategoryTrail from '../components/CategoryTrail.vue'
 import RelatedProducts from '../components/RelatedProducts.vue'
+import ProductReviews from '../components/ProductReviews.vue'
+import ProductQuestions from '../components/ProductQuestions.vue'
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 const route=useRoute(),router=useRouter()
@@ -11,7 +13,7 @@ import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
 import { useSearch } from '../services/search'
-import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, fetchStock, createStockTracker } from '../services/catalog'
+import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, ratingScore, benefitBadges, fetchStock, createStockTracker } from '../services/catalog'
 import { storeLocation, useStockRequest } from '../services/store_stock'
 import '../styles/shop.css'
 import '../styles/play.css'
@@ -363,6 +365,10 @@ watch([inventoryBranches, stockLookup], ([items, input]) => {
 })
 function browse(name = 'home', i = -1, child = '', q = '') {
   router.push({path:'/',query:name==='home'?{}:{list:name,group:i>=0?i:undefined,sub:child||undefined,q:q||undefined}})
+}
+// 상품 상세에서 질문하기: 상품 Q&A 작성 화면을 이 상품이 선택된 상태로 연다.
+function askAbout(p){
+  router.push({path:'/',query:{page:'상품 Q&A 내역',id:p.id,ask:'1'}})
 }
 function show(page,p=current.value,value='',hash=''){
   router.push({path:'/',query:{page,id:p.id,lookup:value||undefined,mode:page==="매장 재고 찾기" && panel.value==="상품 상세"?"product":undefined},hash})
@@ -732,7 +738,7 @@ watch(stockView,view=>{
 <h2 v-if="(!accountPages.includes(panel) || ['로그인','고객센터'].includes(panel)) && panel!=='매장 재고 찾기' && panel!=='상품 상세'">{{panel}}</h2>
       <MyPage v-if="accountPages.includes(panel)" :key="panel+(user?.user_id||'')" :page="panel"
         :account="account" :orders="orders" :likes="likes" :count="count" :store="store"
-        :current="current" :user="user" :session-ready="sessionReady"
+        :current="current" :user="user" :session-ready="sessionReady" :ask-product="route.query.ask==='1'?current.id:0"
         :order-id="Number(route.query.order)||0" :order-source="route.query.from==='claims'?'claims':'orders'" :busy="busy" :error="error"
         @go="go" @detail="(id,from)=>router.push({path:'/',query:{page:'주문 상세',order:id,from}})" @like="like" @store="store=$event" @product="show('상품 상세',$event)"
         @login="login"
@@ -777,9 +783,15 @@ watch(stockView,view=>{
           ></div>
           <div class="info"><button class="brandLink" @click="brandShop(current.brand)">{{ current.brand }}<Icon name="next" /></button>
           <h3>{{ current.name }}</h3>
+          <div v-if="ratingScore(current)" class="productRating" :aria-label="`평점 5점 만점에 ${ratingScore(current)}점`">
+            ★ <strong>{{ ratingScore(current).toFixed(1) }}</strong> <span>만족도 {{ current.rating }}%</span>
+          </div>
           <div class="productCounts">리뷰 <strong>{{Number((stats[current.id]||current).reviews||0).toLocaleString()}}</strong> <span>♡ 좋아요 <strong>{{Number((stats[current.id]||current).likes||0).toLocaleString()}}</strong></span></div>
           <div class="price">
             <em v-if="current.sale">{{ current.sale }}%</em>{{ money(current.price) }} <del v-if="current.price < current.list">{{ money(current.list) }}</del>
+          </div>
+          <div v-if="benefitBadges(current).length" class="benefitBadges">
+            <span v-for="badge in benefitBadges(current)" :key="badge">{{ badge }}</span>
           </div>
           <p v-if="stockText(current)" class="onlineStock" :class="{out:!stockLimit(current)}">{{ stockText(current) }}</p>
           <button class="row branch" @click="show('매장 재고 찾기')">
@@ -794,7 +806,7 @@ watch(stockView,view=>{
             <strong>{{ money(qty * current.price) }}</strong>
           </div>
           <div class="acFilters">
-            <button @click="show('상품 Q&A 내역',current)">상품 Q&A</button>
+            <button @click="askAbout(current)">상품 Q&A</button>
             <button v-if="!quantity(current.id,store)" @click="alertMe">재입고 알림 신청</button>
             <button v-if="!quantity(current.id,store)" @click="show('매장 재고 찾기', current, '', '#nearby-stores')">가까운 재고 매장 보기</button>
           </div>
@@ -813,6 +825,8 @@ watch(stockView,view=>{
             <BuyChoice :sold-out="!stockLimit(current)" @cart="add(current,1,true)" @buy="buy(current,qty)" />
           </div>
         </div>
+        <ProductReviews :key="'reviews-'+current.id" :product="current" />
+        <ProductQuestions :key="'questions-'+current.id" :product="current" @ask="askAbout(current)" />
         <RelatedProducts :key="current.id" :product="current" :account="account" @select="show('상품 상세',$event)" />
         </template>
         <template v-if="panel === '매장 재고 찾기'">
