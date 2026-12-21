@@ -168,3 +168,13 @@ test('전국 집계는 총합 비율과 최근 3일 평균을 사용한다', () 
   assert.equal(stats.fillRate, 96.3)
   assert.equal(stats.forecast, 4253)
 })
+
+test('관리자 주문 관리는 클레임 없는 미완료 주문만 다음 단계로 보낸다', async () => {
+  const { canAdvance, stageLabel } = await import('../src/admin/orders/order_api.js')
+  assert.equal(stageLabel({ stage: 1, claim_type: null }), '상품 준비 중')
+  assert.equal(stageLabel({ stage: 0, claim_type: '취소' }), '취소 완료')
+  assert.equal(stageLabel({ stage: 3, claim_type: '반품' }), '반품 신청')
+  assert.equal(canAdvance({ stage: 2, claim_type: null }), true)
+  assert.equal(canAdvance({ stage: 3, claim_type: null }), false)
+  assert.equal(canAdvance({ stage: 0, claim_type: '취소' }), false)
+})
