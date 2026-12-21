@@ -21,7 +21,7 @@ logout은 현재 세션을 끝냅니다. withdraw는 현재 비밀번호를 확�
 
 preferences, checkout, inquiry, claim, review는 세션 회원만 처리합니다. user_id와 revision은
 다중 탭 충돌 검사용입니다. 충돌 시 session에서 다시 조회합니다. 주문 단계 0~3은 접수, 준비, 배송, 완료입니다.
-배송 시스템이 단계 변경을 담당합니다. 신규 DB에는 products 생성 후 sql/modules/users.sql을 한 번만 적용합니다.
+배송 시스템 연동 전까지는 아래 주문 단계 진행 규칙을 사용합니다. 신규 DB에는 products 생성 후 sql/modules/users.sql을 한 번만 적용합니다.
 
 ## 개발 환경에서 공유 DB 연결
 
@@ -30,3 +30,15 @@ backend/.env에 DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD를 설정하고 
 backend에서 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000을 실행한 뒤 frontend에서 npm run dev를 실행합니다.
 Chrome에서 localhost로 접속해 같은 출처의 /api/v1/user 요청을 사용합니다. 로그인 쿠키는 Secure 속성을 사용합니다.
 상품 조회와 주문에 같은 SQLAlchemy 엔진을 사용합니다. 개발 화면에서 가입하거나 주문해도 공유 DB에 기록됩니다.
+
+## 주문 단계 진행
+
+자동 진행: 회원 요청과 관리자 주문 조회 때 접수 시각부터 ORDER_STAGE_INTERVAL_SECONDS(기본 1800초, 30분)마다 한 단계씩 반영합니다.
+단계는 앞으로만 진행하며 취소·반품·교환 신청 주문은 멈춥니다. 0으로 설정하면 자동 진행을 끕니다. DB 구조 변경은 없습니다.
+자동 진행은 접수 시각 기준이므로 관리자가 앞당긴 주문도 같은 시각 기준으로 다음 단계에 도달합니다.
+
+수동 진행: GET /api/v1/admin/orders?stage=&limit=&offset= 로 주문을 조회하고,
+POST /api/v1/admin/orders/{order_id}/stage 에 {"expected_stage": 현재 단계}를 보내 한 단계 올립니다.
+현재 단계가 다르거나 클레임·완료 주문이면 409, 없는 주문은 404입니다. 관리자 화면 /admin/orders에서도 처리합니다.
+관리자 인증 구현 전까지 X-Admin-Token 헤더를 ADMIN_API_TOKEN 값과 비교합니다. 값이 비어 있으면 503으로 거부합니다.
+운영 서버의 관리자 사이트 Nginx는 /api/ 요청을 막고 있어, 배포 환경에서 화면을 쓰려면 프록시 설정 검토가 필요합니다.

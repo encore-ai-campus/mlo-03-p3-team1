@@ -4,7 +4,9 @@ from secrets import token_urlsafe
 from argon2.exceptions import VerifyMismatchError
 from sqlalchemy.exc import IntegrityError
 
+from ...core.config import get_settings
 from ...core.exceptions import AppException, ConflictException, InvalidRequestException
+from ...repositories import order_repository
 from ...repositories.member_repository import Members
 from ...schemas.user.member import Preferences
 from .auth_service import hasher
@@ -39,6 +41,14 @@ def login(engine, old, data):
         return token, repo.read()
 
 
+def search_orders(engine, token, criteria):
+    with engine.begin() as connection:
+        repo = Members(connection)
+        if not repo.identify(digest(token)):
+            raise Unauthorized("다시 로그인해 주세요.")
+        return repo.search_order_ids(criteria)
+
+
 def session(engine, token, body=None, operation=None):
     try:
         with engine.begin() as connection:
@@ -50,6 +60,9 @@ def session(engine, token, body=None, operation=None):
                 if body is None:
                     return None
                 raise Unauthorized("다시 로그인해 주세요.")
+            # 조회·클레임·리뷰가 같은 단계를 보도록 회원 요청마다 시간 경과분을 먼저 반영한다.
+            order_repository.progress_by_elapsed_time(
+                connection, get_settings().order_stage_interval_seconds, repo.uid)
             if operation == "withdraw":
                 row = repo.current_credentials()
                 verify(row, body.password)

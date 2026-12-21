@@ -1,7 +1,7 @@
 import { WebMercatorViewport } from '@deck.gl/core'
 import korea from './korea.json' with { type: 'json' }
 import roadsUrl from './roads.json?url'
-import { positions, regionForFeature, routes } from './routes'
+import { positions, regionForFeature } from './routes'
 
 // Terrain Tiles z9, x433–441, y196–206. Deck uses 512px tiles.
 const world = new WebMercatorViewport({ width: 1, height: 1 })
@@ -42,7 +42,9 @@ export const provinces = korea.features.map(f => {
 })
 
 // 경로의 누적 거리로 보간해 교차로에서 꼭짓점 수에 따라 속도가 변하지 않게 한다.
-export const lanes = new Map(routes.map(trip => {
+const lanes = new WeakMap()
+export function laneFor(trip) {
+  if (lanes.has(trip)) return lanes.get(trip)
   const path = new Path2D()
   trace(path, trip.path)
   const points = trip.path.map(project)
@@ -51,8 +53,17 @@ export const lanes = new Map(routes.map(trip => {
     const [x, y] = points[i - 1]
     distances.push(distances[i - 1] + Math.hypot(points[i][0] - x, points[i][1] - y))
   }
-  return [trip.vehicle, { path, points, distances, length: distances.at(-1) }]
-}))
+  const lane = { path, points, distances, length: distances.at(-1) }
+  lanes.set(trip, lane)
+  return lane
+}
+
+const projected = new WeakMap()
+export function siteFor(p) {
+  if (p.lon == null) return sites.get(p.id)
+  if (!projected.has(p)) projected.set(p, project([p.lon,p.lat]))
+  return projected.get(p)
+}
 
 export function along(lane, distance) {
   const { points, distances } = lane

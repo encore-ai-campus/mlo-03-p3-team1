@@ -39,7 +39,10 @@ PR마다 따로 판단하므로 다른 PR의 라벨이 섞이지 않습니다. �
 
 - 배포 스크립트를 바꾸려면 `Jenkinsfile`을 수정해 PR로 머지합니다. Jenkins 화면에서 직접 고치지 않습니다.
 - 빌드 콘솔 첫 부분에 `Obtained infra/jenkins/frontend/Jenkinsfile from git …`이 보이면 저장소 파일로 실행된 것입니다.
-- 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline
+- 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Credentials Binding
+- 빌드가 실패·불안정·중단(30분 타임아웃 포함)으로 끝나면 `post { unsuccessful }`에서 (자동 작업과 `admin/Jenkinsfile` 수동 작업 모두) Discord로 알립니다.
+  webhook URL은 `mlo-01` 폴더 Credential `discord-webhook-url`(Secret text)에서 읽고 저장소에는 두지 않습니다.
+  Credential이 없거나 전송에 실패하면 콘솔에 `Discord 알림 전송 실패`만 남기고 빌드 결과는 바꾸지 않습니다.
 - Publish Over SSH 서버: `mlo-01-nginx-blue`, `mlo-01-nginx-green`, `mlo-01-haproxy`(root, backend 작업과 같이 사용)
 
 ## 파일
@@ -86,7 +89,7 @@ PR마다 따로 판단하므로 다른 PR의 라벨이 섞이지 않습니다. �
 | Nginx-01 (`192.168.0.125`) | `1 125` |
 | Nginx-02 (`192.168.0.126`) | `2 126` |
 
-프론트엔드가 이 파일을 읽어 브라우저 탭 제목(`(OMNI #1 · .125)`)과 홈 화면 번호(`1`)를 표시합니다. 자세한 내용은 [`frontend/README.md`](../../../frontend/README.md#배포-서버-구분-server_numbertxt)를 참고하세요.
+프론트엔드의 `/server` 화면이 이 파일을 읽어 서버 번호(`1`)를 표시합니다. 자세한 내용은 [`frontend/README.md`](../../../frontend/README.md#배포-서버-구분-server_numbertxt)를 참고하세요.
 배포할 때마다 다시 만들므로 서버에서 직접 고치지 않습니다.
 
 ## HAProxy 트래픽 전환
@@ -124,6 +127,7 @@ curl -s http://192.168.0.125/ | grep -o '<!-- omni [^ ]* -->'     # 배포된 �
 | 2026-12-18 | #36 | `server_number.txt` 내용을 `1 125` / `2 126`으로 변경 (탭 제목에 IP 뒷자리 표시) |
 | 2026-12-18 | #37 | Jenkins 화면에만 있던 변경(`readInactiveColor()` 분리, 배포 후 빌드 설명 기록)을 저장소에 반영 |
 | 2026-12-18 | – | Jenkins 작업을 Pipeline script에서 Pipeline script from SCM으로 전환 (빌드 #31 시험 실행, #32 배포 확인) |
+| 2026-12-21 | – | 빌드 실패·불안정·중단 시 Discord 알림, 30분 타임아웃 추가 (`test_pipeline.groovy`에 알림 검증 추가) |
 
 ### Jenkins 작업 설정 되돌리기
 

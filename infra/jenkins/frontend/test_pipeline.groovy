@@ -15,6 +15,9 @@ def simulate(String labels, String standby, String failure = '', boolean manual 
     }
     ['pipeline','stages','script'].each { name -> vars[name] = { Closure body -> body() } }
     ['agent','options','triggers','echo','checkout'].each { name -> vars[name] = { arg -> [:] } }
+    def notifyHandlers = []
+    vars.post = { Closure body -> body() }
+    vars.unsuccessful = { Closure body -> notifyHandlers << body }
     vars.deleteDir = { -> }
     vars.error = { message -> throw new IllegalStateException(message) }
     vars.stage = { name, body -> enabled = true; body() }
@@ -59,10 +62,42 @@ def simulate(String labels, String standby, String failure = '', boolean manual 
     try {
         shell.evaluate(new File('infra/jenkins/frontend/' + (manual ? 'admin/' : '') + 'Jenkinsfile'))
         assert !failure
+        assert notifyHandlers.size() == 1
     } catch (IllegalStateException ex) {
         assert failure && ex.message == failure
     }
     return trace
+}
+
+// Calls notifyDiscord() from a Jenkinsfile with mocked steps and returns what it would send.
+def notify(String file, String result, boolean sendFails = false) {
+    def sent = [credentials: null, env: null, script: null, echo: []]
+    def vars = new Binding([
+        currentBuild: [currentResult: result, description: 'main -> mlo-01-vue-blue']
+    ])
+    vars.string = { args -> args }
+    vars.withCredentials = { list, Closure body -> sent.credentials = list; body() }
+    vars.withEnv = { list, Closure body -> sent.env = list.collect { it.toString() }; body() }
+    vars.sh = { cmd -> sent.script = cmd; if (sendFails) throw new IllegalStateException('script returned exit code 1') }
+    vars.echo = { msg -> sent.echo << msg.toString() }
+    def shell = new GroovyShell(vars)
+    shell.classLoader.parseClass('package hudson; class AbortException extends Exception {}')
+    def script = shell.parse(new File(file))
+    script.notifyDiscord()
+    return sent
+}
+
+['infra/jenkins/frontend/Jenkinsfile', 'infra/jenkins/frontend/admin/Jenkinsfile', 'infra/jenkins/backend/Jenkinsfile'].each { file ->
+    def sent = notify(file, 'FAILURE')
+    assert sent.credentials == [[credentialsId: 'discord-webhook-url', variable: 'DISCORD_WEBHOOK_URL']]
+    assert sent.env == ['NOTIFY_STATUS=실패', 'NOTIFY_DETAIL=main -> mlo-01-vue-blue']
+    // The webhook URL is read inside the shell from the environment, never interpolated into the script.
+    assert sent.script.contains('env["DISCORD_WEBHOOK_URL"]') && !sent.script.contains('${')
+    assert sent.script.contains('"\\n".join(') && sent.script.contains('"allowed_mentions": {"parse": []}')
+    assert notify(file, 'ABORTED').env.first() == 'NOTIFY_STATUS=중단(타임아웃 포함)'
+    assert notify(file, 'UNSTABLE').env.first() == 'NOTIFY_STATUS=불안정'
+    // A failed notification is logged and does not raise.
+    assert notify(file, 'FAILURE', true).echo.first().startsWith('Discord 알림 전송 실패')
 }
 
 assert simulate('skip','blue') == []

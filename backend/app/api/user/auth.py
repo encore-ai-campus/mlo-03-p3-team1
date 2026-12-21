@@ -1,6 +1,8 @@
-from fastapi import APIRouter, Depends, Request, Response
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request, Response
 from ...core.exceptions import InvalidRequestException
-from ...schemas.user.member import Profile, PasswordChange, Withdrawal, Preferences, Inquiry, Claim, Review, Checkout
+from ...schemas.user.member import Profile, PasswordChange, Withdrawal, Preferences, Inquiry, Claim, Review, Checkout, OrderSearch
 from ...services.user import member_service
 from ...repositories.member_repository import Members
 from fastapi.exceptions import RequestValidationError
@@ -60,6 +62,12 @@ def login(body: SignupRequest, response: Response, old: str = Depends(token),
 @router.get("/session")
 def current(value: str = Depends(token), engine: Engine = Depends(get_db_engine)):
     return ok(member_service.session(engine, value))
+
+
+@router.get("/orders/search")
+def search_orders(criteria: Annotated[OrderSearch, Query()], value: str = Depends(token),
+                  engine: Engine = Depends(get_db_engine)):
+    return ok(member_service.search_orders(engine, value, criteria))
 
 
 @router.post("/logout")

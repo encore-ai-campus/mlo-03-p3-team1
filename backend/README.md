@@ -79,6 +79,33 @@ HAProxy에서도 각 서버의 8000번 포트로 `GET /health`를 요청합니�
 | `sql/`, `scripts/`, `tests/` | 스키마와 초기 데이터, 더미 데이터 생성, 테스트 |
 | `sql/modules/` | 기능 모듈별 테이블 정의 (물류 네트워크, 데이터 분석) |
 
+## 상품 카탈로그 데이터 (올리브영 HAR)
+
+`docs/product_category.txt`의 11개 대분류와 하위 품목에 맞춰 실제 상품 데이터를 넣기 위한 도구입니다.
+
+1. 브라우저 개발자 도구의 Network 탭에서 **Preserve log**를 켜고, 올리브영 하위 카테고리 목록 페이지를 직접 열어 둘러본 뒤 HAR로 저장합니다.
+2. `backend/`에서 추출 스크립트를 실행합니다. 사이트에 요청을 보내지 않고, HAR에 저장된 응답 본문만 읽습니다.
+
+```sh
+python -m scripts.extract_oliveyoung_har <HAR 파일 또는 폴더> --output products.json
+```
+
+- HAR에는 쿠키와 세션 토큰이 들어 있습니다. 저장소 `.gitignore`가 `*.har`를 제외하며, 추출 후에는 HAR 파일을 지웁니다.
+- 이미지는 URL만 저장합니다. 상품 이미지와 설명의 저작권은 원 사이트와 각 브랜드에 있습니다.
+- 테이블 정의는 `sql/modules/product_catalog.sql`입니다. (2026-12-21 승인 후 `umni` DB에 적용)
+
+3. 적재 스크립트로 카테고리와 상품을 넣습니다. 추출 JSON이나 HAR 파일·폴더를 바로 받을 수 있습니다.
+
+```sh
+python -m scripts.load_product_catalog <JSON 또는 HAR 경로>           # 카테고리 매칭 요약만 출력 (DB 변경 없음)
+python -m scripts.load_product_catalog <JSON 또는 HAR 경로> --apply   # .env의 DB에 적재
+python -m scripts.load_product_catalog --categories-only --apply      # 카테고리만 적재
+```
+
+- 카테고리 ID는 `docs/product_category.txt` 순서로 정합니다. 대분류는 순번×100(스킨케어 100), 하위 품목은 그 뒤 번호(스킨/토너 101)입니다.
+- 사이트의 카테고리 경로(대분류 > 하위 품목)를 띄어쓰기를 무시하고 문서의 이름과 맞춥니다. 맞지 않는 경로는 요약에 `미매칭`으로 표시하고 적재하지 않습니다.
+- 같은 상품번호는 한 번만 저장하고, 다시 적재하면 가격·리뷰 수 등을 갱신합니다. 여러 카테고리에 진열된 상품은 `product_category_links`에 카테고리별 순위를 저장합니다.
+
 ## 테스트
 
 ```sh

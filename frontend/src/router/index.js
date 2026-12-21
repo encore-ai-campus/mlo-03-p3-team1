@@ -29,6 +29,11 @@ export default createRouter({
           component: () => import('../admin/network/NetworkPage.vue'),
         },
         {
+          // 주문 단계 수동 변경. API는 관리자 토큰으로 보호된다.
+          path: 'orders', name: 'orders',
+          component: () => import('../admin/orders/OrdersPage.vue'),
+        },
+        {
           // 데이터 분석 하위 탭: 분석 요약, 지도 연동 관제, 운영 계획 그리드
           path: 'analytics',
           component: () => import('../admin/analytics/AnalyticsLayout.vue'),
