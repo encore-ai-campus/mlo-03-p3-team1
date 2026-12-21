@@ -4,8 +4,33 @@ import { summarize } from '../src/admin/analytics/metrics.js'
 import { roadTurn, routeLength, travel } from '../src/admin/network/drive_motion.js'
 import { direction, filterPlaces, findPlace, places, placesIn, positions, regionForFeature, regionOf, regions, routes } from '../src/admin/network/routes.js'
 import { visibleTiles } from '../src/admin/network/detail_tiles.js'
+import { areaOf, filterByProduct, networkData, palette } from '../src/admin/network/warehouse.js'
 import korea from '../src/admin/network/korea.json' with { type: 'json' }
 import { facilities, getFacility } from '../src/admin/shared/simulation.js'
+
+test('DB 거점으로 교체하면 모의 매장과 수량이 섞이지 않고 배송 종점이 실제 좌표를 따른다', () => {
+  const rows = places.filter(p => !p.id.startsWith('ST')).map(p => ({
+    id:p.id, area:regions.indexOf(regionOf(p.id))+1, lon:positions[p.id][0], lat:positions[p.id][1],
+  }))
+  regions.forEach((r,i) => rows.push({ id:'ST-MA'+i, area:i+1, lon:positions[r.hub][0]+.02, lat:positions[r.hub][1] }))
+  const { index, fleet } = networkData(rows)
+  assert.equal(index.has('ST-01'), false)
+  assert.equal(index.get('DC-01').stock, undefined)
+  assert.equal(fleet.length,routes.length)
+  for (const trip of fleet.filter(t => t.label === '매장 배송')) {
+    assert.equal(areaOf(trip.to), areaOf(trip.from))
+    assert.deepEqual(trip.path.at(-1),[trip.to.lon, trip.to.lat])
+  }
+  assert.equal(new Set(Object.values(palette)).size,5)
+})
+
+test('상품 보유 거점만 수량순으로 정렬하고 재고가 없는 상품은 빈 결과로 표시한다', () => {
+  const subset = filterPlaces(places, '중앙 물류센터', '')
+  const quantities = new Map([['DC-01',2],['DC-05',12],['ST-01',40]])
+  assert.deepEqual(filterByProduct(subset, quantities).map(p => p.id), ['DC-05','DC-01'])
+  assert.deepEqual(filterByProduct(subset, new Map()), [])
+  assert.equal(filterByProduct(subset), subset)
+})
 
 test('권역, 유형, 상태, ID를 함께 적용하고 미집계와 0을 구별한다', () => {
   const stores = filterPlaces(placesIn(regions[0]), '오프라인 매장', '재고 부족', ' st-01 ')

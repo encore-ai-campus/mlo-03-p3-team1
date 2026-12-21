@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import NetworkMap from './NetworkMap.vue'
 import { roadTurn, routeLength, travel } from './drive_motion'
-import { along, lanes } from './cartography'
+import { along, laneFor } from './cartography'
 
 const props = defineProps(['mode','trip','fleet'])
 const emit = defineEmits(['vehicle','unavailable','map'])
@@ -23,7 +23,7 @@ let metres = length.value*progress.value
 let disposed = false
 
 function draw() {
-  const lane = lanes.get(props.trip.vehicle)
+  const lane = laneFor(props.trip)
   const sample = offset => along(lane, lane.length*Math.max(0,Math.min(1,(metres+offset)/length.value)))
   const curve = roadTurn(sample(-20),sample(34),sample(88))
   street?.draw(metres, bearing.value, high.value, quiet.value, curve, props.trip.label==='매장 배송')

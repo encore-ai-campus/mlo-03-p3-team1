@@ -1,10 +1,13 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { format, getFacility } from '../shared/simulation'
 import NetworkMap from './NetworkMap.vue'
 import DriveView from './DriveView.vue'
-import { direction, filterPlaces, findPlace, places, placesIn, regionOf, regions, routesIn } from './routes'
+import { direction, filterPlaces, places, regionOf, regions } from './routes'
+import { areaOf, filterByProduct, networkData, palette, request } from './warehouse'
+import StockList from './StockList.vue'
+import InventoryFilter from './InventoryFilter.vue'
 import './network.css'
 
 const route = useRoute()
@@ -14,23 +17,68 @@ const search = ref('')
 const type = ref('')
 const status = ref('')
 const types = [...new Set(places.map(p => p.type))]
-const statuses = [...new Set(places.map(p => p.status))]
+const statuses = Object.keys(palette)
+const network = shallowRef(networkData())
+const findPlace = id => network.value.index.get(id)
+const token = ref('')
+const keyInput = ref('')
+const product = shallowRef(null)
+const loading = ref(false)
+const connected = ref(false)
+const error = ref('')
+let controller
+async function loadNetwork(key = '') {
+  controller?.abort()
+  controller = new AbortController()
+  const { signal } = controller
+  loading.value = true
+  error.value = ''
+  keyInput.value = ''
+  try {
+    const rows = await request(key ? '/inventory' : '/locations', key, signal)
+    if (signal.aborted) return
+    network.value = networkData(rows)
+    connected.value = true
+    token.value = key
+    focus.value = null
+    from.value = to.value = ''
+    product.value = null
+  } catch (e) {
+    if (!signal.aborted) error.value = key ? e.message : '거점 API 연결 실패 · 기존 모의 지도 표시 중'
+  } finally {
+    if (!signal.aborted) loading.value = false
+  }
+}
+function lock() {
+  token.value = ''
+  product.value = null
+  network.value = networkData()
+  connected.value = false
+  focus.value = null
+  loadNetwork()
+}
+onMounted(() => loadNetwork())
+onUnmounted(() => controller?.abort())
 const from = ref('')
 const to = ref('')
 const speed = ref(matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1)
 const tab = ref('거점')
 const focus = ref(null)
-const mode = ref(regionOf(route.query.facility ?? route.query.area) ? '지도' : '주행')
+const mode = ref((route.query.facility || route.query.area) ? '지도' : '주행')
 const driving = ref(null)
 const unavailable = ref(false)
 function follow(trip) {
   driving.value = trip.vehicle
   mode.value = '주행'
 }
-const region = computed(() => regionOf(route.query.facility) ?? regions.find(r => r.hub === route.query.area))
-const local = computed(() => region.value ? placesIn(region.value) : places)
-const filtered = computed(() => Boolean(type.value || status.value || search.value.trim()))
-const visible = computed(() => filterPlaces(local.value, type.value, status.value, search.value))
+const region = computed(() => areaOf(findPlace(route.query.facility)) ?? regionOf(route.query.facility)
+  ?? regions.find(r => r.hub === route.query.area))
+const local = computed(() => network.value.all.filter(p => !region.value || areaOf(p) === region.value))
+const filtered = computed(() => Boolean(product.value || type.value || status.value || search.value.trim()))
+const visible = computed(() => {
+  const rows = filterPlaces(local.value, type.value, status.value, search.value)
+  return filterByProduct(rows, product.value?.quantities)
+})
 const counts = computed(() => types.map(type => ({
   type, count: local.value.filter(p => p.type === type).length,
 })))
@@ -41,7 +89,8 @@ const expectedDate = computed(() => {
   date.setDate(date.getDate() + selected.value.days)
   return date.toLocaleDateString('ko-KR', { month:'long', day:'numeric' })
 })
-const fleet = computed(() => routesIn(region.value))
+const fleet = computed(() => network.value.fleet.filter(t => !region.value ||
+  (areaOf(t.from) === region.value && areaOf(t.to) === region.value)))
 const activeTrip = computed(() => fleet.value.find(t => t.vehicle === driving.value) ?? fleet.value[0])
 const progress = ref(.31)
 watch(activeTrip, () => { progress.value = .31 })
@@ -58,6 +107,7 @@ function clearFocus() {
 }
 function select(id) {
   const place = findPlace(id)
+  if (product.value && !product.value.quantities.has(id)) product.value = null
   if (type.value && place?.type !== type.value) type.value = ''
   if (status.value && place?.status !== status.value) status.value = ''
   search.value = ''
@@ -72,6 +122,8 @@ function changeArea(area) {
   router.push({name:'network',query:area ? {area} : {}})
 }
 function resetFilters() {
+  product.value = null
+  tab.value = '거점'
   type.value = status.value = search.value = ''
   changeArea()
 }
@@ -92,7 +144,13 @@ watch(region, () => {
   focus.value = null
   tab.value = '거점'
 })
-watch([tab,region,type,status,search], () => { if (list.value) list.value.scrollTop = 0 })
+watch(product, () => {
+  if (product.value) {
+    tab.value = '거점'
+    clearFocus()
+  }
+})
+watch([tab,region,type,status,search,product], () => { if (list.value) list.value.scrollTop = 0 })
 </script>
 
 <template>
@@ -114,7 +172,7 @@ watch([tab,region,type,status,search], () => { if (list.value) list.value.scroll
       @unavailable="unavailable=true; mode='지도'"/>
     <template v-else>
     <span v-if="unavailable" class="fallback" role="status">3D 주행을 사용할 수 없어 지도로 표시합니다.</span>
-    <NetworkMap ref="map" :region="region" :places="visible" :selected="selected" :filtered="filtered"
+    <NetworkMap ref="map" :region="region" :places="visible" :selected="selected" :filtered="filtered" :quantities="product?.quantities"
       :trips="trips" :speed="speed" :focus="focus" @region="changeArea($event.hub)"
       @select="select" @track="track"/>
     <aside class="console">
@@ -128,6 +186,16 @@ watch([tab,region,type,status,search], () => { if (list.value) list.value.scroll
           <input type="search" v-model="search" placeholder="거점명 또는 ID 검색" aria-label="거점 검색"
             @keydown.esc="search=''" @keydown.enter="visible.length && select(visible[0].id)">
         </div>
+        <form v-if="!token" class="access" @submit.prevent="loadNetwork(keyInput)">
+          <input type="password" v-model="keyInput" aria-label="관리자 조회 키" placeholder="관리자 재고 조회 키" autocomplete="off" required>
+          <button :disabled="loading">재고 열기</button>
+        </form>
+        <template v-else>
+          <InventoryFilter :token="token" v-model="product"/>
+          <button class="lock" @click="lock">재고 잠금</button>
+        </template>
+        <p v-if="loading" role="status">거점 불러오는 중…</p>
+        <p v-if="error" role="alert">{{error}} <button v-if="!connected" @click="loadNetwork()">재시도</button></p>
         <div class="site-filters">
           <select :value="region?.hub ?? ''" aria-label="지역" @change="changeArea($event.target.value)">
             <option value="">전국</option>
@@ -162,9 +230,15 @@ watch([tab,region,type,status,search], () => { if (list.value) list.value.scroll
             </button>
           </template>
           <template v-else>
+            <p v-if="connected && route.query.facility && !findPlace(route.query.facility)">
+              이전 모의 매장입니다. 권역에서 실제 매장을 선택하세요.
+            </p>
             <article v-if="selected" class="facility" aria-live="polite">
               <div class="meta">{{selected.type}} · {{selected.id}}<b :data-status="selected.status">{{selected.status}}</b></div>
               <h2>{{selected.name}}</h2>
+              <p v-if="selected.address">{{selected.address}} · 상가정보 2026.09</p>
+              <p v-if="connected && !token">관리자 조회 키를 입력하면 상품별 재고가 표시됩니다.</p>
+              <StockList v-if="token" :site="selected.id" :token="token" :product="product"/>
               <div class="load">적재율 <strong>{{selected.utilization == null ? '—' : selected.utilization.toFixed(1)+'%'}}</strong></div>
               <progress v-if="selected.utilization != null" max="100" :value="selected.utilization" aria-label="적재율"/>
               <dl>
@@ -178,7 +252,7 @@ watch([tab,region,type,status,search], () => { if (list.value) list.value.scroll
             </article>
             <p v-if="!visible.length" role="status">조건에 맞는 거점이 없습니다.</p>
             <button v-for="p in visible" :key="p.id" :aria-pressed="p.id===selected?.id" @click="select(p.id)">
-              {{p.name}}<small :data-status="p.status">{{p.status}}</small>
+              {{p.name}}<strong v-if="product">{{format(product.quantities.get(p.id))}}개</strong><small :data-status="p.status">{{p.status}}</small>
             </button>
           </template>
         </template>
@@ -203,7 +277,7 @@ watch([tab,region,type,status,search], () => { if (list.value) list.value.scroll
         </template>
         <template v-if="tab==='알림'">
           <button v-for="p in alerts" :key="p.id" @click="select(p.id)">
-            {{p.name}}<small>{{p.delayed ? '배송 지연 '+p.delayed+'건' : p.status}}</small>
+            {{p.name}}<small>{{p.status}}{{p.delayed ? ' · 지연 '+p.delayed+'건' : ''}}</small>
           </button>
           <p v-if="!alerts.length">현재 운영 알림이 없습니다.</p>
         </template>
@@ -221,8 +295,7 @@ watch([tab,region,type,status,search], () => { if (list.value) list.value.scroll
     <div class="key">
       <span class="line">입고 · 청록</span>
       <span class="line delivery">출고 · 주황</span>
-      <span v-if="region" class="square">지역 거점</span>
-      <span v-if="region" class="dot">매장</span>
+      <span v-for="(color,name) in palette" :key="name" class="condition" :style="{'--state':color}">{{name}}</span>
     </div>
     <div class="credits">
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>

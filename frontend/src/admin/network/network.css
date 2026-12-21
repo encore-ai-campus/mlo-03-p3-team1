@@ -124,3 +124,25 @@
   .command .navigator .atlas .nav-tools {top:10px}
 }
 @media(max-width:370px){ .command .modes button {padding:7px} }
+.command .key .condition::before {background:var(--state);height:10px;width:10px;border-radius:50%;margin:0 4px}
+.command .inventory-search {position:relative}
+.command .access {display:flex;gap:5px}
+.admin .command :is(.access,.inventory-search) input {width:100%;min-width:0;background:#203048;color:white;margin-top:6px;padding:9px;font-size:13px}
+.command :is(.access,.inventory-search) button,.command .lock {color:#8ac1ff;font-size:13px;padding:5px}
+.command .access button,.command .entries strong,.command .entries [data-status] {white-space:nowrap}
+.command .inventory-search .results {max-height:190px}
+.command .inventory-search .results button {color:white;font-size:13px}
+.command .stock-list {border-block:1px solid var(--line);margin:12px 0;padding:10px 0}
+.command .stock-list h3 {font-size:15px;margin:0 0 6px}
+.command .stock-list>div {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;font-size:13px;line-height:1.5}
+.command .stock-list strong {color:#6be2be;text-align:right}
+.command .stock-list small {display:block;color:#bbc9d9;font-weight:400}
+.command .facility .meta {overflow-wrap:anywhere;gap:6px}
+.command .facility .meta b {flex-shrink:0}
+.command [data-status="배송 지연"] {color:#be9aff}
+.command .entries [data-status="재고 부족"] {color:#ff8793}
+.command .entries:has(.stock-list) {min-height:145px}
+@media(max-height:740px) and (min-width:860px) {
+  .command .console {overflow:auto}
+  .command .entries {flex-shrink:0;max-height:380px}
+}
