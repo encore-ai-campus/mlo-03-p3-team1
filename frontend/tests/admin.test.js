@@ -1,12 +1,45 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { summarize } from '../src/admin/analytics/metrics.js'
-import { roadTurn, routeLength, travel } from '../src/admin/network/drive_motion.js'
+import { arrivalPlan, roadTurn, routeLength, travel } from '../src/admin/network/drive_motion.js'
+import { filterMovements, koreaDate, movements, summarizeMovements } from '../src/admin/network/movements.js'
 import { direction, filterPlaces, findPlace, places, placesIn, positions, regionForFeature, regionOf, regions, routes } from '../src/admin/network/routes.js'
 import { visibleTiles } from '../src/admin/network/detail_tiles.js'
 import { areaOf, filterByProduct, networkData, palette } from '../src/admin/network/warehouse.js'
 import korea from '../src/admin/network/korea.json' with { type: 'json' }
 import { facilities, getFacility } from '../src/admin/shared/simulation.js'
+
+test('도착 예정 시간과 지연 분은 잔여 거리와 계획 시각을 기준으로 계산한다', () => {
+  const now = Date.UTC(2026,11,21,14,30)
+  assert.deepEqual(arrivalPlan(44000, now, now+45*60000), { eta:now+3600000, delay:15 })
+  assert.deepEqual(arrivalPlan(0, now, now+60000), { eta:now, delay:0 })
+  assert.equal(koreaDate(now), '2026-12-21')
+  assert.equal(koreaDate(now+3600000), '2026-12-22')
+})
+
+test('모의 내역은 동일한 조건에서 재현되며 상품별 잔량과 날짜가 일치한다', () => {
+  const now = Date.UTC(2026,0,1,4,30)
+  const items = [{id:1, brand:'OMNI', name:'스킨', quantity:3}, {id:2, brand:'그린', name:'크림', quantity:20}]
+  const rows = movements('DC-01',items,now)
+  assert.deepEqual(rows, movements('DC-01',items,now))
+  assert.notDeepEqual(rows, movements('DC-02',items,now))
+  assert.ok(rows.length > 0)
+  for (const item of items) {
+    let balance = item.quantity
+    for (const r of rows.filter(r => r.item === item)) {
+      assert.ok(r.date >= '2025-12-03' && r.date+' '+r.time <= '2026-01-01 13:30')
+      assert.equal(r.balance,balance)
+      balance -= r.qty
+      assert.ok(balance >= 0)
+    }
+  }
+  const {date,kind,item} = rows[0]
+  for (const term of [item.name, item.brand.toLowerCase(),String(item.id)]) {
+    assert.deepEqual(filterMovements(rows,date,date,kind,term),[rows[0]])
+  }
+  assert.equal(filterMovements(rows,'2026-01-01','2025-12-03','','').length,0)
+  assert.deepEqual(summarizeMovements([{qty:7},{qty:-4}]),{inbound:7,outbound:4,net:3})
+})
 
 test('DB 거점으로 교체하면 모의 매장과 수량이 섞이지 않고 배송 종점이 실제 좌표를 따른다', () => {
   const rows = places.filter(p => !p.id.startsWith('ST')).map(p => ({
