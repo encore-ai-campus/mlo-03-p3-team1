@@ -9,7 +9,7 @@ const open=ref(false)
     <button class="buyNow" :aria-expanded="open" @click="open=true" @pointerenter="e=>{if(e.pointerType==='mouse')open=true}">주문하기</button>
     <div class="buyMenu" v-if="open" @click="open=false">
       <button @click="$emit('buy')">이 상품만 주문</button>
-      <button @click="$emit('cart')">장바구니로 이동</button>
+      <button @click="$emit('cart')">장바구니 추가</button>
     </div>
   </div>
 </template>

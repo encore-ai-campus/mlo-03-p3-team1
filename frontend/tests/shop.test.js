@@ -79,7 +79,8 @@ test('주문번호는 한국 시각과 ID를 유지하며 긴 제목은 20자로
 
 test('8개 권역에 모든 매장이 한 번씩만 포함된다',()=>{
   const areas=Object.values(regionalStores)
-  assert.equal(areas.length,8)
+  assert.deepEqual(Object.keys(regionalStores),['서울','인천','경기','강원','충청','전라','경상','제주'])
+  assert.ok(regionalStores['경기'].every(store=>store.city.endsWith('시')))
   assert.equal(areas.flat().length,1360)
   assert.equal(new Set(areas.flat().map(s=>s.i)).size,1360)
   assert.equal(nearest(37.53752,127.07915),1)
