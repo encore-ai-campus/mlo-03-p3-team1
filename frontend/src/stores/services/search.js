@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 
-export function useSearch(path, criteria, delay = 0) {
+// transform: 응답 항목을 화면에서 쓸 값으로 바꾼다(예: 상품 정보 → 화면용 상품 객체).
+export function useSearch(path, criteria, delay = 0, transform = items => items) {
   const results = shallowRef([])
   const pending = ref(false)
   const failed = ref(false)
@@ -36,7 +37,7 @@ export function useSearch(path, criteria, delay = 0) {
         const items = Array.isArray(data) ? data : data?.items
         if (!Array.isArray(items)) throw new Error('Invalid search response')
         if (!controller.signal.aborted) {
-          results.value = [...results.value, ...items]
+          results.value = [...results.value, ...transform(items)]
           total.value = Array.isArray(data) ? data.length : data.total
           page++
         }

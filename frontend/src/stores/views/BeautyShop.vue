@@ -11,7 +11,7 @@ import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
 import { useSearch } from '../services/search'
-import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, categories } from '../services/catalog'
+import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, categories, rememberProducts } from '../services/catalog'
 import { storeLocation, useStockRequest } from '../services/store_stock'
 import '../styles/shop.css'
 import '../styles/play.css'
@@ -192,8 +192,8 @@ const {results: productResults, total: productTotal, pending: productPending, fa
     q: term.value.trim(), sort: searchSort[sort.value] || 'rank',
     ...(group.value >= 0 ? { category_id: categories[group.value].id } : {}),
     ...(route.query.brand ? { brand: route.query.brand } : {}),
-  } : null)
-const filtered = computed(() => (term.value.trim() ? productResults.value.map(id => byId[id]).filter(Boolean) : products).filter(
+  } : null, 0, rememberProducts)
+const filtered = computed(() => (term.value.trim() ? productResults.value : products).filter(
     (p) =>
       hasTool(p) && (view.value!=='세일'||p.price<p.list) &&
       (group.value < 0 || p.paths.some(c=>c.group===group.value && (!sub.value || c.sub===sub.value))) &&
@@ -272,11 +272,10 @@ const {results: stockProductResults, total: stockProductTotal, pending: stockPro
   useSearch('search/products', () => stockSearch.value.trim() ? {
     q: stockSearch.value.trim(), sort: 'id',
     ...(stockGroup.value >= 0 ? { category_id: categories[stockGroup.value].id } : {}),
-  } : null, 200)
+  } : null, 200, rememberProducts)
 const stockItems = computed(() => {
   if (!stockSearch.value.trim()) return categoryItems.value
-  const matches = new Set(stockProductResults.value)
-  return categoryItems.value.filter(p => matches.has(p.id))
+  return stockProductResults.value
 })
 const stockRows = ref()
 watch([inventoryCode, stockItems], () => {

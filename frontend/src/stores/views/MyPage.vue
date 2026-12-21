@@ -3,7 +3,7 @@ import ProfileEditor from '../components/ProfileEditor.vue'
 import AddressLookup from '../components/AddressLookup.vue'
 import {regionalStores} from '../services/regions'
 import { computed, ref, watch } from 'vue'
-import { byId, stores, quantity, gyeonggiCities } from '../services/catalog'
+import { byId, stores, quantity, gyeonggiCities, rememberProducts } from '../services/catalog'
 import { sections } from '../services/account'
 import { useSearch } from '../services/search'
 import OrderDetail from './OrderDetail.vue'
@@ -32,14 +32,13 @@ const category=ref('')
 const region=ref('')
 const city=ref('')
 const topic = computed(() => props.page === '상품 Q&A 내역')
-const {results: productIds, pending: searchingProducts, failed: productsFailed,
+const {results, pending: searchingProducts, failed: productsFailed,
   hasMore: moreProducts, loadMore: loadProducts, retry: retryProducts} =
   useSearch('search/products', () => {
     const q = term.value.trim()
     return topic.value && !product.value && q.replaceAll(' ', '').length >= 2
       ? { q, include_categories: false, sort: 'id' } : null
-  }, 200)
-const results = computed(() => productIds.value.map(id => byId[id]).filter(Boolean))
+  }, 200, rememberProducts)
 const {results: faq, pending: searchingFaq, failed: faqFailed, retry: retryFaq} =
   useSearch('search/faq', () => props.page === '고객센터' ? { q: filter.value.trim() } : null, 150)
 watch(()=>props.account.questions.length,(n,old)=>{

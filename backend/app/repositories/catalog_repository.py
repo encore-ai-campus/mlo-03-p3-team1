@@ -1,6 +1,35 @@
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 from ..common.search import literal_contains_pattern
+
+# 쇼핑몰 화면이 쓰는 상품 정보. 첫 화면 카탈로그와 검색 결과가 같은 모양을 쓴다.
+PRODUCT_SELECT = """
+    SELECT product_id AS id, category_id AS category, brand_name AS brand,
+           product_name AS name, list_price AS list, sale_price AS price,
+           CAST(COALESCE(review_count,0)+COALESCE(r.total,0) AS UNSIGNED) AS reviews,
+           COALESCE(w.total,0) AS likes, image_url AS image, flags
+    FROM products
+    LEFT JOIN (SELECT product_id,COUNT(*) total FROM reviews GROUP BY product_id) r USING(product_id)
+    LEFT JOIN (SELECT product_id,COUNT(*) total FROM wishlists GROUP BY product_id) w USING(product_id)
+"""
+
+
+def read_products(connection, ids):
+    """상품 ID 순서대로 상품 정보와 진열 분류(links: 분류 ID·진열 순위)를 돌려준다. 없는 ID는 빠진다."""
+    ids = list(dict.fromkeys(ids))
+    if not ids:
+        return []
+    found = {row["id"]: dict(row, links=[]) for row in connection.execute(
+        text(PRODUCT_SELECT + " WHERE product_id IN :ids").bindparams(bindparam("ids", expanding=True)),
+        {"ids": ids},
+    ).mappings()}
+    links = text("""
+        SELECT product_id AS id, category_id AS category, display_rank AS position
+        FROM product_category_links WHERE product_id IN :ids ORDER BY display_rank, product_id
+    """).bindparams(bindparam("ids", expanding=True))
+    for row in connection.execute(links, {"ids": list(found)}).mappings():
+        found[row["id"]]["links"].append({"category": row["category"], "position": row["position"]})
+    return [found[i] for i in ids if i in found]
 
 
 def read_catalog(connection):
@@ -12,16 +41,7 @@ def read_catalog(connection):
             SELECT category_id AS id, parent_id AS parent, category_name AS name
             FROM product_categories ORDER BY sort_order, category_id
         """),
-        "products": rows("""
-            SELECT product_id AS id, category_id AS category, brand_name AS brand,
-                   product_name AS name, list_price AS list, sale_price AS price,
-                   CAST(COALESCE(review_count,0)+COALESCE(r.total,0) AS UNSIGNED) AS reviews,
-                   COALESCE(w.total,0) AS likes, image_url AS image, flags
-            FROM products
-            LEFT JOIN (SELECT product_id,COUNT(*) total FROM reviews GROUP BY product_id) r USING(product_id)
-            LEFT JOIN (SELECT product_id,COUNT(*) total FROM wishlists GROUP BY product_id) w USING(product_id)
-            ORDER BY product_id
-        """),
+        "products": rows(PRODUCT_SELECT + " ORDER BY product_id"),
         "links": rows("""
             SELECT product_id AS id, category_id AS category, display_rank AS position
             FROM product_category_links ORDER BY display_rank, product_id
@@ -60,7 +80,7 @@ def _keyword_condition(name):
 
 
 def search_product_ids(connection, keywords, include_categories, pagination, sort, category_id, brand):
-    """keywords의 모든 단어가 일치하는 상품 ID를 돌려준다(AND). 단어마다 다른 항목에서 일치해도 된다."""
+    """keywords의 모든 단어가 일치하는 상품을 상품 정보와 함께 돌려준다(AND). 단어마다 다른 항목에서 일치해도 된다."""
     patterns = {f"pattern{i}": literal_contains_pattern(keyword) for i, keyword in enumerate(keywords)}
     source = """
         FROM products p
@@ -94,4 +114,4 @@ def search_product_ids(connection, keywords, include_categories, pagination, sor
         LIMIT :page_size OFFSET :offset
     """
     ids = list(connection.execute(text("SELECT p.product_id " + source + order), params).scalars())
-    return pagination.result(ids, total)
+    return pagination.result(read_products(connection, ids), total)

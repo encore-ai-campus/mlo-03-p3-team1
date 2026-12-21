@@ -57,38 +57,63 @@ export const categories = []
 export const byId = Object.create(null)
 const normalize = s => s.toLowerCase().replaceAll(' ', '')
 
+const children = new Map()
+
+// 서버 상품 행과 진열 분류(분류 ID → 진열 순위)로 화면용 상품 객체를 만든다. 모르는 분류의 상품은 null.
+function buildProduct(p, positions) {
+  const primary = children.get(p.category)
+  if (!primary) return null
+  positions = new Map(positions)
+  if (!positions.has(p.category)) positions.set(p.category, 99999)
+  const paths = [...positions].filter(([id])=>children.has(id))
+    .map(([id,rank])=>({...children.get(id),rank}))
+  let backgroundImage = 'none'
+  if (p.image && /^https:\/\/image\.oliveyoung\.co\.kr\//.test(p.image))
+    backgroundImage = 'url("' + encodeURI(p.image) + '")'
+  const {links: _links, ...fields} = p
+  return {...fields, ...primary, paths,
+    sale: p.list ? Math.max(0, Math.round(100*(1-p.price/p.list))) : 0,
+    photo:{backgroundImage,backgroundSize:'contain',backgroundPosition:'center',backgroundRepeat:'no-repeat'},
+    keywords:normalize([p.brand,p.name,...paths.flatMap(c=>[categories[c.group].name,c.sub])].join(' '))}
+}
+
 export function installCatalog(data) {
   const groups = data.categories.filter(c => c.parent == null)
-  const children = new Map()
+  children.clear()
   groups.forEach((g, group) => {
     g.subs = data.categories.filter(c => c.parent === g.id).map(c => {
       children.set(c.id, {group, sub:c.name})
       return c.name
     })
   })
+  categories.splice(0,categories.length,...groups)
   const links = new Map()
   for (const {id,category,position} of data.links) {
     if (!links.has(id)) links.set(id, new Map())
     links.get(id).set(category, position)
   }
   const items = data.products.map(p => {
-    const primary = children.get(p.category)
-    if (!primary) throw Error('상품 분류를 확인해 주세요.')
-    const positions = links.get(p.id) || new Map()
-    if (!positions.has(p.category)) positions.set(p.category, 99999)
-    const paths = [...positions].filter(([id])=>children.has(id))
-      .map(([id,rank])=>({...children.get(id),rank}))
-    let backgroundImage = 'none'
-    if (p.image && /^https:\/\/image\.oliveyoung\.co\.kr\//.test(p.image))
-      backgroundImage = 'url("' + encodeURI(p.image) + '")'
-    return {...p, ...primary, paths,
-      sale: p.list ? Math.max(0, Math.round(100*(1-p.price/p.list))) : 0,
-      photo:{backgroundImage,backgroundSize:'contain',backgroundPosition:'center',backgroundRepeat:'no-repeat'},
-      keywords:normalize([p.brand,p.name,...paths.flatMap(c=>[groups[c.group].name,c.sub])].join(' '))}
+    const item = buildProduct(p, links.get(p.id) || [])
+    if (!item) throw Error('상품 분류를 확인해 주세요.')
+    return item
   })
   if (!items.length) throw Error('등록된 상품이 없습니다.')
-  categories.splice(0,categories.length,...groups)
   products.splice(0,products.length,...items)
   for (const id in byId) delete byId[id]
   for (const p of items) byId[p.id]=p
+}
+
+// 검색 API가 보낸 최신 상품 정보(links 포함)를 화면용 상품 객체로 바꿔 돌려준다.
+// 이미 아는 상품은 같은 객체를 최신 값으로 갱신하고, 첫 화면 이후 추가된 상품은 목록에 더한다.
+// 그래서 장바구니·찜·상품 상세처럼 byId를 쓰는 화면도 검색 후에는 최신 정보를 쓴다.
+export function rememberProducts(rows = []) {
+  return rows.map(row => {
+    // 배포 전환 중 이전 백엔드가 상품 ID만 보내도 받아둔 상품으로 표시한다.
+    if (typeof row === 'number') return byId[row]
+    const item = buildProduct(row, (row.links || []).map(l => [l.category, l.position]))
+    if (!item) return null
+    if (byId[item.id]) return Object.assign(byId[item.id], item)
+    products.push(item)
+    return byId[item.id] = item
+  }).filter(Boolean)
 }
