@@ -1,22 +1,25 @@
 main:has(> .admin) { max-width:none; padding:0 }
 .admin {
   --line:#dfe6ef;
-  --blue:#235cda;
+  --blue:#246a1c;
+  --lime:#50DF00;
+  --coral:#FF7878;
+  color:#193524;
   --muted:#586b83;
   font-size:14px;
   font-variant-numeric:tabular-nums;
   word-break:keep-all;
 }
-.admin header { background:#10223d; color:white }
+.admin header { background:white; color:#153923; border-bottom:1px solid #e1ebdf }
 .admin .bar, .admin .workspace { max-width:1480px; margin:auto; padding:0 3.5% }
 .admin .bar, .admin .brand, .admin nav, .admin .row {
   display:flex; align-items:center; gap:12px; flex-wrap:wrap;
 }
 .admin .brand { font-size:23px; letter-spacing:1px; gap:9px; margin-right:4% }
 .admin nav { gap:32px }
-.admin nav a { padding:21px 0 18px; border-bottom:3px solid transparent; color:#b8c7dc; font-weight:600; text-decoration:none }
-.admin nav .router-link-active { color:white; border-color:#62e1c3 }
-.admin .demo { margin-left:auto; color:#72ebd2; font-size:13px }
+.admin nav a { padding:21px 0 18px; border-bottom:3px solid transparent; color:#506558; font-weight:600; text-decoration:none }
+.admin nav .router-link-active { color:#183921; border-color:var(--lime) }
+.admin .demo { margin-left:auto; color:#327023; font-size:13px }
 .admin .demo::before, .admin .status::before { content:'●'; margin-right:6px; font-size:10px }
 .admin .workspace { padding-block:24px 48px; display:grid; gap:18px; grid-template-columns:minmax(0,1fr) }
 .admin .row { justify-content:space-between }
@@ -31,7 +34,7 @@ main:has(> .admin) { max-width:none; padding:0 }
   padding:8px 12px; min-width:0; max-width:100%;
 }
 .admin :is(button,select) { cursor:pointer }
-.admin button:hover { background:#eff5ff }
+.admin button:hover { background:#ecfbe5 }
 .admin .action { display:block; background:var(--blue); color:white; text-decoration:none; text-align:center; font-weight:600; padding:11px }
 .admin .status { color:#08785d; font-weight:600; font-size:13px }
 .admin [data-state="주의"] { color:#a55a00 }
@@ -50,3 +53,7 @@ main:has(> .admin) { max-width:none; padding:0 }
   .admin h1 { font-size:21px }
   .admin .pad { padding:15px }
 }
+.admin .brand svg path:first-child {fill:var(--lime)}
+.admin .brand svg path:nth-child(2) {fill:#298517}
+.admin .brand svg path:last-child {fill:var(--coral)}
+.admin .demo::before {color:var(--coral)}

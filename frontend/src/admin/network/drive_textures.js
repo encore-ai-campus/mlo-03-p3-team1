@@ -38,14 +38,14 @@ export function glow() {
 
 export function asphalt(random) {
   return paint(1024,2048,(c,w,h) => {
-    fill(c,'#242a38',0,0,w,h)
+    fill(c,'#70787b',0,0,w,h)
     for (const x of [128,384,640,896]) {
-      halo(c,x,1024,136,2600,'#65759972')
+      halo(c,x,1024,136,2600,'#93999c52')
       for (const off of [-52,52]) fill(c,'#10142128',x+off-13,0,26,h)
     }
     for (const y of [256,1280]) {
-      halo(c,120,y,480,440,'#99baff62')
-      halo(c,900,y+310,470,455,'#ffd3a754')
+      halo(c,120,y,480,440,'#c6dae222')
+      halo(c,900,y+310,470,455,'#ffedd320')
     }
     for (let i=0;i<8500;i++) {
       fill(c,random()>.5?'#04061614':'#c2d7fa12',random()*w,random()*h,random()*4,random()*34)
@@ -59,25 +59,25 @@ export function asphalt(random) {
   })
 }
 
-const signs = ['서울서점','NIGHT  COFFEE','모아약국 +','STUDIO  05','한강식당','24  MARKET','도시문고','BAKE  HOUSE']
+const signs = ['서울서점','OLIVE  COFFEE','모아약국 +','STUDIO  05','한강식당','24  MARKET','도시문고','BAKE  HOUSE']
 const colors = ['#75baff','#ffaf6e','#73f7cf','#adbaff','#ff7676','#75daff','#eb9dff','#ffe6ae']
 
 export function facade(index,random) {
   return paint(512,1024,(c,w,h) => {
     const tint = colors[index]
-    fill(c,['#242539','#394155','#302d38','#222f46'][index%4],0,0,w,h)
+    fill(c,['#e5e3d9','#b5c4c0','#e0cfc2','#c2d0dc'][index%4],0,0,w,h)
     for (let row=0;row<10;row++) {
       const y = row*88
-      fill(c,'#090e1dcc',0,y+77,w,9)
+      fill(c,'#909999aa',0,y+77,w,9)
       fill(c,'#899ac137',0,y+86,w,2)
       for (let col=0;col<8;col++) {
         const x = col*64
         const lit = random()>.66
-        const light = random()>.55 ? '#ffc687' : '#a3d6ff'
-        fill(c,'#0c1220',x+6,y+10,53,61)
+        const light = random()>.55 ? '#fff5d8' : '#b1e4ff'
+        fill(c,'#637c85',x+6,y+10,53,61)
         if (lit) halo(c,x+32,y+40,69,75,light+'63')
-        fill(c,lit?light+ (random()>.5?'d0':'80'):'#162339',x+10,y+13,45,52)
-        fill(c,'#151a2a96',x+10,y+13,45,random()*36)
+        fill(c,lit?light+ (random()>.5?'d0':'80'):'#6591a3',x+10,y+13,45,52)
+        fill(c,'#c8e0ed66',x+10,y+13,45,random()*36)
         fill(c,'#141e328c',x+29,y+13,3,52)
         fill(c,'#ffffff22',x+11,y+55,43,3)
       }
@@ -111,10 +111,10 @@ export function cargo() {
     g.addColorStop(.6,'#bbc6d6')
     g.addColorStop(1,'#8897b6')
     fill(c,g,0,0,w,h)
-    fill(c,'#1953ca',0,330,w,86)
-    fill(c,'#62b7ff',0,416,w,8)
+    fill(c,'#50df00',0,330,w,86)
+    fill(c,'#ff7878',0,416,w,8)
     c.textAlign='center'
-    c.fillStyle='#142951'
+    c.fillStyle='#143d24'
     c.font='italic 900 99px Arial'
     c.fillText('OMNI',256,236)
     c.font='bold 24px Arial'
@@ -133,11 +133,11 @@ export function cargo() {
 export function guide() {
   return paint(256,1024,(c,w,h) => {
     const g=c.createLinearGradient(0,0,0,h)
-    g.addColorStop(0,'#268aff00')
-    g.addColorStop(.55,'#1682ffa0')
-    g.addColorStop(1,'#1968efcc')
+    g.addColorStop(0,'#50df0000')
+    g.addColorStop(.55,'#50df00a0')
+    g.addColorStop(1,'#2eaf00cc')
     fill(c,g,0,0,w,h)
-    for (const x of [0,251]) fill(c,'#56baff99',x,300,5,724)
+    for (const x of [0,251]) fill(c,'#50df0099',x,300,5,724)
     for (const y of [440,560,680]) {
       c.beginPath()
       c.moveTo(55,y+28)

@@ -55,6 +55,6 @@ export function filterByProduct(rows, quantities) {
 }
 
 export const palette = {
-  '정상': '#52e3ae', '재고 부족': '#ff707d', '재고 과잉': '#ffca58',
+  '정상': '#50df00', '재고 부족': '#ff7878', '재고 과잉': '#ffca58',
   '배송 지연': '#be9aff', '미집계': '#adbdca',
 }

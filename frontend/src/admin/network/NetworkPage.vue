@@ -1,18 +1,20 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { format, getFacility } from '../shared/simulation'
+import { format } from '../shared/simulation'
 import NetworkMap from './NetworkMap.vue'
 import DriveView from './DriveView.vue'
 import { direction, filterPlaces, places, regionOf, regions } from './routes'
 import { areaOf, filterByProduct, networkData, palette, request } from './warehouse'
-import StockList from './StockList.vue'
+import FacilityDialog from './FacilityDialog.vue'
 import InventoryFilter from './InventoryFilter.vue'
 import './network.css'
 
 const route = useRoute()
 const router = useRouter()
 const map = ref()
+const detailOpen = ref(Boolean(route.query.facility))
+watch(() => route.query.facility, id => { detailOpen.value = Boolean(id) })
 const search = ref('')
 const type = ref('')
 const status = ref('')
@@ -106,6 +108,7 @@ function clearFocus() {
   nextTick(() => map.value?.fit())
 }
 function select(id) {
+  detailOpen.value = true
   const place = findPlace(id)
   if (product.value && !product.value.quantities.has(id)) product.value = null
   if (type.value && place?.type !== type.value) type.value = ''
@@ -156,13 +159,12 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
 <template>
   <section class="command" :class="{driving:mode!=='지도'}">
     <div class="modes" aria-label="화면 선택">
-      <button v-for="name in ['주행','분할','지도','조용히']" :key="name" :aria-pressed="mode===name"
+      <button v-for="name in ['주행','분할','지도']" :key="name" :aria-pressed="mode===name"
         :disabled="unavailable && name!=='지도'" @click="mode=name">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
           <path v-if="name==='주행'" d="M3 21 8 3M21 21 16 3M12 4V9M12 14V20"/>
           <path v-else-if="name==='분할'" d="M2 4H22V20H2ZM14 4V20"/>
-          <path v-else-if="name==='지도'" d="M2 6 9 3 15 6 22 3V18L15 21 9 18 2 21ZM9 3V18M15 6V21"/>
-          <path v-else d="M21 14A9 9 0 0 1 10 3 9 9 0 1 0 21 14Z"/>
+          <path v-else d="M2 6 9 3 15 6 22 3V18L15 21 9 18 2 21ZM9 3V18M15 6V21"/>
         </svg>
         {{name}}
       </button>
@@ -175,6 +177,9 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
     <NetworkMap ref="map" :region="region" :places="visible" :selected="selected" :filtered="filtered" :quantities="product?.quantities"
       :trips="trips" :speed="speed" :focus="focus" @region="changeArea($event.hub)"
       @select="select" @track="track"/>
+    <FacilityDialog v-if="detailOpen && selected" :key="selected.id" :site="selected" :token="token"
+      :product="product" :expected-date="expectedDate" :loading="loading" :error="error"
+      @close="detailOpen=false" @unlock="loadNetwork" @lock="lock"/>
     <aside class="console">
       <div class="heading">
         <button v-if="region" class="return" @click="changeArea()">← 전국 보기</button>
@@ -222,7 +227,7 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
       <div class="entries" ref="list">
         <template v-if="tab==='거점'">
           <template v-if="!region && !filtered">
-            <button class="area" v-for="r in regions" :key="r.hub" @click="select(r.hub)">
+            <button class="area" v-for="r in regions" :key="r.hub" @click="changeArea(r.hub)">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
                 <path d="M3 21V8L12 3 21 8V21H3ZM7 21V11H17V21M7 14H17M7 17H17"/>
               </svg>
@@ -233,23 +238,6 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
             <p v-if="connected && route.query.facility && !findPlace(route.query.facility)">
               이전 모의 매장입니다. 권역에서 실제 매장을 선택하세요.
             </p>
-            <article v-if="selected" class="facility" aria-live="polite">
-              <div class="meta">{{selected.type}} · {{selected.id}}<b :data-status="selected.status">{{selected.status}}</b></div>
-              <h2>{{selected.name}}</h2>
-              <p v-if="selected.address">{{selected.address}} · 상가정보 2026.09</p>
-              <p v-if="connected && !token">관리자 조회 키를 입력하면 상품별 재고가 표시됩니다.</p>
-              <StockList v-if="token" :site="selected.id" :token="token" :product="product"/>
-              <div class="load">적재율 <strong>{{selected.utilization == null ? '—' : selected.utilization.toFixed(1)+'%'}}</strong></div>
-              <progress v-if="selected.utilization != null" max="100" :value="selected.utilization" aria-label="적재율"/>
-              <dl>
-                <div v-for="[key,label] in [['stock','현재 재고'],['capacity','최대 수용량'],['inbound','금일 입고량'],['outbound','금일 출고량'],['expected','입고 예정 수량'],['pending','출고 대기']]" :key="key">
-                  <dt>{{label}}</dt><dd>{{format(selected[key])}}{{selected[key]!=null?'개':''}}</dd>
-                </div>
-              </dl>
-              <div class="load">입고 예정일 <b>{{expectedDate}}</b></div>
-              <p>{{selected.status==='미집계'?'실적 미집계':selected.stock===null?'통과 거점 · 재고 미보관 · 모의 일정':'시뮬레이션 · 수량 단위 개'}}</p>
-              <RouterLink v-if="getFacility(selected.id)" :to="{name:'analytics',query:{facility:selected.id}}">거점 데이터 분석 →</RouterLink>
-            </article>
             <p v-if="!visible.length" role="status">조건에 맞는 거점이 없습니다.</p>
             <button v-for="p in visible" :key="p.id" :aria-pressed="p.id===selected?.id" @click="select(p.id)">
               {{p.name}}<strong v-if="product">{{format(product.quantities.get(p.id))}}개</strong><small :data-status="p.status">{{p.status}}</small>
@@ -293,8 +281,8 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
       <button v-for="v in [1,2,4]" :key="v" :aria-pressed="speed===v" @click="speed=v">{{v}}×</button>
     </div>
     <div class="key">
-      <span class="line">입고 · 청록</span>
-      <span class="line delivery">출고 · 주황</span>
+      <span class="line">입고 · 그린</span>
+      <span class="line delivery">출고 · 코랄</span>
       <span v-for="(color,name) in palette" :key="name" class="condition" :style="{'--state':color}">{{name}}</span>
     </div>
     <div class="credits">
