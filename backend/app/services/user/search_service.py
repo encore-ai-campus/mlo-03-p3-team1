@@ -23,12 +23,16 @@ def stores():
     return json.loads(Path(__file__).with_name("store_search.json").read_text(encoding="utf-8"))
 
 
+PRODUCT_KEYWORD_LIMIT = 10
+
+
 def products(engine, query, include_categories, pagination, sort, category_id, brand):
-    keyword = normalize(query)
-    if not keyword:
+    # 띄어쓰기로 나눈 단어를 각각 검색한다. 앞에서부터 최대 10개만 쓴다.
+    keywords = [word.lower() for word in query.split()][:PRODUCT_KEYWORD_LIMIT]
+    if not keywords:
         return pagination.result([], 0)
     with engine.begin() as connection:
-        return search_product_ids(connection, keyword, include_categories, pagination, sort, category_id, brand)
+        return search_product_ids(connection, keywords, include_categories, pagination, sort, category_id, brand)
 
 
 def simulated_quantity(product_id, store_id):
