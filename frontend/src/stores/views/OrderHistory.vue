@@ -7,7 +7,8 @@ import {useSearch} from '../services/search'
 const props=defineProps({page:String,orders:Array})
 const emit=defineEmits(['detail'])
 const claims=computed(()=>props.page==='취소/반품/교환 내역')
-const statuses=computed(()=>claims.value?['취소 완료','반품 신청','교환 신청']:[...stages,'취소 완료','반품 신청','교환 신청'])
+const claimStatuses=['취소 완료','반품 신청','반품 완료','반품 거절','교환 신청','교환 완료','교환 거절']
+const statuses=computed(()=>claims.value?claimStatuses:[...stages,...claimStatuses])
 const preset=ref(1)
 const start=ref(''),end=ref(''),keyword=ref(''),status=ref('전체')
 const query=ref(null)

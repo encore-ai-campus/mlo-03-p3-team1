@@ -55,7 +55,8 @@ class OrderSearch(Pagination):
     end: date | None = None
     keyword: str = Field(default="", max_length=100)
     status: Literal["전체", "주문 완료", "상품 준비 중", "배송 중", "배송 완료",
-                    "취소 완료", "반품 신청", "교환 신청"] = "전체"
+                    "취소 완료", "반품 신청", "반품 완료", "반품 거절",
+                    "교환 신청", "교환 완료", "교환 거절"] = "전체"
     claims: bool = False
 
     @model_validator(mode="after")

@@ -37,6 +37,8 @@ function postReview(){
         결제수단 {{order.payment.method}} (모의 결제) · 승인번호 {{order.payment.approval}}
         <b v-if="order.payment.refunded_at"> · 환불 완료</b>
       </p>
+      <p v-if="order.claim?.endsWith('거절')" class="orderPayment">{{order.claim.split(' ')[0]}} 신청이 거절되었어요. 자세한 내용은 1:1 문의로 남겨 주세요.</p>
+      <p v-else-if="order.claim==='교환 완료'" class="orderPayment">회수한 상품을 확인하고 같은 상품으로 교환해 보내 드렸어요.</p>
       <template v-if="!order.cancelled && !order.claim">
         <ol class="acSteps"><li v-for="(s,i) in stages" :key="s" :class="{on:i<=(order.stage||0)}">{{s}}</li></ol>
         <div class="acFilters">

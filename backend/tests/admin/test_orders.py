@@ -67,8 +67,86 @@ def test_list_orders_applies_elapsed_progress_first(client, admin_env, monkeypat
     response = client.get(BASE_URL, params={"stage": 1, "limit": 20}, headers=HEADERS)
     assert response.status_code == 200
     assert response.json()["data"][0]["order_id"] == 7
-    assert received == {"stage": 1, "limit": 20, "offset": 0}
+    assert received == {"stage": 1, "limit": 20, "offset": 0, "claim_status": None}
     assert admin_env == [600]
+
+
+def test_list_orders_filters_by_claim_status(client, admin_env, monkeypatch):
+    received = {}
+    row = {**ORDER_ROW, "stage": 3, "claim_type": "반품", "claim_status": "신청"}
+    monkeypatch.setattr(repository, "find_orders",
+                        lambda conn, **kwargs: received.update(kwargs) or [row])
+    response = client.get(BASE_URL, params={"claim_status": "신청"}, headers=HEADERS)
+    assert response.status_code == 200
+    assert response.json()["data"][0]["claim_status"] == "신청"
+    assert received["claim_status"] == "신청"
+    assert client.get(BASE_URL, params={"claim_status": "대기"}, headers=HEADERS).status_code == 422
+
+
+def test_find_orders_sql_combines_stage_and_claim_filters():
+    db = MagicMock()
+    repository.find_orders(db, stage=3, claim_status="신청")
+    sql, params = str(db.execute.call_args.args[0]), db.execute.call_args.args[1]
+    assert "WHERE o.stage=:stage AND c.status=:claim_status" in sql
+    assert (params["stage"], params["claim_status"]) == (3, "신청")
+    repository.find_orders(db)
+    assert "WHERE" not in str(db.execute.call_args.args[0]).split("LEFT JOIN order_claims")[1]
+
+
+def fake_claim(monkeypatch, claim, resolved=1):
+    calls = []
+    monkeypatch.setattr(repository, "find_claim", lambda conn, oid: claim)
+    monkeypatch.setattr(repository, "resolve_claim",
+                        lambda conn, oid, status: calls.append(("resolve", oid, status)) or resolved)
+    monkeypatch.setattr(repository, "restore_stock", lambda conn, oid: calls.append(("restock", oid)))
+    monkeypatch.setattr(repository, "refund_payment", lambda conn, oid: calls.append(("refund", oid)))
+    return calls
+
+
+def test_return_completion_restocks_and_refunds(client, admin_env, monkeypatch):
+    calls = fake_claim(monkeypatch, {"claim_type": "반품", "status": "신청"})
+    response = client.post(f"{BASE_URL}/7/claim", headers=HEADERS, json={"decision": "완료"})
+    assert response.status_code == 200
+    assert response.json()["data"] == {"order_id": 7, "claim_type": "반품", "claim_status": "완료"}
+    assert response.json()["message"] == "반품 신청을 완료 처리했습니다."
+    assert calls == [("resolve", 7, "완료"), ("restock", 7), ("refund", 7)]
+
+
+@pytest.mark.parametrize("kind, decision", [("반품", "거절"), ("교환", "완료"), ("교환", "거절")])
+def test_other_resolutions_do_not_touch_stock_or_payment(client, admin_env, monkeypatch, kind, decision):
+    calls = fake_claim(monkeypatch, {"claim_type": kind, "status": "신청"})
+    response = client.post(f"{BASE_URL}/7/claim", headers=HEADERS, json={"decision": decision})
+    assert response.status_code == 200
+    assert calls == [("resolve", 7, decision)]
+
+
+@pytest.mark.parametrize("claim, resolved, status, code", [
+    (None, 1, 404, "CLAIM_NOT_FOUND"),
+    ({"claim_type": "취소", "status": "완료"}, 1, 409, "CLAIM_NOT_RESOLVABLE"),
+    ({"claim_type": "반품", "status": "완료"}, 1, 409, "CLAIM_ALREADY_RESOLVED"),
+    ({"claim_type": "반품", "status": "신청"}, 0, 409, "CLAIM_ALREADY_RESOLVED"),
+])
+def test_resolve_claim_rejects_invalid_state(client, admin_env, monkeypatch, claim, resolved, status, code):
+    calls = fake_claim(monkeypatch, claim, resolved)
+    response = client.post(f"{BASE_URL}/7/claim", headers=HEADERS, json={"decision": "완료"})
+    assert response.status_code == status
+    assert response.json()["error"]["code"] == code
+    assert not any(call[0] in ("restock", "refund") for call in calls)
+
+
+def test_resolve_claim_requires_token_and_valid_decision(client, admin_env):
+    assert client.post(f"{BASE_URL}/7/claim", json={"decision": "완료"}).status_code == 401
+    assert client.post(f"{BASE_URL}/7/claim", headers=HEADERS, json={"decision": "보류"}).status_code == 422
+
+
+def test_resolve_claim_sql_only_updates_pending_claims():
+    db = MagicMock()
+    repository.resolve_claim(db, 7, "거절")
+    sql, params = str(db.execute.call_args.args[0]), db.execute.call_args.args[1]
+    assert "status='신청'" in sql and "processed_at=CURRENT_TIMESTAMP" in sql
+    assert params == {"oid": 7, "status": "거절"}
+    repository.refund_payment(db, 7)
+    assert "refunded_at IS NULL" in str(db.execute.call_args.args[0])
 
 
 def test_advance_stage_moves_one_step(client, admin_env, monkeypatch):

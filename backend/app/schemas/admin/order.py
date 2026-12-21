@@ -15,6 +15,7 @@ class AdminOrderResponse(BaseModel):
     recipient: str
     item_count: int
     claim_type: Literal["취소", "반품", "교환"] | None = None
+    claim_status: Literal["신청", "완료", "거절"] | None = None
 
 
 class StageAdvanceRequest(BaseModel):
@@ -25,3 +26,14 @@ class StageAdvanceRequest(BaseModel):
 class StageAdvanceResponse(BaseModel):
     order_id: int
     stage: int
+
+
+class ClaimResolveRequest(BaseModel):
+    # 반품·교환 신청을 완료(회수 확인) 또는 거절로 처리한다. 취소는 신청 즉시 완료된다.
+    decision: Literal["완료", "거절"]
+
+
+class ClaimResolveResponse(BaseModel):
+    order_id: int
+    claim_type: Literal["반품", "교환"]
+    claim_status: Literal["완료", "거절"]

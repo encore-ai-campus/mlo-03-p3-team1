@@ -82,6 +82,8 @@ CREATE TABLE order_claims (
     user_id BIGINT UNSIGNED NOT NULL,
     order_id BIGINT UNSIGNED NOT NULL,
     claim_type ENUM('취소','반품','교환') NOT NULL, PRIMARY KEY(user_id,order_id),
+    status ENUM('신청','완료','거절') NOT NULL DEFAULT '신청',  -- 취소는 즉시 완료, 반품·교환은 관리자 처리
+    processed_at TIMESTAMP NULL DEFAULT NULL,
     FOREIGN KEY(user_id,order_id) REFERENCES orders(user_id,order_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
