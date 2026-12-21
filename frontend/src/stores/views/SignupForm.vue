@@ -38,7 +38,7 @@ async function submit() {
   <section class="signup">
     <template v-if="done">
       <h3 role="status">회원가입이 완료됐어요.</h3>
-      <button class="primary" @click="$emit('home')">쇼핑하러 가기</button>
+      <button class="primary" @click="$emit('home')">로그인하기</button>
     </template>
     <form v-else @submit.prevent="submit">
       <label>이메일<input v-model="email" type="email" autocomplete="email" maxlength="254" placeholder="email@example.com" required /></label>

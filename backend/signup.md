@@ -2,11 +2,31 @@
 
 POST /api/v1/user/auth/signup 은 인증 없이 이메일(email)과 비밀번호(password, 15~128자)를 JSON으로 받습니다.
 이메일은 소문자로 정규화하고 비밀번호는 Argon2id 해시로 저장합니다.
-성공 시 201, 길이 오류 400, 중복 409, 형식 오류 422를 반환합니다. 로그인, 이메일 인증 및 세션 발급은 포함하지 않습니다.
+성공 시 201, 길이 오류 400, 중복 409, 형식 오류 422를 반환합니다. 이메일 소유 확인은 별도입니다.
 
-DB 담당자 검토 후 신규 테이블이 필요할 때만 sql/modules/customer_accounts.sql을 적용합니다.
+DB 담당자 검토 후 신규 테이블이 필요할 때만 sql/modules/users.sql을 적용합니다.
 기존 회원 테이블이나 별도 설계가 있으면 먼저 매핑을 조정합니다. 자동 실행하지 않습니다.
-검증은 SHOW CREATE TABLE customer_accounts 및 SHOW INDEX FROM customer_accounts 로 이메일 고유 제약을 확인합니다.
+검증은 SHOW CREATE TABLE users 및 SHOW INDEX FROM users 로 이메일 고유 제약을 확인합니다.
 문제 발생 시 이전 애플리케이션으로 복귀하고 계정 데이터는 보존합니다.
 운영 전 HTTPS, 가입 요청 빈도 제한, 개인정보 처리 안내 및 이메일 인증 정책을 확인합니다.
 로컬 검증은 python -m pytest tests/user/test_auth.py 로 인메모리 DB에서 실행합니다.
+
+## 회원 API
+
+로그인과 세션은 /api/v1/user/auth 하위 경로를 사용합니다. login은 signup과 같은 JSON을 받습니다.
+GET session은 로그인 정보와 회원 데이터를 반환합니다. 비회원이면 data가 null입니다.
+signup 이외의 POST에는 X-Omni-Request 헤더에 1을 넣습니다. 쿠키는 HTTPS 전용이고 8시간 유효합니다.
+logout은 현재 세션을 끝냅니다. withdraw는 현재 비밀번호를 확인하고 계정과 연결된 내역을 모두 삭제합니다.
+결제 연동 전 주문 접수용입니다. 실거래 도입 전에 거래 기록 보존과 회원탈퇴 정책을 별도 검토합니다.
+
+preferences, checkout, inquiry, claim, review는 세션 회원만 처리합니다. user_id와 revision은
+다중 탭 충돌 검사용입니다. 충돌 시 session에서 다시 조회합니다. 주문 단계 0~3은 접수, 준비, 배송, 완료입니다.
+배송 시스템이 단계 변경을 담당합니다. 신규 DB에는 products 생성 후 sql/modules/users.sql을 한 번만 적용합니다.
+
+## 개발 환경에서 공유 DB 연결
+
+backend/.env에 DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD를 설정하고 FastAPI를 다시 시작합니다.
+공유 DB 이름은 umni입니다. 연결 설정은 Git에 포함하지 않습니다. 공유 DB에 이미 적용된 users.sql은 다시 실행하지 않습니다.
+backend에서 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000을 실행한 뒤 frontend에서 npm run dev를 실행합니다.
+Chrome에서 localhost로 접속해 같은 출처의 /api/v1/user 요청을 사용합니다. 로그인 쿠키는 Secure 속성을 사용합니다.
+상품 조회와 주문에 같은 SQLAlchemy 엔진을 사용합니다. 개발 화면에서 가입하거나 주문해도 공유 DB에 기록됩니다.

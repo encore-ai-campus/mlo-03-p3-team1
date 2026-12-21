@@ -27,7 +27,7 @@
 .shop .moods button{white-space:nowrap;padding:8px 15px;background:#f6f6f7;border-radius:25px}
 .shop .moods button[aria-pressed=true]{background:#202426;color:white}
 .shop .title>button{margin-left:auto}
-.shop .pack.pop,.shop .pack.soft{background-image:url('/shop/pop.png')}
+
 .shop .photo .pack{mix-blend-mode:multiply}
 .shop .inventory .pack{width:60px;flex-shrink:0;border-radius:7px}
 .shop .inventory span:nth-child(2){flex:1;text-align:left}

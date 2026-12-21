@@ -1,0 +1,53 @@
+.shop .acNav,.shop .acFilters,.shop .acSteps{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.shop .acNav{justify-content:flex-end;padding-top:12px;font-size:13px;color:#565c5a;gap:18px}
+.shop .acNav button:hover,.account aside button:hover,.account aside [aria-current]{color:#008566;font-weight:750}
+.shop .account{display:grid;grid-template-columns:185px minmax(0,1fr);gap:45px}
+.account aside{display:flex;flex-direction:column;gap:22px;border-right:1px solid #e7ebe9}
+.account aside button,.account aside strong{display:block;font-size:15px;text-align:left;padding:6px 0;color:#585f5c}
+.account aside strong,.account aside .acHead{font-weight:800;font-size:18px;color:#14241f}
+.shop .acHero,.shop .acLine,.shop .acMetrics,.shop .acShortcuts{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.shop .acHero{background:#edf8f3;padding:32px;border-radius:20px;color:#095944}
+.shop .acHero h3{font-size:24px;margin:0 0 14px}
+.acHero input{min-width:min(420px,70vw)}
+.acMetrics button{display:grid;gap:10px;justify-items:center}
+.acMetrics b,.acMetrics strong{font-size:26px;color:#008566}
+.shop .acLine,.shop .acRecord,.acSupport details,.acContent details{padding:18px 0;border-bottom:1px solid #e3e9e6;overflow-wrap:anywhere}
+.shop .acLine button:first-child{display:flex;align-items:center;gap:14px;text-align:left;flex:1}
+.shop .account .pack{width:68px;min-width:68px;display:inline-block}
+.shop .acBtn,.shop .acFilters button,.shop .acShortcuts button{background:#fff;border:1px solid #d7dfdb;border-radius:10px;padding:11px 16px;font-size:14px}
+.shop .acFilters,.shop .acSteps{margin:16px 0}
+.shop .acSteps{list-style:none;padding:0;color:#777}
+.shop .acSteps li{border-top:3px solid;padding:10px 0;flex:1;text-align:center}
+.shop .acSteps .on{color:#008566;font-weight:bold}
+.shop .acShortcuts button{flex:1;padding:20px 10px}
+.shop .acFilters .on,.shop .acBtn[aria-pressed=true],.shop .acBtn:hover{color:#008566;border-color:#008566}
+.shop .acTitle{margin:30px 0 12px;font-size:22px}
+.shop .acLogin,.shop .more{display:block;margin:30px auto;max-width:420px}
+.shop .acEmpty{text-align:center;padding:55px 15px;color:#64716a}
+.shop .account form{max-width:580px}
+.shop .account textarea{display:block;width:100%;border:1px solid #ccd6d2;border-radius:10px;min-height:110px;font:inherit;padding:14px;margin-top:10px}
+.shop .account input[type=checkbox]{width:auto;height:auto}
+.shop .acBtn.full{width:100%;margin-top:12px}
+.shop .acContent summary,.shop .acSupport summary{cursor:pointer;font-weight:600}
+.shop [role=alert]{color:#b52d23}
+.shop .acProof{padding:24px;background:#fafbf9}
+.shop .pack{background-color:white}
+@media(max-width:760px){
+.shop .acNav{font-size:12px;gap:9px;justify-content:center}
+.shop .account{display:block}
+.account aside,.account aside div{flex-direction:row;display:flex;white-space:nowrap;gap:14px}
+.account aside{overflow-x:auto;margin-bottom:18px;border:none}
+.account aside strong{display:none}
+.shop .acHero{padding:20px}
+.shop .acMetrics{gap:10px;font-size:13px}
+}
+@media print{
+body:has(.acProof) *{visibility:hidden}
+body .acProof,body .acProof *{visibility:visible}
+body .acProof{position:absolute;top:0;left:0;width:100%}
+body .acProof button{display:none}
+}
+
+.shop .account .acMetrics button{display:grid;gap:8px;justify-items:center}
+.shop .grid .card .name{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.45;height:2.9em;overflow-wrap:anywhere}
+.shop .acContent h3{overflow-wrap:anywhere}

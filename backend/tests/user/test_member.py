@@ -1,0 +1,57 @@
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.exceptions import ConflictException
+from app.database.dependencies import get_db_engine
+from app.main import app
+from app.repositories.member_repository import Members
+from app.schemas.user.member import Address, Checkout, Revision
+from app.services.user.member_service import digest
+
+
+def test_member_validation_does_not_echo_password():
+    app.dependency_overrides[get_db_engine] = lambda: MagicMock()
+    try:
+        client = TestClient(app, base_url="https://testserver")
+        secret = "invalid-private-input"
+        path = "/api/v1/user/auth/login"
+        result = client.post(path, json={"email": "x", "password": secret})
+        assert result.status_code == 400
+        result = client.post(path, headers={"X-Omni-Request": "1"},
+                             json={"email": "x", "password": secret})
+        assert result.status_code == 422
+        assert secret not in result.text
+    finally:
+        app.dependency_overrides.pop(get_db_engine, None)
+
+
+def test_session_lookup_only_binds_digest():
+    db = MagicMock()
+    token = "session-token"
+    Members(db).identify(digest(token))
+    assert db.execute.call_args.args[1]["token"] != token
+    assert "expires_at>UNIX_TIMESTAMP()" in str(db.execute.call_args.args[0])
+
+
+def test_wrong_user_and_stale_revision():
+    db = MagicMock()
+    repo = Members(db)
+    repo.uid = 2
+    with pytest.raises(ConflictException):
+        repo.advance(Revision(user_id=1, revision=2))
+    db.execute.assert_not_called()
+    db.execute.return_value.rowcount = 0
+    with pytest.raises(ConflictException):
+        repo.advance(Revision(user_id=2, revision=2))
+
+
+def test_price_mismatch_cannot_place_order():
+    db = MagicMock()
+    db.execute.return_value.all.return_value = [(97, 1, 26500)]
+    body = Checkout(user_id=1, revision=0, amount=1,
+                    address=Address(recipient="홍길동", zip="12345", street="서울", detail=""))
+    with pytest.raises(ConflictException):
+        Members(db).checkout(body)
+    assert db.execute.call_count == 1

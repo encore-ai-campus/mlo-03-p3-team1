@@ -6,7 +6,7 @@ export default createRouter({
   routes: [
     ...(import.meta.env.MODE === 'admin'
       ? [{ path: '/', redirect: { name: 'network' } }]
-      : [{ path: '/', name: 'home', component: () => import('../stores/views/BeautyShop.vue') }]),
+      : [{ path: '/', name: 'home', component: () => import('../stores/views/StoreFront.vue') }]),
     { path: '/server', component: () => import('../views/home/ServerNumber.vue') },
     ...(import.meta.env.MODE === 'user' ? [] : [{
       path: '/admin',
