@@ -11,7 +11,7 @@ import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
 import { useSearch } from '../services/search'
-import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, categories, rememberProducts, buyLimit, fetchStock, createStockTracker } from '../services/catalog'
+import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, fetchStock, createStockTracker } from '../services/catalog'
 import { storeLocation, useStockRequest } from '../services/store_stock'
 import '../styles/shop.css'
 import '../styles/play.css'
@@ -161,7 +161,10 @@ function checkStock(value = '') {
 }
 const ageGroups = {'10대':'패치|틴트','20대':'립|색조|메이크업','30대':'세럼|에센스','40대':'보습|탄력','50대 이상':'크림|탄력'}
 const age=ref(''), area=ref('')
+// 목록 메뉴 중 열려 있는 것만 보여 준다. (닫힌 메뉴는 catalog.js의 pausedMenus)
+const listMenus=['전체 상품','랭킹','신상품','세일'].filter(name=>!pausedMenus.has(name))
 function lucky(){
+  if(pausedMenus.has('뷰티 추천')) return
   const pool=products.filter(p=>(!age.value || new RegExp(ageGroups[age.value]).test(p.keywords)) &&
     (area.value==='' || quantity(p.id,area.value)>0))
   const others=pool.filter(p=>p.id!==current.value.id)
@@ -366,6 +369,11 @@ function show(page,p=current.value,value='',hash=''){
 }
 watch(()=>route.fullPath,()=>{
   const params = Object.fromEntries(Object.entries(route.query).filter(([, value]) => typeof value === 'string'))
+  // 닫힌 메뉴 주소(즐겨찾기·공유 링크)는 목록이면 전체 상품, 추천이면 홈으로 돌린다.
+  if(pausedMenus.has(params.list) || pausedMenus.has(params.page)){
+    router.replace({path:'/',query:pausedMenus.has(params.list)?{list:'전체 상품'}:{}})
+    return
+  }
   menuOpen.value=false
   tool.value=''
   selectedBrands.value=[]
@@ -566,7 +574,7 @@ watch(stockView,view=>{
         </button>
         <button @mouseenter="menuOpen=false" @focus="menuOpen=false" :class="{active:!panel && view==='home'}" @click="browse()">홈</button>
         <button
-          v-for="name in ['전체 상품', '랭킹', '신상품', '세일']"
+          v-for="name in listMenus"
           :class="{ active: view === name }"
           :key="name"
           @click="browse(name)"
@@ -574,7 +582,7 @@ watch(stockView,view=>{
           {{ name }}
         </button>
         <button @click="show('브랜드관')">브랜드관</button>
-        <button class="lucky" @click="lucky">뷰티 추천</button>
+        <button v-if="!pausedMenus.has('뷰티 추천')" class="lucky" @click="lucky">뷰티 추천</button>
         <button class="recent" @click="show('최근 본 상품')">최근 본 상품 <Icon name="next"/></button>
 
       </nav>
@@ -600,7 +608,7 @@ watch(stockView,view=>{
                 ><br />{{ hero[3] }}
               </h1>
               <p>{{ hero[4] }}</p>
-              <button @click="slide===0 ? browse('세일') : search(hero[5])">지금 보러가기 <Icon name="arrow" /></button>
+              <button @click="hero[5]==='세일' ? browse('세일') : search(hero[5])">지금 보러가기 <Icon name="arrow" /></button>
             </div>
             </section></Transition>
             <div class="pager">
@@ -960,7 +968,7 @@ watch(stockView,view=>{
         <template v-if="panel === '장바구니' || panel === '주문서'">
           <div v-if="!basket.length" class="empty">
             <h3>장바구니가 비어 있어요.</h3><p>지금 인기 있는 상품부터 둘러보세요.</p>
-            <button class="primary" @click="browse('전체 상품')">제품 둘러보기</button><button class="acBtn" @click="browse('랭킹')">인기 상품 보기</button>
+            <button class="primary" @click="browse('전체 상품')">제품 둘러보기</button><button v-if="!pausedMenus.has('랭킹')" class="acBtn" @click="browse('랭킹')">인기 상품 보기</button>
           </div>
           <template v-else>
             <div v-for="p in basket" :key="p.id" class="line">
