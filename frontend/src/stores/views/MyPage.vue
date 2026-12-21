@@ -3,8 +3,9 @@ import ProfileEditor from '../components/ProfileEditor.vue'
 import AddressLookup from '../components/AddressLookup.vue'
 import {regionalStores} from '../services/regions'
 import { computed, ref, watch } from 'vue'
-import { products, byId, stores, quantity, gyeonggiCities } from '../services/catalog'
-import { sections, faq } from '../services/account'
+import { byId, stores, quantity, gyeonggiCities } from '../services/catalog'
+import { sections } from '../services/account'
+import { useSearch } from '../services/search'
 import OrderDetail from './OrderDetail.vue'
 import OrderHistory from './OrderHistory.vue'
 import Icon from '../components/ShopIcon.vue'
@@ -30,10 +31,17 @@ const term=ref('')
 const category=ref('')
 const region=ref('')
 const city=ref('')
-const results=computed(()=>{
-  const q=term.value.trim().replaceAll(' ','').toLowerCase()
-  return q.length>=2?products.filter(p=>(p.brand+p.name).toLowerCase().replaceAll(' ','').includes(q)).slice(0,40):[]
-})
+const topic = computed(() => props.page === '상품 Q&A 내역')
+const {results: productIds, pending: searchingProducts, failed: productsFailed,
+  hasMore: moreProducts, loadMore: loadProducts, retry: retryProducts} =
+  useSearch('search/products', () => {
+    const q = term.value.trim()
+    return topic.value && !product.value && q.replaceAll(' ', '').length >= 2
+      ? { q, include_categories: false, sort: 'id' } : null
+  }, 200)
+const results = computed(() => productIds.value.map(id => byId[id]).filter(Boolean))
+const {results: faq, pending: searchingFaq, failed: faqFailed, retry: retryFaq} =
+  useSearch('search/faq', () => props.page === '고객센터' ? { q: filter.value.trim() } : null, 150)
 watch(()=>props.account.questions.length,(n,old)=>{
   if(n>old)subject.value=message.value=term.value=category.value=''
   if(n>old)product.value=null
@@ -43,9 +51,16 @@ const edit = ref(-1)
 const confirmed = ref(false)
 
 const maxStores=ref(50)
-const matching=computed(()=>(regionalStores[region.value]||[]).filter(b=>(!city.value||b.city===city.value)&&(b.name+b.code).toLowerCase().replaceAll(' ','').includes(filter.value.trim().toLowerCase().replaceAll(' ','')))
-  .sort((a,b)=>Number(account.value.favorites.includes(b.i))-Number(account.value.favorites.includes(a.i))) )
-const topic = computed(() => props.page === '상품 Q&A 내역')
+const {results: storeIds, pending: searchingStores, failed: storesFailed,
+  hasMore: moreStores, loadMore: loadStores, retry: retryStores} =
+  useSearch('search/stores', () => props.page === '관심 매장 관리' && region.value && filter.value.trim()
+    ? { q: filter.value.trim(), region: region.value, city: city.value, page_size: 50 } : null, 200)
+const matching = computed(() => {
+  const stores = (regionalStores[region.value] || []).filter(b => !city.value || b.city === city.value)
+  const matches = new Set(storeIds.value)
+  return stores.filter(b => !filter.value.trim() || matches.has(b.i))
+    .sort((a,b)=>Number(account.value.favorites.includes(b.i))-Number(account.value.favorites.includes(a.i)))
+})
 const questions = computed(() => account.value.questions.filter(q => (q.product != null) === topic.value))
 const metrics = computed(() => [
   ['주문/배송 조회', props.orders.filter(o=>!o.cancelled).length],
@@ -86,15 +101,17 @@ function favorite(i) {
   </section>
   <section v-else-if="page==='고객센터'" class="acSupport">
     <div class="acHero"><div><h3>무엇을 도와드릴까요?</h3>
-      <input type="search" aria-label="자주 묻는 질문 검색" placeholder="주문, 배송, 반품 등으로 검색" v-model="filter"></div>
+      <input type="search" aria-label="자주 묻는 질문 검색" placeholder="주문, 배송, 반품 등으로 검색" maxlength="100" v-model="filter"></div>
       <div class="acFilters"><button @click="$emit('go','1:1 문의내역')">1:1 문의</button>
       <button @click="$emit('go','상품 Q&A 내역')">상품 Q&A</button></div>
     </div>
     <h3>자주 묻는 질문</h3>
-    <details v-for="[q,a] in faq.filter(row=>row.join(' ').includes(filter.trim()))" :key="q">
+    <details v-for="[q,a] in faq" :key="q">
       <summary>{{q}}</summary><p>{{a}}</p>
     </details>
-    <p v-if="!faq.some(row=>row.join(' ').includes(filter.trim()))">일치하는 질문이 없습니다.</p>
+    <p v-if="searchingFaq" role="status">질문을 검색하고 있어요.</p>
+    <p v-else-if="faqFailed" role="alert">질문 검색에 실패했어요. <button class="acBtn" @click="retryFaq">다시 시도</button></p>
+    <p v-else-if="!faq.length">일치하는 질문이 없습니다.</p>
   </section>
   <section v-else class="account">
     <aside>
@@ -180,13 +197,16 @@ function favorite(i) {
         <label v-if="region==='경기'">시 선택<select v-model="city" @change="maxStores=50">
           <option value="">전체 시</option><option v-for="v in gyeonggiCities" :key="v">{{v}}</option>
         </select></label>
-        <input v-if="region" type="search" v-model="filter" placeholder="지역, 매장명 또는 ST 코드로 검색">
-        <p v-if="region&&!matching.length">해당 권역에 일치하는 매장이 없어요.</p>
-        <div class="acLine" v-for="{name:v,i,code} in matching.slice(0,maxStores)" :key="i">
+        <input v-if="region" type="search" v-model="filter" maxlength="100" placeholder="지역, 매장명 또는 ST 코드로 검색">
+        <p v-if="searchingStores" role="status">매장을 검색하고 있어요.</p>
+        <p v-else-if="storesFailed" role="alert">매장 검색에 실패했어요. <button class="acBtn" @click="retryStores">다시 시도</button></p>
+        <p v-else-if="region&&!matching.length">해당 권역에 일치하는 매장이 없어요.</p>
+        <div class="acLine" v-for="{name:v,i,code} in filter.trim() ? matching : matching.slice(0,maxStores)" :key="i">
           <button @click="$emit('store',i)">{{v}} · {{code}} {{i===store?'· 선택됨':''}}</button>
           <button class="acBtn" :disabled="i===account.preferred_store_id" :aria-pressed="account.favorites.includes(i)" @click="favorite(i)">{{i===account.preferred_store_id?'기본 매장':account.favorites.includes(i)?'관심 해제':'관심 등록'}}</button>
         </div>
-        <button v-if="matching.length>maxStores" class="acBtn" @click="maxStores+=50">매장 더 보기</button>
+        <button v-if="moreStores && !searchingStores && !storesFailed" class="acBtn" @click="loadStores">매장 더 보기</button>
+        <button v-else-if="!filter.trim() && matching.length>maxStores" class="acBtn" @click="maxStores+=50">매장 더 보기</button>
       </template>
       <template v-else-if="page==='개인정보 이용·제공 내역'">
         <p>회원 서비스에서 기록된 처리 내역입니다. 외부 제공 내역 조회는 지원하지 않습니다.</p>
@@ -205,10 +225,13 @@ function favorite(i) {
             <option v-for="v in topic?['상품 정보','사용법','성분','재입고','옵션','기타']:['주문','배송','취소','반품','교환','회원','기타']" :key="v">{{v}}</option>
           </select></label>
           <template v-if="topic">
-            <label>문의 상품<input type="search" v-model="term" @input="product=null" placeholder="브랜드 또는 상품명 두 글자 이상 입력"></label>
+            <label>문의 상품<input type="search" v-model="term" maxlength="150" @input="product=null" placeholder="브랜드 또는 상품명 두 글자 이상 입력"></label>
             <div class="suggestions" v-if="!product && term.trim().length>=2">
               <button type="button" v-for="p in results" :key="p.id" @click="product=p.id;term=p.name"><span class="pack" :style="p.photo"></span>{{p.name}}</button>
-              <p v-if="!results.length">일치하는 상품이 없어요.</p>
+              <p v-if="searchingProducts" role="status">상품을 검색하고 있어요.</p>
+              <p v-else-if="productsFailed" role="alert">상품 검색에 실패했어요. <button type="button" class="acBtn" @click="retryProducts">다시 시도</button></p>
+              <p v-else-if="!results.length">일치하는 상품이 없어요.</p>
+              <button v-if="moreProducts && !searchingProducts && !productsFailed" type="button" class="acBtn" @click="loadProducts">상품 더 보기</button>
             </div>
             <p v-if="product">선택 상품 · {{byId[product].name}}</p>
           </template>

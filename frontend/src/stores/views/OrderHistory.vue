@@ -2,6 +2,7 @@
 import {computed,ref} from 'vue'
 import {byId as products} from '../services/catalog'
 import {stages,orderStatus,orderLabel,shortTitle,orderPeriod} from '../services/account'
+import {useSearch} from '../services/search'
 
 const props=defineProps({page:String,orders:Array})
 const emit=defineEmits(['detail'])
@@ -9,9 +10,13 @@ const claims=computed(()=>props.page==='취소/반품/교환 내역')
 const statuses=computed(()=>claims.value?['취소 완료','반품 신청','교환 신청']:[...stages,'취소 완료','반품 신청','교환 신청'])
 const preset=ref(1)
 const start=ref(''),end=ref(''),keyword=ref(''),status=ref('전체')
-const query=ref({})
+const query=ref(null)
 function search(){
-  query.value={start:start.value,end:end.value,keyword:keyword.value.trim().toLowerCase(),status:status.value}
+  query.value={
+    ...(start.value ? {start:start.value} : {}),
+    ...(end.value ? {end:end.value} : {}),
+    keyword:keyword.value.trim(),status:status.value,claims:claims.value,page_size:20,
+  }
 }
 function setPeriod(months){
   preset.value=months
@@ -23,16 +28,9 @@ if(props.page!=='마이페이지'){
   setPeriod(1)
   search()
 }
-const list=computed(()=>props.orders.filter(order=>{
-  if(claims.value&&!order.cancelled&&!order.claim)return false
-  if(props.page==='마이페이지')return true
-  const {start,end,keyword,status}=query.value
-  const {day,number}=orderLabel(order)
-  const date=day.replaceAll('.','-')
-  if((start&&date<start)||(end&&date>end)||(status!=='전체'&&orderStatus(order)!==status))return false
-  return !keyword||number.includes(keyword)||String(order.id)===keyword||
-    Object.keys(order.items).some(id=>products[id]?.name.toLowerCase().includes(keyword))
-}))
+const {results, total, pending, failed, hasMore, loadMore, retry} =
+  useSearch('auth/orders/search', () => query.value)
+const list=computed(()=>props.page==='마이페이지' ? props.orders : results.value)
 const first=o=>products[Object.keys(o.items)[0]]
 const money=n=>n.toLocaleString('ko-KR')+'원'
 function openOrder(id){
@@ -71,8 +69,10 @@ function openOrder(id){
       </div>
       <button class="orderSearchSubmit">조회</button>
     </form>
-    <p class="acEmpty" v-if="!list.length">{{page}}에 표시할 내역이 없습니다.</p>
-    <div v-else class="orderScroll">
+    <p v-if="pending" role="status">주문 내역을 조회하고 있어요.</p>
+    <p v-else-if="failed" role="alert">주문 내역 조회에 실패했어요. <button class="acBtn" @click="retry">다시 시도</button></p>
+    <p v-else-if="!list.length" class="acEmpty">{{page}}에 표시할 내역이 없습니다.</p>
+    <div v-if="list.length" class="orderScroll">
       <table class="orderTable">
         <thead><tr><th>주문일자</th><th>상품</th><th>수량</th><th>주문금액</th><th>상태</th></tr></thead>
         <tbody v-for="o in list" :key="o.id">
@@ -92,5 +92,6 @@ function openOrder(id){
         </tbody>
       </table>
     </div>
+    <button v-if="hasMore && !pending && !failed" class="acBtn" @click="loadMore">주문 더 보기 · {{list.length}} / {{total}}</button>
   </div>
 </template>

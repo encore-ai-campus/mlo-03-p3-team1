@@ -41,6 +41,14 @@ def login(engine, old, data):
         return token, repo.read()
 
 
+def search_orders(engine, token, criteria):
+    with engine.begin() as connection:
+        repo = Members(connection)
+        if not repo.identify(digest(token)):
+            raise Unauthorized("다시 로그인해 주세요.")
+        return repo.search_order_ids(criteria)
+
+
 def session(engine, token, body=None, operation=None):
     try:
         with engine.begin() as connection:
