@@ -1,11 +1,12 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { along, lanes, loadHighways, national, provinces, sites, truckSprite } from './cartography'
+import { along, laneFor, loadHighways, national, provinces, siteFor, truckSprite } from './cartography'
 import { detailTiles } from './detail_tiles'
-import { direction, findPlace, regionOf, regions } from './routes'
+import { direction } from './routes'
+import { areaOf, palette } from './warehouse'
 import terrainUrl from './terrain.webp'
 
-const props = defineProps(['region', 'places', 'trips', 'selected', 'speed', 'focus', 'progress', 'filtered'])
+const props = defineProps(['region', 'places', 'trips', 'selected', 'speed', 'focus', 'progress', 'filtered','quantities'])
 const emit = defineEmits(['select', 'region', 'track'])
 const root = ref()
 const base = ref()
@@ -31,10 +32,10 @@ const labels = computed(() => {
   if (props.focus) return [props.focus.from, props.focus.to]
   if (props.filtered && props.places.length === 1) return props.places
   if (props.region || props.filtered) return props.places.filter(p => p.id === props.selected?.id || p.id === props.region?.hub)
-  return regions.map(r => findPlace(r.hub))
+  return props.places.filter(p => p.id === areaOf(p)?.hub)
 })
-function locate(id) {
-  const [x, y] = sites.get(id)
+function locate(p) {
+  const [x, y] = siteFor(p)
   const v = view.value
   return { left: v.x + x*v.k + 'px', top: v.y + y*v.k + 'px' }
 }
@@ -62,8 +63,8 @@ function fit(animate = true) {
   const usable = width - (small.value ? 60 : 450)
   minScale = Math.min(usable / Math.abs(national[1][0]-national[0][0]),
     (height-55) / Math.abs(national[1][1]-national[0][1]))
-  const points = props.focus ? lanes.get(props.focus.vehicle).points
-    : props.region ? props.region.ids.map(id => sites.get(id)) : national
+  const points = props.focus ? laneFor(props.focus).points
+    : props.region && props.places.length ? props.places.map(siteFor) : national
   const xs = points.map(p => p[0])
   const ys = points.map(p => p[1])
   const dx = Math.max(...xs) - Math.min(...xs)
@@ -127,7 +128,7 @@ function draw() {
   ctx.lineWidth = Math.min(2,.7*k**.38)/k
   if (highways && !detailed) ctx.stroke(highways)
   for (const t of shown()) {
-    const path = lanes.get(t.vehicle).path
+    const path = laneFor(t).path
     const outgoing = direction(t,props.selected) === '출고'
     ctx.lineWidth = (props.focus ? 6 : 3.8)/k
     ctx.strokeStyle = '#10291eb8'
@@ -139,16 +140,22 @@ function draw() {
   if (props.region || props.filtered) {
     for (const p of props.places) {
       if (labels.value.includes(p)) continue
-      const [a,b] = sites.get(p.id)
+      const [a,b] = siteFor(p)
       const store = p.id.startsWith('ST')
-      ctx.fillStyle = store ? '#ff9879' : '#6af5f5'
+      ctx.fillStyle = palette[p.status] ?? palette['미집계']
       ctx.strokeStyle = '#12222e'
       ctx.lineWidth = (store ? 1 : 2)/k
       ctx.beginPath()
-      if (store) ctx.arc(a,b,Math.min(5,2.2+k*.3)/k,0,Math.PI*2)
+      if (store) ctx.arc(a,b,Math.min(8,3.5+k*.45)/k,0,Math.PI*2)
       else ctx.rect(a-5/k,b-5/k,10/k,10/k)
       ctx.fill()
       ctx.stroke()
+      if (k >= 7 && p.status !== '정상') {
+        ctx.fillStyle = '#121c30'
+        ctx.font = 'bold ' + 11/k + 'px sans-serif'
+        ctx.textAlign = 'center'
+        ctx.fillText({'재고 부족':'↓','재고 과잉':'↑','배송 지연':'!'}[p.status] ?? '·', a, b+3.5/k)
+      }
     }
   }
   ctx.restore()
@@ -167,7 +174,7 @@ function drawFleet() {
   moving = []
   const captions = []
   for (const t of shown()) {
-    const lane = lanes.get(t.vehicle)
+    const lane = laneFor(t)
     if (!props.focus && lane.length*k < 36) continue
     const seed = Number(t.vehicle.slice(3))
     const d = (props.progress ?? ((seed*.618 + elapsed/Math.max(8,lane.length/13)) % 1)) * lane.length
@@ -257,11 +264,26 @@ function vehicleAt([x,y]) {
   return moving.find(m => Math.hypot(m.px-x,m.py-y)<12 ||
     (Math.abs(m.px-x)<12 && Math.abs(m.py-16-y)<9))?.t
 }
+const hoveredSite = shallowRef(null)
+function siteAt([a,b]) {
+  const {x,y,k} = view.value
+  if (props.region || props.filtered) {
+    let best = 10
+    let target
+    for (const p of props.places) {
+      const [u,v] = siteFor(p)
+      const d = Math.hypot(a-x-u*k,b-y-v*k)
+      if (d < best) { best = d; target = p }
+    }
+    return target
+  }
+}
 function drag(e) {
   const p = local(e)
   const prev = pointers.get(e.pointerId)
   if (!prev) {
-    inspected.value = vehicleAt(p)
+    hoveredSite.value = siteAt(p)
+    inspected.value = hoveredSite.value ? null : vehicleAt(p)
     const region = hit(p)
     if (hover !== region) { hover = region; draw() }
     return
@@ -279,17 +301,8 @@ function up(e) {
   pointers.delete(e.pointerId)
   if (dragged || e.type === 'pointercancel') return
   const [a,b] = local(e)
-  const {x,y,k} = view.value
-  if (props.region || props.filtered) {
-    let best = 10
-    let target
-    for (const p of props.places) {
-      const [u,v] = sites.get(p.id)
-      const d = Math.hypot(a-x-u*k,b-y-v*k)
-      if (d < best) { best = d; target = p }
-    }
-    if (target) return emit('select',target.id)
-  }
+  const target = siteAt([a,b])
+  if (target) return emit('select',target.id)
   const car = vehicleAt([a,b])
   if (car) return emit('track',car)
   const region = hit([a,b])
@@ -300,12 +313,13 @@ watch(() => props.progress, drawFleet)
 watch(() => props.focus, () => fit())
 watch(() => [props.places,props.trips,props.selected], () => {
   inspected.value = null
+  hoveredSite.value = null
   draw()
 })
 watch(() => props.selected, p => {
   if (!p || !props.region || props.focus || p.id === props.region.hub) return
   const [cx,cy] = center()
-  const [a,b] = sites.get(p.id)
+  const [a,b] = siteFor(p)
   const k = Math.max(view.value.k, p.id.startsWith('ST') ? 10 : 2)
   move({x:cx-a*k,y:cy-b*k,k})
 })
@@ -342,15 +356,19 @@ defineExpose({fit})
     <canvas ref="base" />
     <canvas ref="traffic" aria-label="전국 물류 지도. 권역과 거점은 목록에서도 선택할 수 있습니다."
       @pointerdown="down" @pointermove="drag" @pointerup="up" @pointercancel="up"
-      @pointerleave="hover=null; inspected=null; draw()" @wheel.prevent="zoom(Math.exp(-$event.deltaY*.0015),local($event),false)" />
-    <button v-for="p in labels" :key="p.id" :style="locate(p.id)" :aria-label="p.name"
+      @pointerleave="hover=null; inspected=null; hoveredSite=null; draw()" @wheel.prevent="zoom(Math.exp(-$event.deltaY*.0015),local($event),false)" />
+    <button v-for="p in labels" :key="p.id" :style="{...locate(p), '--state':palette[p.status]}" :aria-label="p.name+' · '+p.status"
       :class="['pin',p.id,{detail:region || focus, chosen:p.id===selected?.id && region, store:p.id.startsWith('ST'), depot:!p.id.startsWith('DC')}]"
       @click="emit('select',p.id)">
       <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true">
         <path d="M2 8 12 2 22 8V21H18V10H6V21H2ZM8 12H16V14H8ZM8 16H16V18H8ZM8 20H16V22H8Z"/>
       </svg>
-      <span v-if="focus || !region || p.id===selected?.id || places.length===1"><b v-if="!region">{{regionOf(p.id).name}}</b>{{p.name}}</span>
+      <span v-if="focus || !region || p.id===selected?.id || places.length===1"><b v-if="!region">{{areaOf(p).name}}</b>{{p.name}}<em>{{p.status}} {{quantities?.has(p.id) ? "· "+quantities.get(p.id)+"개" : ""}}</em></span>
     </button>
+    <div v-if="hoveredSite" class="site-info" :style="locate(hoveredSite)">
+      {{hoveredSite.name}} <b :style="{color:palette[hoveredSite.status]}">{{hoveredSite.status}}</b>
+      <span v-if="quantities?.has(hoveredSite.id)"> · {{quantities.get(hoveredSite.id)}}개</span>
+    </div>
     <div v-if="highlighted && progress == null" class="route-info">
       <b>{{direction(highlighted,selected)}} · {{highlighted.vehicle}}</b>
       {{highlighted.from.name}} → {{highlighted.to.name}}
@@ -374,6 +392,7 @@ defineExpose({fit})
 </template>
 
 <style scoped>
+.site-info {position:absolute;z-index:3;pointer-events:none;transform:translate(-50%,calc(-100% - 14px));background:#081522f5;color:white;font-size:13px;border-radius:6px;padding:9px;white-space:nowrap}
 .route-info {position:absolute;bottom:27px;left:60%;transform:translateX(-50%);padding:12px;background:#081521f5;color:white;border-radius:8px;pointer-events:none;z-index:2;font-size:14px;width:max-content;max-width:45%}
 .route-info b {color:#a6d4ff;margin-right:8px}
 @media(max-width:859px){.route-info{left:50%;max-width:92%}}
@@ -396,6 +415,8 @@ canvas:active {cursor:grabbing}
 .pin.detail.chosen {z-index:1}
 .atlas .pin.depot {background:#6af5f5;box-shadow:0 0 0 3px #6af5f566}
 .atlas .pin.store {background:#ff9879;box-shadow:0 0 0 3px #ff987966}
+.atlas .pin.pin {background:var(--state);box-shadow:0 0 0 4px #06132199,0 0 0 6px var(--state);color:#091827}
+.pin em {display:block;color:var(--state);font-style:normal;font-size:12px;font-weight:700}
 .nav-tools {position:absolute;right:24px;top:25px;display:grid;gap:4px}
 .nav-tools svg {margin-bottom:14px}
 .nav-tools button {width:42px;height:42px;padding:0;background:#07171fec;border:1px solid #ffffff35;font-size:22px;display:grid;place-items:center}
