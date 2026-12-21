@@ -1,0 +1,37 @@
+// 관리자 주문 관리 API 호출과 단계 표시 규칙. 토큰은 메모리에만 두고 저장하지 않는다.
+export const stages = ['주문 접수', '상품 준비 중', '배송 중', '배송 완료']
+export const FINAL_STAGE = stages.length - 1
+
+export function stageLabel(order) {
+  if (order.claim_type === '취소') return '취소 완료'
+  if (order.claim_type) return `${order.claim_type} 신청`
+  return stages[order.stage] ?? '-'
+}
+
+export function canAdvance(order) {
+  return !order.claim_type && order.stage < FINAL_STAGE
+}
+
+async function request(path, token, body) {
+  const response = await fetch('/api/v1/admin/orders' + path, {
+    method: body ? 'POST' : 'GET',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Token': token },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15000),
+  })
+  let json = null
+  try { json = await response.json() } catch {}
+  if (!response.ok) throw new Error(json?.error?.message || '주문 서비스에 연결하지 못했습니다.')
+  return json.data
+}
+
+export function listOrders(token, stage) {
+  const query = new URLSearchParams({ limit: '100' })
+  if (stage !== '') query.set('stage', String(stage))
+  return request('?' + query, token)
+}
+
+export function advanceOrder(token, order) {
+  return request(`/${order.order_id}/stage`, token, { expected_stage: order.stage })
+}

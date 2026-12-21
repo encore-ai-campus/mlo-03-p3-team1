@@ -70,3 +70,22 @@ def test_direct_checkout_keeps_cart_and_uses_database_price():
     assert "FROM products" in statements[0]
     assert not any("cart_items" in sql for sql in statements)
     assert db.execute.call_args_list[2].args[1]["price"] == 15000
+
+
+def test_member_request_applies_elapsed_order_progress_for_own_orders(monkeypatch, fake_engine):
+    from app.services.user import member_service
+    calls = []
+    monkeypatch.setattr(Members, "identify", lambda self, token: setattr(self, "uid", 5) or 5)
+    monkeypatch.setattr(Members, "read", lambda self: {"user_id": self.uid})
+    monkeypatch.setattr(member_service.order_repository, "progress_by_elapsed_time",
+                        lambda conn, interval, user_id=None: calls.append(user_id))
+    assert member_service.session(fake_engine, "token") == {"user_id": 5}
+    assert calls == [5]
+
+
+def test_guest_session_does_not_touch_orders(monkeypatch, fake_engine):
+    from app.services.user import member_service
+    monkeypatch.setattr(Members, "identify", lambda self, token: None)
+    monkeypatch.setattr(member_service.order_repository, "progress_by_elapsed_time",
+                        lambda *args, **kwargs: pytest.fail("비회원 요청은 주문을 갱신하지 않는다"))
+    assert member_service.session(fake_engine, "") is None
