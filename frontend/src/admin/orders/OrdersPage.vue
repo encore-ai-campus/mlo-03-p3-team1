@@ -1,9 +1,8 @@
 <script setup>
 import { ref } from 'vue'
+import { adminToken as token } from '../shared/admin_api'
 import { advanceOrder, canAdvance, canResolve, claimStatuses, listOrders, orderTime, resolveClaim, stageLabel, stages } from './order_api'
 
-// 관리자 인증 구현 전 임시 토큰. 새로고침하면 다시 입력한다.
-const token = ref('')
 const stage = ref('')
 const claimStatus = ref('')
 const orders = ref([])
