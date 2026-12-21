@@ -127,11 +127,31 @@ def test_cancel_restores_stock_and_refunds_but_return_does_not():
     repo.uid = 1
     repo.claim(Claim(user_id=1, revision=0, order=7, action="주문 취소"))
     assert len(db.find("UPDATE product_stock")) == 1 and "s.quantity + i.quantity" in db.find("UPDATE product_stock")[0][0]
-    assert db.find("UPDATE order_payments")[0][1] == {"uid": 1, "oid": 7}
+    assert db.find("UPDATE order_payments")[0][1] == {"oid": 7}
+    # 취소는 신청 즉시 완료 상태로 기록한다.
+    insert = db.find("INSERT INTO order_claims")[0][1]
+    assert (insert["kind"], insert["status"], insert["cancel"]) == ("취소", "완료", True)
     db.calls.clear()
     db.stage = 3
     repo.claim(Claim(user_id=1, revision=0, order=7, action="반품"))
     assert [sql.split()[0] for sql, _ in db.calls] == ["SELECT", "INSERT"]
+    # 반품·교환은 관리자 처리를 기다리는 신청 상태로 남고 재고·결제는 그대로다.
+    assert (db.calls[1][1]["kind"], db.calls[1][1]["status"]) == ("반품", "신청")
+
+
+@pytest.mark.parametrize("claim_type, claim_status, cancelled, claim", [
+    (None, None, False, None),
+    ("취소", "완료", True, None),
+    ("반품", "신청", False, "반품 신청"),
+    ("반품", "완료", False, "반품 완료"),
+    ("교환", "거절", False, "교환 거절"),
+    ("교환", None, False, "교환 신청"),  # 상태 칼럼이 없던 이전 데이터
+])
+def test_order_claim_label_includes_processing_status(claim_type, claim_status, cancelled, claim):
+    from app.repositories.member_repository import order_with_claim
+    order = order_with_claim({"id": 7, "claim_type": claim_type, "claim_status": claim_status})
+    assert (order["cancelled"], order["claim"]) == (cancelled, claim)
+    assert "claim_type" not in order and "claim_status" not in order
 
 
 def test_member_request_applies_elapsed_order_progress_for_own_orders(monkeypatch, fake_engine):

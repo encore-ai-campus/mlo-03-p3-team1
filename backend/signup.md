@@ -52,9 +52,22 @@ checkout과 direct-checkout은 주문 상품의 온라인 재고(product_stock.q
 결제대행 연동 전까지 모의 결제를 씁니다. checkout 본문의 method(카드·계좌이체·간편결제, 생략 시 카드)를 받아
 항상 승인하고 order_payments에 결제수단, 무작위 승인번호 12자리, 금액을 남깁니다. 카드번호 등은 받지도 저장하지도 않습니다.
 주문 취소(claim의 "주문 취소")는 주문 수량만큼 재고를 되돌리고 refunded_at에 환불 시각을 기록합니다.
-반품·교환은 관리자 처리 기능이 생기기 전까지 재고와 결제를 바꾸지 않습니다.
+반품·교환은 신청만으로는 재고와 결제를 바꾸지 않고, 아래 관리자 처리에서 반품 완료 시 반영합니다.
 상품 목록·검색·상품 상세 집계(/products/{id}/stats)는 stock(온라인 재고)을 함께 보내고, 화면은 품절 상품의 구매를 막습니다.
 
 적용 순서: 이 기능을 배포하기 전에 승인을 받아 공유 DB에 sql/modules/order_payments.sql을 한 번 적용합니다.
 세션 조회도 order_payments를 읽으므로, 테이블 없이 배포하면 로그인 후 회원 API가 실패합니다.
 검증은 SHOW CREATE TABLE order_payments 로 확인합니다. 되돌릴 때는 이전 애플리케이션으로 복귀하며, 테이블은 남겨도 됩니다.
+
+## 취소·반품·교환 처리
+
+order_claims.status는 신청·완료·거절이고 processed_at은 처리 시각입니다. 주문 취소는 신청 즉시 완료이며 재고 복원과 환불이 함께 일어납니다.
+반품·교환은 신청 상태로 남고, 관리자가 POST /api/v1/admin/orders/{order_id}/claim 에 {"decision": "완료" 또는 "거절"}을 보내 처리합니다.
+반품 완료는 회수 확인으로 보고 재고를 되돌리고 모의 결제를 환불합니다. 교환 완료는 회수한 상품을 다시 넣고 같은 상품을 보내므로 재고가 그대로입니다.
+거절은 재고와 결제를 바꾸지 않습니다. 이미 처리된 신청은 409(CLAIM_ALREADY_RESOLVED), 취소 건은 409(CLAIM_NOT_RESOLVABLE), 신청이 없으면 404입니다.
+GET /api/v1/admin/orders 는 claim_status(신청·완료·거절)로 거를 수 있고, 관리자 화면 /admin/orders에서도 처리합니다.
+회원 화면은 "반품 신청·반품 완료·반품 거절"처럼 처리 상태를 표시하고, 주문 검색 status에도 같은 값을 씁니다.
+
+적용 순서: 이 기능을 배포하기 전에 승인을 받아 공유 DB에 sql/modules/order_claim_status.sql을 한 번 적용합니다.
+칼럼 추가와 함께 기존 취소 건을 완료로 바꿉니다. 회원 주문 조회가 status를 읽으므로 칼럼 없이 배포하면 로그인 후 회원 API가 실패합니다.
+이전 애플리케이션은 새 칼럼을 쓰지 않으므로 칼럼을 먼저 추가해도 영향이 없습니다. 검증은 SHOW COLUMNS FROM order_claims 로 확인합니다.

@@ -186,3 +186,32 @@ test('관리자 주문 시각은 시간대 없는 DB 값을 UTC로 보고 한국
   assert.match(expected, /오후 4:22/)
   assert.equal(orderTime('2026-12-21T16:22:43+09:00'), expected)
 })
+
+test('주문 관리는 반품·교환 처리 상태를 표시하고 신청 상태만 처리 버튼을 보여준다', async () => {
+  const { canAdvance, canResolve, stageLabel } = await import('../src/admin/orders/order_api.js')
+  assert.equal(stageLabel({ stage: 3, claim_type: '반품', claim_status: '완료' }), '반품 완료')
+  assert.equal(stageLabel({ stage: 3, claim_type: '교환', claim_status: '거절' }), '교환 거절')
+  assert.equal(stageLabel({ stage: 0, claim_type: '취소', claim_status: '완료' }), '취소 완료')
+  assert.ok(canResolve({ claim_type: '반품', claim_status: '신청' }))
+  assert.ok(canResolve({ claim_type: '교환' }))
+  assert.ok(!canResolve({ claim_type: '반품', claim_status: '완료' }))
+  assert.ok(!canResolve({ claim_type: '취소', claim_status: '완료' }))
+  assert.ok(!canResolve({ claim_type: null, stage: 1 }))
+  assert.ok(!canAdvance({ claim_type: '교환', claim_status: '완료', stage: 3 }))
+})
+
+test('클레임 처리는 주문별 claim 경로에 결정만 보내고 목록은 처리 상태로 거른다', async () => {
+  const { listOrders, resolveClaim } = await import('../src/admin/orders/order_api.js')
+  const calls = []
+  const original = globalThis.fetch
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, options.method, options.body])
+    return { ok: true, json: async () => ({ data: [] }) }
+  }
+  try {
+    await resolveClaim('t', { order_id: 9 }, '거절')
+    await listOrders('t', '', '신청')
+  } finally { globalThis.fetch = original }
+  assert.deepEqual(calls[0], ['/api/v1/admin/orders/9/claim', 'POST', '{"decision":"거절"}'])
+  assert.equal(calls[1][0], '/api/v1/admin/orders?limit=100&claim_status=%EC%8B%A0%EC%B2%AD')
+})

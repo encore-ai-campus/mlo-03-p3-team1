@@ -3,8 +3,18 @@ from secrets import token_hex
 from sqlalchemy import bindparam, text
 
 from ..common.search import literal_contains_pattern, split_keywords
+from . import order_repository
 from .catalog_repository import read_products
 from ..core.exceptions import ConflictException, InvalidRequestException
+
+
+def order_with_claim(row):
+    """주문 행의 클레임(claim_type·claim_status)을 화면용 cancelled·claim으로 바꾼다.
+    취소는 cancelled로, 반품·교환은 "반품 신청"·"교환 완료"·"반품 거절"처럼 상태를 붙여 보낸다."""
+    data = dict(row)
+    kind, status = data.pop("claim_type"), data.pop("claim_status", None) or "신청"
+    return dict(data, items={}, prices={}, cancelled=kind == "취소",
+                claim=f"{kind} {status}" if kind and kind != "취소" else None)
 
 
 class Members:
@@ -59,13 +69,11 @@ class Members:
                            FROM users WHERE user_id=:uid""").mappings().one()
         orders = {}
         for row in self.rows("""
-            SELECT o.order_id AS id,o.created_at AS date,o.stage,o.amount,c.claim_type
+            SELECT o.order_id AS id,o.created_at AS date,o.stage,o.amount,c.claim_type,c.status AS claim_status
             FROM orders o LEFT JOIN order_claims c USING(user_id,order_id)
             WHERE o.user_id=:uid ORDER BY o.order_id DESC
         """):
-            claim = row.pop("claim_type")
-            orders[row["id"]] = dict(row, items={}, prices={}, cancelled=claim == "취소",
-                                     claim=claim+" 신청" if claim and claim != "취소" else None)
+            orders[row["id"]] = order_with_claim(row)
         for oid, pid, qty, price in self.run("""
             SELECT order_id,product_id,quantity,unit_price FROM order_items WHERE user_id=:uid
         """):
@@ -125,7 +133,7 @@ class Members:
               AND (:end IS NULL OR DATE(DATE_ADD(o.created_at, INTERVAL 9 HOUR)) <= :end)
               AND (:status = '전체' OR :status = CASE
                   WHEN c.claim_type = '취소' THEN '취소 완료'
-                  WHEN c.claim_type IS NOT NULL THEN CONCAT(c.claim_type, ' 신청')
+                  WHEN c.claim_type IS NOT NULL THEN CONCAT(c.claim_type, ' ', c.status)
                   WHEN o.stage = 1 THEN '상품 준비 중'
                   WHEN o.stage = 2 THEN '배송 중'
                   WHEN o.stage = 3 THEN '배송 완료'
@@ -136,16 +144,14 @@ class Members:
         params = {**criteria.model_dump(), "keyword": keyword, "offset": criteria.offset,
                   **{f"word{i}": literal_contains_pattern(word) for i, word in enumerate(words)}}
         total = self.run("SELECT COUNT(*) " + source, **params).scalar_one()
-        rows = self.run("""SELECT o.order_id AS id, o.created_at AS date, o.stage, o.amount, c.claim_type
+        rows = self.run("""SELECT o.order_id AS id, o.created_at AS date, o.stage, o.amount, c.claim_type,
+                   c.status AS claim_status
         """ + source + """
             ORDER BY o.order_id DESC LIMIT :page_size OFFSET :offset
         """, **params).mappings().all()
         orders = {}
         for row in rows:
-            data = dict(row)
-            claim = data.pop("claim_type")
-            orders[data["id"]] = dict(data, items={}, prices={}, cancelled=claim == "취소",
-                                      claim=claim + " 신청" if claim and claim != "취소" else None)
+            orders[row["id"]] = order_with_claim(row)
         if orders:
             query = text("""
                 SELECT order_id, product_id, quantity, unit_price FROM order_items
@@ -247,16 +253,16 @@ class Members:
                             FOR UPDATE""", oid=data.order).scalar()
         if stage not in ((0, 1) if data.action == "주문 취소" else (3,)):
             raise InvalidRequestException("주문 상태를 확인해 주세요.")
-        self.run("""INSERT INTO order_claims(user_id,order_id,claim_type) VALUES(:uid,:oid,:kind)""",
-                 oid=data.order, kind=data.action.replace("주문 ", ""))
-        if data.action == "주문 취소":
+        cancel = data.action == "주문 취소"
+        # 취소는 신청 즉시 완료, 반품·교환은 관리자가 완료·거절로 처리한다.
+        self.run("""INSERT INTO order_claims(user_id,order_id,claim_type,status,processed_at)
+                    VALUES(:uid,:oid,:kind,:status,IF(:cancel,CURRENT_TIMESTAMP,NULL))""",
+                 oid=data.order, kind=data.action.replace("주문 ", ""),
+                 status="완료" if cancel else "신청", cancel=cancel)
+        if cancel:
             # 클레임은 주문당 하나(PK)라 위 INSERT가 중복 취소를 막고, 재고 복원·환불은 한 번만 일어난다.
-            # 반품·교환은 관리자 처리 기능이 생기면 회수 확인 후 재고에 반영한다.
-            self.run("""UPDATE product_stock s JOIN order_items i ON i.product_id = s.product_id
-                        SET s.quantity = s.quantity + i.quantity
-                        WHERE i.user_id=:uid AND i.order_id=:oid""", oid=data.order)
-            self.run("""UPDATE order_payments SET refunded_at=CURRENT_TIMESTAMP
-                        WHERE user_id=:uid AND order_id=:oid AND refunded_at IS NULL""", oid=data.order)
+            order_repository.restore_stock(self.db, data.order)
+            order_repository.refund_payment(self.db, data.order)
 
     def review(self, data):
         if data.remove:
