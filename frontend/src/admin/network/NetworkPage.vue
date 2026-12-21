@@ -66,7 +66,7 @@ const to = ref('')
 const speed = ref(matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1)
 const tab = ref('거점')
 const focus = ref(null)
-const mode = ref((route.query.facility || route.query.area) ? '지도' : '주행')
+const mode = ref('지도')
 const driving = ref(null)
 const unavailable = ref(false)
 function follow(trip) {
