@@ -1,6 +1,7 @@
 from sqlalchemy import bindparam, text
 
-from ..common.search import literal_contains_pattern
+from ..common.search import literal_contains_pattern, split_keywords
+from .catalog_repository import read_products
 from ..core.exceptions import ConflictException, InvalidRequestException
 
 
@@ -88,6 +89,17 @@ class Members:
 
     def search_order_ids(self, criteria):
         keyword = criteria.keyword.strip().lower()
+        words = split_keywords(criteria.keyword)
+        # 단어마다 주문번호 또는 주문 상품의 브랜드+상품명(대소문자·띄어쓰기 무시) 중 하나와 일치해야 한다(AND).
+        word_match = " AND ".join(f"""(
+                  CONCAT(
+                      DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 9 HOUR), '%Y%m%d%H%i%s'),
+                      '-', LPAD(o.order_id, GREATEST(6, CHAR_LENGTH(o.order_id)), '0')
+                  ) LIKE :word{i} ESCAPE '!' OR EXISTS (
+                      SELECT 1 FROM order_items i JOIN products p USING(product_id)
+                      WHERE i.user_id = o.user_id AND i.order_id = o.order_id
+                        AND LOWER(REPLACE(CONCAT_WS('', p.brand_name, p.product_name), ' ', '')) LIKE :word{i} ESCAPE '!'
+                  ))""" for i in range(len(words))) or "TRUE"
         source = """
             FROM orders o LEFT JOIN order_claims c USING(user_id,order_id)
             WHERE o.user_id = :uid
@@ -102,17 +114,10 @@ class Members:
                   WHEN o.stage = 3 THEN '배송 완료'
                   ELSE '주문 완료'
               END)
-              AND (:keyword = '' OR CAST(o.order_id AS CHAR) = :keyword OR CONCAT(
-                  DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 9 HOUR), '%Y%m%d%H%i%s'),
-                  '-', LPAD(o.order_id, GREATEST(6, CHAR_LENGTH(o.order_id)), '0')
-              ) LIKE :pattern ESCAPE '!' OR EXISTS (
-                  SELECT 1 FROM order_items i JOIN products p USING(product_id)
-                  WHERE i.user_id = o.user_id AND i.order_id = o.order_id
-                    AND LOWER(p.product_name) LIKE :pattern ESCAPE '!'
-              ))
+              AND (:keyword = '' OR CAST(o.order_id AS CHAR) = :keyword OR (""" + word_match + """))
         """
-        params = {**criteria.model_dump(), "keyword": keyword, "pattern": literal_contains_pattern(keyword),
-                  "offset": criteria.offset}
+        params = {**criteria.model_dump(), "keyword": keyword, "offset": criteria.offset,
+                  **{f"word{i}": literal_contains_pattern(word) for i, word in enumerate(words)}}
         total = self.run("SELECT COUNT(*) " + source, **params).scalar_one()
         rows = self.run("""SELECT o.order_id AS id, o.created_at AS date, o.stage, o.amount, c.claim_type
         """ + source + """
@@ -134,6 +139,10 @@ class Members:
             ):
                 orders[order_id]["items"][product_id] = quantity
                 orders[order_id]["prices"][product_id] = unit_price
+            # 화면이 첫 화면 카탈로그 없이도 상품명·이미지를 그리도록 주문 상품 정보를 함께 보낸다.
+            info = {p["id"]: p for p in read_products(self.db, [pid for o in orders.values() for pid in o["items"]])}
+            for order in orders.values():
+                order["products"] = [info[pid] for pid in order["items"] if pid in info]
         return criteria.result(list(orders.values()), total)
 
     def preferences(self, data):

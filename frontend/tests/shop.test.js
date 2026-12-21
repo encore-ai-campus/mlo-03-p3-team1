@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compileScript, parse } from 'vue/compiler-sfc'
-import { categories, products, byId, storeList, storeRegions, gyeonggiCities, quantity, nearestStores, installCatalog } from '../src/stores/services/catalog.js'
+import { categories, products, byId, storeList, storeRegions, gyeonggiCities, quantity, nearestStores, installCatalog, rememberProducts } from '../src/stores/services/catalog.js'
 import {orderStatus} from '../src/stores/services/account.js'
 
 test('쇼핑몰 초기 화면에 필요한 메뉴와 상품 필터 상태가 선언되어 있다', () => {
@@ -59,6 +59,25 @@ test('목록 위치와 무관하게 상품 ID와 복수 카테고리를 유지�
   assert.equal(byId[97].sale,20)
   assert.deepEqual(byId[97].paths.map(p=>p.sub),categories[0].subs)
   assert.equal(byId[0],undefined)
+})
+
+test('검색 응답의 최신 상품 정보로 기존 상품을 갱신하고 새 상품을 추가한다',()=>{
+  const before=byId[97]
+  const found=rememberProducts([
+    {id:97,category:11,price:5000,list:10000,brand:'A',name:'B2',links:[{category:12,position:3}]},
+    {id:98,category:12,price:7000,list:7000,brand:'C',name:'D',links:[]},
+    {id:99,category:404,price:1,list:1,brand:'E',name:'F',links:[]},
+  ])
+  assert.deepEqual(found.map(p=>p.id),[97,98])
+  assert.equal(found[0],before)
+  assert.equal(byId[97].name,'B2')
+  assert.equal(byId[97].sale,50)
+  assert.deepEqual(byId[97].paths.map(p=>[p.sub,p.rank]),[['치크',3],['립',99999]])
+  assert.equal(byId[97].links,undefined)
+  assert.equal(byId[98].group,0)
+  assert.equal(products.length,2)
+  assert.equal(byId[99],undefined)
+  assert.deepEqual(rememberProducts([98,12345]).map(p=>p.id),[98])
 })
 
 test('주문과 클레임 상태를 구분한다',()=>{

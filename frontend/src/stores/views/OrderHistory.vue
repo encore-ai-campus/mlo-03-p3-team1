@@ -1,6 +1,6 @@
 <script setup>
 import {computed,ref} from 'vue'
-import {byId as products} from '../services/catalog'
+import {byId as products, rememberProducts} from '../services/catalog'
 import {stages,orderStatus,orderLabel,shortTitle,orderPeriod} from '../services/account'
 import {useSearch} from '../services/search'
 
@@ -29,7 +29,11 @@ if(props.page!=='마이페이지'){
   search()
 }
 const {results, total, pending, failed, hasMore, loadMore, retry} =
-  useSearch('auth/orders/search', () => query.value)
+  useSearch('auth/orders/search', () => query.value, 0, orders => {
+    // 주문 상품 정보를 최신 값으로 반영해, 첫 화면 이후 바뀌거나 추가된 상품도 이름·이미지가 보이게 한다.
+    orders.forEach(order => rememberProducts(order.products))
+    return orders
+  })
 const list=computed(()=>props.page==='마이페이지' ? props.orders : results.value)
 const first=o=>products[Object.keys(o.items)[0]]
 const money=n=>n.toLocaleString('ko-KR')+'원'

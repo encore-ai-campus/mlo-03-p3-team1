@@ -43,15 +43,20 @@ def catalog_engine():
             category_id INTEGER PRIMARY KEY, parent_id INTEGER, category_name TEXT NOT NULL)"""))
         conn.execute(text("""CREATE TABLE products (
             product_id INTEGER PRIMARY KEY, category_id INTEGER NOT NULL, brand_name TEXT NOT NULL,
-            product_name TEXT NOT NULL, list_price INTEGER NOT NULL, sale_price INTEGER NOT NULL, flags TEXT)"""))
+            product_name TEXT NOT NULL, list_price INTEGER NOT NULL, sale_price INTEGER NOT NULL, flags TEXT,
+            review_count INTEGER, image_url TEXT)"""))
         conn.execute(text("""CREATE TABLE product_category_links (
             product_id INTEGER, category_id INTEGER, display_rank INTEGER)"""))
+        conn.execute(text("CREATE TABLE reviews (product_id INTEGER)"))
+        conn.execute(text("CREATE TABLE wishlists (product_id INTEGER)"))
         conn.execute(text("""INSERT INTO product_categories VALUES
             (100, NULL, '스킨케어'), (103, 100, '크림'), (1100, NULL, '더모 코스메틱'), (1101, 1100, '바디케어')"""))
         conn.execute(text("""INSERT INTO products VALUES
-            (1, 103, '라운드랩', '독도 수분 크림 80ml', 20000, 15000, '쿠폰,증정'),
-            (2, 103, 'Torriden', 'DIVE-IN 세럼 100%_A', 20000, 20000, NULL),
-            (3, 1101, '피지오겔', '데일리 바디 로션', 18000, 9000, '오늘드림')"""))
+            (1, 103, '라운드랩', '독도 수분 크림 80ml', 20000, 15000, '쿠폰,증정', 10, 'https://image.example/1.jpg'),
+            (2, 103, 'Torriden', 'DIVE-IN 세럼 100%_A', 20000, 20000, NULL, NULL, NULL),
+            (3, 1101, '피지오겔', '데일리 바디 로션', 18000, 9000, '오늘드림', 0, NULL)"""))
+        conn.execute(text("INSERT INTO reviews VALUES (1), (1)"))
+        conn.execute(text("INSERT INTO wishlists VALUES (1)"))
         conn.execute(text("INSERT INTO product_category_links VALUES (1, 103, 1), (1, 1101, 2), (3, 1101, 1)"))
     app.dependency_overrides[get_db_engine] = lambda: engine
     yield engine
@@ -61,7 +66,7 @@ def catalog_engine():
 def product_ids(client, q, **params):
     response = client.get("/api/v1/user/search/products", params={"q": q, "sort": "id", **params})
     assert response.status_code == 200
-    return response.json()["data"]["items"]
+    return [item["id"] for item in response.json()["data"]["items"]]
 
 
 def test_product_search_matches_every_word_across_fields(client, catalog_engine):
@@ -81,6 +86,22 @@ def test_product_search_includes_flags_and_categories_only_when_requested(client
     assert product_ids(client, "증정", include_categories=False) == []
     assert product_ids(client, "크림", include_categories=False) == [1]
     assert product_ids(client, "로션", sort="sale") == [3]
+
+
+def test_product_search_returns_current_product_info(client, catalog_engine):
+    data = client.get("/api/v1/user/search/products", params={"q": "라운드랩"}).json()["data"]
+    assert data["total"] == 1
+    assert data["items"] == [{
+        "id": 1, "category": 103, "brand": "라운드랩", "name": "독도 수분 크림 80ml",
+        "list": 20000, "price": 15000, "reviews": 12, "likes": 1,
+        "image": "https://image.example/1.jpg", "flags": "쿠폰,증정",
+        "links": [{"category": 103, "position": 1}, {"category": 1101, "position": 2}],
+    }]
+    # 검색 이후 DB가 바뀌면 다음 검색은 바뀐 값을 그대로 돌려준다.
+    with catalog_engine.begin() as conn:
+        conn.execute(text("UPDATE products SET sale_price = 12000, product_name = '독도 크림 리뉴얼' WHERE product_id = 1"))
+    item = client.get("/api/v1/user/search/products", params={"q": "라운드랩"}).json()["data"]["items"][0]
+    assert (item["price"], item["name"]) == (12000, "독도 크림 리뉴얼")
 
 
 def test_store_search_pages_are_consistent_with_shopping_store_codes(client):
@@ -113,3 +134,73 @@ def test_order_search_rejects_missing_session_and_reversed_dates(client, fake_en
     endpoint = "/api/v1/user/auth/orders/search"
     assert client.get(endpoint, params={"keyword": "토너"}).status_code == 401
     assert client.get(endpoint, params={"start": "2026-12-21", "end": "2026-12-20"}).status_code == 422
+
+
+class RecordedResult:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def scalar_one(self):
+        return self.rows
+
+    def mappings(self):
+        return self
+
+    def all(self):
+        return self.rows
+
+    def __iter__(self):
+        return iter(self.rows)
+
+
+class RecordingConnection:
+    # 주문 검색 SQL은 MariaDB 전용 함수(DATE_ADD ... INTERVAL, LPAD)를 써서 SQLite로 실행할 수 없다.
+    # 실행된 SQL과 파라미터를 기록하고 SQL 종류별로 준비한 결과를 돌려준다.
+    def __init__(self):
+        self.calls = []
+
+    def execute(self, statement, params):
+        sql = str(statement)
+        self.calls.append((sql, params))
+        if sql.lstrip().startswith("SELECT COUNT(*)"):
+            return RecordedResult(1)
+        if "FROM orders o" in sql:
+            return RecordedResult([{"id": 7, "date": "2026-12-21", "stage": 0, "amount": 15000, "claim_type": None}])
+        if "FROM order_items" in sql:
+            return RecordedResult([(7, 1, 2, 15000), (7, 404, 1, 1000)])
+        if "FROM product_category_links" in sql:
+            return RecordedResult([{"id": 1, "category": 103, "position": 1}])
+        if "FROM products" in sql:
+            return RecordedResult([{"id": 1, "category": 103, "brand": "라운드랩", "name": "독도 크림"}])
+        raise AssertionError(sql)
+
+
+def test_order_search_matches_every_word_and_returns_product_info():
+    from app.repositories.member_repository import Members
+    from app.schemas.user.member import OrderSearch
+
+    connection = RecordingConnection()
+    repo = Members(connection)
+    repo.uid = 3
+    result = repo.search_order_ids(OrderSearch(keyword="라운드 랩 독도%"))
+    sql, params = connection.calls[0]
+    assert (params["keyword"], params["word0"], params["word1"], params["word2"]) == (
+        "라운드 랩 독도%", "%라운드%", "%랩%", "%독도!%%")
+    assert "LIKE :word2 ESCAPE '!'" in sql and "CONCAT_WS('', p.brand_name, p.product_name)" in sql
+    order = result["items"][0]
+    assert result["total"] == 1 and order["items"] == {1: 2, 404: 1}
+    # 상품 테이블에 없는 상품(404)은 상품 정보 없이 주문 품목만 남는다.
+    assert order["products"] == [{"id": 1, "category": 103, "brand": "라운드랩", "name": "독도 크림",
+                                  "links": [{"category": 103, "position": 1}]}]
+
+
+def test_order_search_without_keyword_skips_word_conditions():
+    from app.repositories.member_repository import Members
+    from app.schemas.user.member import OrderSearch
+
+    connection = RecordingConnection()
+    repo = Members(connection)
+    repo.uid = 3
+    repo.search_order_ids(OrderSearch())
+    sql, params = connection.calls[0]
+    assert ":word0" not in sql and "word0" not in params
