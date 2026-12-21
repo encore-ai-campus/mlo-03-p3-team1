@@ -50,6 +50,11 @@ export const campaigns = [
 export const products = []
 export const categories = []
 export const byId = Object.create(null)
+export async function searchProducts(q, signal) {
+  const response = await fetch('/api/v1/user/products/search?q=' + encodeURIComponent(q), {cache:'no-store', signal})
+  if (!response.ok) throw Error('상품을 검색하지 못했습니다.')
+  return new Set((await response.json()).data.ids)
+}
 const normalize = s => s.toLowerCase().replaceAll(' ', '')
 
 export function installCatalog(data) {

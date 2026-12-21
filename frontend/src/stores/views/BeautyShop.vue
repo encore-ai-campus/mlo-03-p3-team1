@@ -10,7 +10,7 @@ import {accountPages,orderLabel} from '../services/account'
 import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
-import { products, byId, stores, storeList as branches, storeRegions, gyeonggiCities, stations, quantity, nearestStores, campaigns, categories } from '../services/catalog'
+import { products, byId, stores, storeList as branches, storeRegions, gyeonggiCities, stations, quantity, nearestStores, campaigns, categories, searchProducts } from '../services/catalog'
 import '../styles/shop.css'
 import '../styles/play.css'
 import '../styles/experience.css'
@@ -182,12 +182,28 @@ const match = (p, s) => p.keywords.includes(key(s))
 const rank = p => Math.min(...p.paths.map(c=>c.rank))
 const limit=ref(40)
 watch([view,term,group,sub,sort,()=>route.fullPath],()=>limit.value=40)
+const searchIds=ref(null), searchStatus=ref(''), searchRetry=ref(0)
+watch([term,searchRetry],([value],_,cleanup)=>{
+  const q=value.trim()
+  searchIds.value=null
+  searchStatus.value=q?'loading':''
+  if(!q) return
+  const controller=new AbortController()
+  cleanup(()=>controller.abort())
+  searchProducts(q,controller.signal).then(ids=>{
+    searchIds.value=ids
+    searchStatus.value=''
+  }).catch(()=>{
+    if(!controller.signal.aborted) searchStatus.value='error'
+  })
+},{immediate:true})
+const runSearch=()=>searchRetry.value++
 const filtered = computed(() => products.filter(
     (p) =>
       hasTool(p) && (view.value!=='세일'||p.price<p.list) &&
       (group.value < 0 || p.paths.some(c=>c.group===group.value && (!sub.value || c.sub===sub.value))) &&
       (!route.query.brand || p.brand === route.query.brand) &&
-      match(p, term.value) &&
+      (!term.value.trim() || Boolean(searchIds.value?.has(p.id))) &&
       (view.value !== '찜한 상품' || likes.value.includes(p.id)),
   ))
 const availableBrands=computed(()=>[...new Set(filtered.value.map(p=>p.brand))].sort((a,b)=>a.localeCompare(b,'ko')))
@@ -624,8 +640,10 @@ async function place() {
       </div>
       <button class="acBtn more" v-if="view!=='home' && limit<listing.length" @click="limit+=40">상품 더 보기 · {{limit}} / {{listing.length}}</button>
       <div class="empty" v-if="!listing.length">
-        {{ view === '찜한 상품' ? '아직 찜한 상품이 없어요.' : '조건에 맞는 상품이 없어요.'
-        }}<button class="primary" @click="browse('전체 상품')">전체 상품 보기</button>
+        <template v-if="searchStatus==='loading'">상품을 검색하고 있어요.</template>
+        <template v-else-if="searchStatus==='error'">상품을 검색하지 못했어요.<button class="primary" @click="runSearch">다시 시도</button></template>
+        <template v-else>{{ view === '찜한 상품' ? '아직 찜한 상품이 없어요.' : '조건에 맞는 상품이 없어요.'
+        }}<button class="primary" @click="browse('전체 상품')">전체 상품 보기</button></template>
       </div>
 </template>
 <section v-else class="sheet wide" :class="{productPage:panel==='상품 상세'}">

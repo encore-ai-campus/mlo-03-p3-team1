@@ -34,3 +34,45 @@ def read_stats(connection, pid):
         FROM products p WHERE p.product_id=:pid
     """), {"pid":pid}).mappings().first()
     return dict(row) if row else None
+
+
+SEARCH_TERM_LIMIT = 10
+
+
+def _compact(column):
+    # 화면 검색과 같이 대소문자와 띄어쓰기를 무시하고 비교한다.
+    return f"REPLACE(LOWER(COALESCE({column}, '')), ' ', '')"
+
+
+def _term_condition(name):
+    like = f" LIKE :{name} ESCAPE '!'"
+    return f"""(
+        {_compact('p.product_name')}{like}
+        OR {_compact('p.brand_name')}{like}
+        OR {_compact('p.flags')}{like}
+        OR EXISTS (
+            SELECT 1 FROM product_categories c
+            LEFT JOIN product_categories g ON g.category_id = c.parent_id
+            WHERE (c.category_id = p.category_id OR c.category_id IN (
+                SELECT category_id FROM product_category_links WHERE product_id = p.product_id))
+              AND ({_compact('c.category_name')}{like} OR {_compact('g.category_name')}{like})
+        )
+    )"""
+
+
+def search_product_ids(connection, keyword):
+    """상품명·브랜드·혜택 표시·진열 분류(대분류/소분류) 중 하나에 검색어가 들어 있는 상품 ID를 돌려준다.
+
+    공백으로 나눈 검색어는 모두 일치해야 한다(AND). 각 단어는 서로 다른 항목에서 일치해도 된다.
+    """
+    terms = [t.lower() for t in keyword.split()][:SEARCH_TERM_LIMIT]
+    if not terms:
+        return []
+    params = {}
+    conditions = []
+    for i, term in enumerate(terms):
+        escaped = term.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        params[f"t{i}"] = f"%{escaped}%"
+        conditions.append(_term_condition(f"t{i}"))
+    sql = "SELECT p.product_id AS id FROM products p WHERE " + " AND ".join(conditions) + " ORDER BY p.product_id"
+    return [row.id for row in connection.execute(text(sql), params)]
