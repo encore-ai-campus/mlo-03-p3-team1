@@ -35,7 +35,13 @@ class Preferences(Revision):
     addresses: list[Address] = Field(max_length=100)
 
 
+class DirectItem(BaseModel):
+    id: PositiveInt
+    quantity: int = Field(ge=1, le=20)
+
+
 class Checkout(Revision):
+    direct: DirectItem | None = None
     address: Address
     amount: PositiveInt
 
@@ -53,7 +59,21 @@ class Review(Revision):
     remove: bool = False
 
 
+class Profile(Revision):
+    name: str = Field(max_length=24)
+    age: int | None = Field(default=None, ge=1, le=120)
+    gender: Literal["여성", "남성", "기타"] | None = None
+    preferred_store_id: Store | None = None
+
+
+class PasswordChange(Revision):
+    current: SecretStr = Field(max_length=128)
+    new_password: SecretStr = Field(min_length=15, max_length=128)
+
+
 class Inquiry(Revision):
+    category: Literal["주문", "배송", "취소", "반품", "교환", "회원", "기타",
+                      "상품 정보", "사용법", "성분", "재입고", "옵션"] | None = None
     product: PositiveInt | None
     title: str = Field(min_length=1, max_length=80)
     body: str = Field(min_length=1, max_length=1000)

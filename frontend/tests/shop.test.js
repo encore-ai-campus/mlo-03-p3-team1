@@ -55,3 +55,22 @@ test('주문과 클레임 상태를 구분한다',()=>{
   assert.equal(orderStatus({stage:3,claim:'교환 신청'}),'교환 신청')
   assert.equal(orderStatus({cancelled:true}),'취소 완료')
 })
+
+import {orderLabel,shortTitle} from '../src/stores/services/account.js'
+import {regionalStores,nearest} from '../src/stores/services/regions.js'
+
+test('주문번호는 한국 시각과 ID를 유지하며 긴 제목은 20자로 자른다',()=>{
+  assert.deepEqual(orderLabel({date:'2026-12-21T15:01:02',id:4}),
+    {day:'2026.12.22',number:'20261222000102-000004'})
+  assert.equal(shortTitle('12345678901234567890가',4),'12345678901234567890... 외 3건')
+  assert.equal(shortTitle('크림',1),'크림')
+})
+
+test('8개 권역에 모든 매장이 한 번씩만 포함된다',()=>{
+  const areas=Object.values(regionalStores)
+  assert.equal(areas.length,8)
+  assert.equal(areas.flat().length,1360)
+  assert.equal(new Set(areas.flat().map(s=>s.i)).size,1360)
+  assert.equal(nearest(37.53752,127.07915),1)
+  assert.equal(nearest(0,0),null)
+})

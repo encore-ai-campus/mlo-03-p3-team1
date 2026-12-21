@@ -4,7 +4,7 @@ from secrets import token_urlsafe
 from argon2.exceptions import VerifyMismatchError
 from sqlalchemy.exc import IntegrityError
 
-from ...core.exceptions import AppException, ConflictException
+from ...core.exceptions import AppException, ConflictException, InvalidRequestException
 from ...repositories.member_repository import Members
 from ...schemas.user.member import Preferences
 from .auth_service import hasher
@@ -57,6 +57,13 @@ def session(engine, token, body=None, operation=None):
                 return None
             if operation:
                 repo.advance(body)
+                if operation == "password":
+                    verify(repo.current_credentials(), body.current)
+                    value = body.new_password.get_secret_value()
+                    if not value.strip() or value == body.current.get_secret_value():
+                        raise InvalidRequestException("기존과 다른 비밀번호를 입력해 주세요.")
+                    repo.change_password(hasher.hash(value))
+                    return None
                 operation(repo, body)
                 if isinstance(body, Preferences):
                     return {"revision": body.revision + 1}

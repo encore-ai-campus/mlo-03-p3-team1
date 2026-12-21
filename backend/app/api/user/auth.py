@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, Request, Response
 from ...core.exceptions import InvalidRequestException
-from ...schemas.user.member import Withdrawal, Preferences, Inquiry, Claim, Review, Checkout
+from ...schemas.user.member import Profile, PasswordChange, Withdrawal, Preferences, Inquiry, Claim, Review, Checkout
 from ...services.user import member_service
 from ...repositories.member_repository import Members
 from fastapi.exceptions import RequestValidationError
@@ -92,6 +92,14 @@ def checkout(body: Checkout, value: str = Depends(token),
     return ok(data)
 
 
+@router.post("/direct-checkout")
+def direct_checkout(body: Checkout, value: str = Depends(token),
+                    engine: Engine = Depends(get_db_engine)):
+    if not body.direct:
+        raise InvalidRequestException("바로 주문할 상품을 선택해 주세요.")
+    return ok(member_service.session(engine, value, body, Members.checkout))
+
+
 @router.post("/claim")
 def claim(body: Claim, value: str = Depends(token),
              engine: Engine = Depends(get_db_engine)):
@@ -111,3 +119,16 @@ def inquiry(body: Inquiry, value: str = Depends(token),
              engine: Engine = Depends(get_db_engine)):
     data = member_service.session(engine, value, body, Members.inquiry)
     return ok(data)
+
+
+@router.post("/profile")
+def profile(body: Profile, value: str = Depends(token), engine: Engine = Depends(get_db_engine)):
+    return ok(member_service.session(engine, value, body, Members.profile))
+
+
+@router.post("/password")
+def password(body: PasswordChange, response: Response, value: str = Depends(token),
+             engine: Engine = Depends(get_db_engine)):
+    member_service.session(engine, value, body, "password")
+    response.delete_cookie(COOKIE, path="/api/v1/user/auth", secure=True, httponly=True)
+    return ok(message="다시 로그인해 주세요.")
