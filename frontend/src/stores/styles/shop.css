@@ -36,8 +36,8 @@ main:has(.shop){max-width:none;padding:0}
 .shop .mega svg,.shop .title svg,.shop .branch svg:last-child{width:16px}
 .shop .hero{margin-top:24px;border-radius:20px;aspect-ratio:3.08;position:relative;display:flex;align-items:center;background:center/cover no-repeat;overflow:hidden}
 .shop .water{background-image:url('/shop/water.png');background-color:#c1e4ff}
-.shop .lip{background-image:url('/shop/lip.png');background-color:#ffd7df}
-.shop .leaf{background-image:url('/shop/leaf.png');background-color:#e5efdb}
+
+
 .shop .heroText{position:relative;padding-left:7.1%;color:#10283c}
 .shop .kicker{font-size:clamp(13px,1.15vw,17px);font-weight:800;letter-spacing:.09em}
 .shop .kicker span{margin:0 3px;font-weight:500}
@@ -58,7 +58,7 @@ main:has(.shop){max-width:none;padding:0}
 .shop article{position:relative;min-width:0}
 .shop .card{width:100%;display:block;text-align:left}
 .shop .photo{width:100%;aspect-ratio:1;position:relative;background:#f5f5f5;overflow:hidden;border-radius:14px;display:grid;place-items:center;margin-bottom:15px}
-.shop .pack{background-image:url('/shop/goods.png');background-size:400% 400%;width:100%;aspect-ratio:1;transition:transform .25s}
+.shop .pack{width:100%;aspect-ratio:1;transition:transform .25s}
 .shop .photo .pack{width:85%}
 .shop .card:hover .pack{transform:scale(1.04)}
 .shop .photo b{position:absolute;left:0;top:0;border-radius:0 0 12px;background:#162023;color:#fff;font-size:16px;min-width:34px;padding:5px 8px;text-align:center}

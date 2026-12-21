@@ -20,4 +20,4 @@ def get_engine() -> Engine:
         database=settings.db_name,
         query={"charset": "utf8mb4"},
     )
-    return create_engine(url, pool_pre_ping=True, pool_recycle=3600)
+    return create_engine(url, hide_parameters=True, pool_pre_ping=True, pool_recycle=3600)

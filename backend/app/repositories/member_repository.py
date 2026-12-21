@@ -1,0 +1,162 @@
+from sqlalchemy import text
+
+from ..core.exceptions import ConflictException, InvalidRequestException
+
+
+class Members:
+    def __init__(self, connection):
+        self.db = connection
+        self.uid = None
+
+    def run(self, sql, **values):
+        return self.db.execute(text(sql), {"uid": self.uid, **values})
+
+    def rows(self, sql):
+        return [dict(row) for row in self.run(sql).mappings()]
+
+    def find(self, email):
+        return self.run("SELECT user_id,password_hash FROM users WHERE email=:email",
+                        email=email).first()
+
+    def current_credentials(self):
+        return self.run("SELECT user_id,password_hash FROM users WHERE user_id=:uid").first()
+
+    def identify(self, token):
+        self.uid = self.run("""
+            SELECT user_id FROM user_sessions WHERE token_hash=:token
+            AND expires_at>UNIX_TIMESTAMP()
+        """, token=token).scalar()
+        return self.uid
+
+    def start(self, uid, token, old):
+        self.uid = uid
+        self.run("DELETE FROM user_sessions WHERE token_hash=:old OR expires_at<=UNIX_TIMESTAMP()", old=old)
+        self.run("""INSERT INTO user_sessions(user_id,token_hash,expires_at)
+                    VALUES(:uid,:token,UNIX_TIMESTAMP()+28800)""", token=token)
+        self.event("로그인 · 회원 인증")
+
+    def end(self, token):
+        self.run("DELETE FROM user_sessions WHERE token_hash=:token", token=token)
+
+    def withdraw(self):
+        self.run("DELETE FROM users WHERE user_id=:uid")
+
+    def event(self, name):
+        self.run("INSERT INTO user_privacy_events(user_id,event_name) VALUES(:uid,:name)", name=name)
+
+    def advance(self, body):
+        if body.user_id != self.uid or not self.run("""
+            UPDATE users SET revision=revision+1 WHERE user_id=:uid AND revision=:revision
+        """, revision=body.revision).rowcount:
+            raise ConflictException("다른 창에서 변경되었습니다. 새로고침해 주세요.")
+
+    def read(self):
+        user = self.run("""SELECT user_id,email,nickname AS name,revision
+                           FROM users WHERE user_id=:uid""").mappings().one()
+        orders = {}
+        for row in self.rows("""
+            SELECT o.order_id AS id,o.created_at AS date,o.stage,o.amount,c.claim_type
+            FROM orders o LEFT JOIN order_claims c USING(user_id,order_id)
+            WHERE o.user_id=:uid ORDER BY o.order_id DESC
+        """):
+            claim = row.pop("claim_type")
+            orders[row["id"]] = dict(row, items={}, prices={}, cancelled=claim == "취소",
+                                     claim=claim+" 신청" if claim and claim != "취소" else None)
+        for oid, pid, qty, price in self.run("""
+            SELECT order_id,product_id,quantity,unit_price FROM order_items WHERE user_id=:uid
+        """):
+            orders[oid]["items"][pid] = qty
+            orders[oid]["prices"][pid] = price
+        return dict(user, orders=list(orders.values()), **self.saved_items(),
+            questions=self.rows("""SELECT created_at AS date,title,body,answer,product_id AS product
+                                  FROM inquiries WHERE user_id=:uid ORDER BY inquiry_id DESC"""),
+            activity=self.rows("""SELECT created_at AS date,event_name AS event FROM user_privacy_events
+                                 WHERE user_id=:uid ORDER BY event_id DESC"""),
+            reviews=self.rows("""SELECT product_id AS id,order_id AS `order`,stars,body
+                                FROM reviews WHERE user_id=:uid ORDER BY created_at DESC"""))
+
+    def saved_items(self):
+        return dict(
+            cart=dict(self.run("SELECT product_id,quantity FROM cart_items WHERE user_id=:uid").all()),
+            likes=self.run("SELECT product_id FROM wishlists WHERE user_id=:uid").scalars().all(),
+            favorites=self.run("SELECT store_id FROM user_favorite_stores WHERE user_id=:uid").scalars().all(),
+            alerts=self.rows("SELECT product_id AS id,store_id AS store FROM restock_alerts WHERE user_id=:uid"),
+            addresses=self.rows("""SELECT recipient,postcode AS zip,street,detail
+                                  FROM user_addresses WHERE user_id=:uid ORDER BY seq"""),
+        )
+
+    def preferences(self, data):
+        current = self.saved_items()
+        if data.name != self.run("SELECT nickname FROM users WHERE user_id=:uid").scalar():
+            self.run("UPDATE users SET nickname=:name WHERE user_id=:uid", name=data.name)
+            self.event("회원정보 수정")
+        if current["addresses"] != [a.model_dump() for a in data.addresses]:
+            self.run("DELETE FROM user_addresses WHERE user_id=:uid")
+            for seq, address in enumerate(data.addresses):
+                self.run("""INSERT INTO user_addresses(user_id,seq,recipient,postcode,street,detail)
+                            VALUES(:uid,:seq,:recipient,:zip,:street,:detail)""",
+                         seq=seq, **address.model_dump())
+            self.event("배송지 변경")
+        for pid in current["cart"].keys() - data.cart.keys():
+            self.run("DELETE FROM cart_items WHERE user_id=:uid AND product_id=:pid", pid=pid)
+        for pid, qty in data.cart.items():
+            if current["cart"].get(pid) != qty:
+                self.run("""INSERT INTO cart_items(user_id,product_id,quantity) VALUES(:uid,:pid,:qty)
+                            ON DUPLICATE KEY UPDATE quantity=:qty""", pid=pid, qty=qty)
+        for old, new, table, column in (
+            (set(current["likes"]), set(data.likes), "wishlists", "product_id"),
+            (set(current["favorites"]), set(data.favorites), "user_favorite_stores", "store_id"),
+        ):
+            # 테이블 및 컬럼명은 위 고정 목록으로만 결정한다.
+            for key in old-new:
+                self.run(f"DELETE FROM {table} WHERE user_id=:uid AND {column}=:key", key=key)
+            for key in new-old:
+                self.run(f"INSERT INTO {table}(user_id,{column}) VALUES(:uid,:key)", key=key)
+        old = {(a["id"], a["store"]) for a in current["alerts"]}
+        new = {(a.id, a.store) for a in data.alerts}
+        for pid, store in old-new:
+            self.run("""DELETE FROM restock_alerts WHERE user_id=:uid AND product_id=:pid
+                        AND store_id=:store""", pid=pid, store=store)
+        for pid, store in new-old:
+            self.run("""INSERT INTO restock_alerts(user_id,product_id,store_id)
+                        VALUES(:uid,:pid,:store)""", pid=pid, store=store)
+
+    def checkout(self, data):
+        items = self.run("""SELECT product_id,quantity,sale_price FROM cart_items
+                            JOIN products USING(product_id) WHERE user_id=:uid FOR UPDATE""").all()
+        total = sum(qty*price for _, qty, price in items)
+        if not items or total + (3000 if total < 30000 else 0) != data.amount:
+            raise ConflictException("장바구니 또는 가격이 변경됐어요. 새로고침해 주세요.")
+        oid = self.run("""INSERT INTO orders(user_id,amount,recipient,postcode,street,detail)
+                          VALUES(:uid,:amount,:recipient,:zip,:street,:detail)""",
+                       amount=data.amount, **data.address.model_dump()).lastrowid
+        for pid, qty, price in items:
+            self.run("""INSERT INTO order_items(user_id,order_id,product_id,quantity,unit_price)
+                        VALUES(:uid,:oid,:pid,:qty,:price)""", oid=oid, pid=pid, qty=qty, price=price)
+        self.run("DELETE FROM cart_items WHERE user_id=:uid")
+        self.event("주문 접수 · 배송지 이용")
+
+    def claim(self, data):
+        stage = self.run("""SELECT stage FROM orders WHERE user_id=:uid AND order_id=:oid
+                            FOR UPDATE""", oid=data.order).scalar()
+        if stage not in ((0, 1) if data.action == "주문 취소" else (3,)):
+            raise InvalidRequestException("주문 상태를 확인해 주세요.")
+        self.run("""INSERT INTO order_claims(user_id,order_id,claim_type) VALUES(:uid,:oid,:kind)""",
+                 oid=data.order, kind=data.action.replace("주문 ", ""))
+
+    def review(self, data):
+        if data.remove:
+            self.run("""DELETE FROM reviews WHERE user_id=:uid AND order_id=:oid AND product_id=:pid""",
+                     oid=data.order, pid=data.id)
+            return
+        if not self.run("""INSERT INTO reviews(user_id,order_id,product_id,stars,body)
+            SELECT user_id,order_id,product_id,:stars,:body FROM orders
+            JOIN order_items USING(user_id,order_id) LEFT JOIN order_claims USING(user_id,order_id)
+            WHERE user_id=:uid AND order_id=:oid AND product_id=:pid AND stage=3 AND claim_type IS NULL
+            """, oid=data.order, pid=data.id, stars=data.stars, body=data.body).rowcount:
+            raise InvalidRequestException("배송 완료된 주문을 확인해 주세요.")
+
+    def inquiry(self, data):
+        self.run("""INSERT INTO inquiries(user_id,product_id,title,body)
+                    VALUES(:uid,:product,:title,:body)""",
+                 product=data.product, title=data.title, body=data.body)

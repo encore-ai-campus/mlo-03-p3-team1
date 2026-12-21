@@ -2,42 +2,56 @@
 import { ref, computed, watch, onUnmounted } from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 const route=useRoute(),router=useRouter()
+import MyPage from './MyPage.vue'
+import {accountPages} from '../services/account'
+import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
-import { products, stores, campaigns, categories } from '../services/catalog'
+import { products, byId, stores, storeList as branches, stations, quantity, campaigns, categories } from '../services/catalog'
 import '../styles/shop.css'
 import '../styles/play.css'
 
 const money = (n) => n.toLocaleString('ko-KR') + '원'
-const validId = id => Number.isInteger(id) && Boolean(products[id])
+const validId = id => Number.isInteger(id) && Boolean(byId[id])
 const validItems = items => items && typeof items === 'object' && !Array.isArray(items) &&
   Object.entries(items).every(([id,n]) => validId(Number(id)) && String(Number(id)) === id && Number.isInteger(n) && n > 0 && n <= 20)
 function saved(key, fallback) {
   const state = ref(fallback)
   try {
-    const value = JSON.parse(localStorage.getItem('omni:' + key))
+    const value = JSON.parse(localStorage.getItem('omni:products:' + key))
     if (key === 'store' && Number.isInteger(value) && stores[value]) state.value = value
     if (key === 'cart' && validItems(value)) state.value = value
     if (Array.isArray(value)) {
       if (key === 'likes' || key === 'recent') state.value = value.filter(validId)
-      if (key === 'orders') state.value = value.filter(o => validItems(o?.items) && Number.isFinite(o.amount))
     }
   } catch {}
   watch(
     state,
     (v) => {
       try {
-        localStorage.setItem('omni:' + key, JSON.stringify(v))
+        localStorage.setItem('omni:products:' + key, JSON.stringify(v))
       } catch {}
     },
     { deep: true },
   )
   return state
 }
-const likes = saved('likes', []),
-  cart = saved('cart', {}),
-  orders = saved('orders', [])
-const store = saved('store', 0)
+for(const key of ['cart','likes','orders','recent','store']){
+  try { localStorage.removeItem('omni:'+key) } catch {}
+}
+const {user,account,busy,error,cart,likes,orders,action,refresh}=useMember(
+  saved('cart',{}),saved('likes',[]),go,toast)
+function go(page){
+  if(page==='home') browse()
+  else show(page)
+}
+function alertMe(){
+  if(!user.value) return go('로그인')
+  if(!account.value.alerts.some(a=>a.id===current.value.id && a.store===store.value))
+    account.value.alerts.push({id:current.value.id,store:store.value})
+  go('재입고 알림')
+}
+const store = saved('store', branches[0].i)
 const slide = ref(0),
   hero = computed(() => campaigns[slide.value])
 const recent = saved('recent', [])
@@ -48,30 +62,16 @@ function brandShop(name){
 const lookup = ref(''),
   byStore = ref(false)
 const mood = ref('전체')
-const themes = {
-  전체: [22, 0, 24, 23, 3, 25, 26, 2, 4, 7],
-  립: [22, 27, 1, 16],
-  색조: [23, 25, 26, 29, 8],
-  패치: [24, 28],
-  스킨케어: [0, 2, 6, 13, 14],
-  '헤어·바디': [4, 9, 15, 18, 19],
-  '향수·네일': [7, 11, 20, 21],
-}
-const picks = computed(() => themes[mood.value].map((id) => products[id]))
+const themes = {전체:'', 립:'립', 색조:'메이크업', 패치:'패치', 스킨케어:'스킨케어', 헤어:'헤어케어', 향수:'향수'}
+const picks = computed(() => products.filter(p=>match(p,themes[mood.value])).sort((a,b)=>rank(a)-rank(b)).slice(0,10))
 function checkStock(value = '') {
   show('매장 재고 찾기',current.value,value)
 }
-const ageGroups = {
-  '10대':[24,28,22,1,3,29,23],
-  '20대':[22,23,25,26,0,1,27,3],
-  '30대':[0,2,3,6,16,25,7],
-  '40대':[2,0,13,14,6,3,8],
-  '50대 이상':[13,6,0,14,3,4,7],
-}
+const ageGroups = {'10대':'패치|틴트','20대':'립|색조|메이크업','30대':'세럼|에센스','40대':'보습|탄력','50대 이상':'크림|탄력'}
 const age=ref(''), area=ref('')
 function lucky(){
-  const pool=products.filter(p=>(!age.value || ageGroups[age.value].includes(p.id)) &&
-    (area.value==='' || p.stock[area.value]>0))
+  const pool=products.filter(p=>(!age.value || new RegExp(ageGroups[age.value]).test(p.keywords)) &&
+    (area.value==='' || quantity(p.id,area.value)>0))
   const others=pool.filter(p=>p.id!==current.value.id)
   const items=others.length?others:pool
   if(!items.length) return toast('이 조건에 맞는 상품이 없어요.')
@@ -114,17 +114,19 @@ const stockSearch = ref(''),
   notice = ref('')
 const key = (s) => s.toLowerCase().replaceAll(' ', '')
 const match = (p, s) => p.keywords.includes(key(s))
-const rank = (p) => (themes.전체.includes(p.id) ? themes.전체.indexOf(p.id) : 100 + p.id)
+const rank = p => Math.min(...p.paths.map(c=>c.rank))
+const limit=ref(40)
+watch([view,term,group,sub,sort,()=>route.fullPath],()=>limit.value=40)
 const listing = computed(() => {
   const list = products.filter(
     (p) =>
-      (group.value < 0 || p.group === group.value) &&
-      (!sub.value || p.sub === sub.value) &&
+      (view.value!=='세일'||p.price<p.list) &&
+      (group.value < 0 || p.paths.some(c=>c.group===group.value && (!sub.value || c.sub===sub.value))) &&
       (!route.query.brand || p.brand === route.query.brand) &&
       match(p, term.value) &&
       (view.value !== '찜한 상품' || likes.value.includes(p.id)),
   )
-  if (view.value === '랭킹' && sort.value === '인기순') list.sort((a, b) => rank(a) - rank(b))
+  if (sort.value === '인기순') list.sort((a, b) => rank(a) - rank(b))
   if (view.value === '신상품' && sort.value === '신상품순') list.reverse()
   if (sort.value === '낮은 가격순') list.sort((a, b) => a.price - b.price)
   if (sort.value === '높은 가격순') list.sort((a, b) => b.price - a.price)
@@ -135,16 +137,11 @@ const basket = computed(() => products.filter((p) => cart.value[p.id]))
 const count = computed(() => Object.values(cart.value).reduce((a, b) => a + b, 0))
 const total = computed(() => basket.value.reduce((n, p) => n + p.price * cart.value[p.id], 0))
 const shipping = computed(() => (total.value >= 30000 ? 0 : 3000))
-const stations = [
-  ['강남역',37.49794,127.02762],['성수역',37.54458,127.05596],
-  ['홍대입구역',37.55719,126.92447],['잠실역',37.5133,127.1001],
-  ['명동역',37.56095,126.98638],['합정역',37.54958,126.91399]
-]
 const station = computed(()=>stations[store.value])
 const coordinates = computed(() => station.value.slice(1).join(','))
 const rankBox=ref()
 const stockGroup=ref(-1)
-const categoryItems = computed(() => products.filter(p => stockGroup.value < 0 || p.group === stockGroup.value))
+const categoryItems = computed(() => products.filter(p => stockGroup.value < 0 || p.paths.some(c=>c.group === stockGroup.value)))
 const rankedItems = computed(() => [...categoryItems.value]
   .sort((a,b)=>rank(a)-rank(b)).slice(0,6))
 function selectRank(p){
@@ -158,14 +155,20 @@ function selectRank(p){
 const stockItems = computed(() => categoryItems.value.filter(p => match(p, stockSearch.value)))
 const stockRows = ref()
 watch([store, stockItems], () => {
+  if(panel.value==='매장 재고 찾기') limit.value=40
   if (stockRows.value) stockRows.value.scrollTop = 0
 })
 watch(stockItems, (items) => {
   if (panel.value !== '매장 재고 찾기') return
   if (items.length && !items.some((p) => p.id === current.value.id)) current.value = items[0]
 })
+const matchBranch=(b,q)=>key(b.name).includes(key(q)) || key(b.code).includes(key(q))
+watch(branch, q=>{
+  const found=branches.filter(b=>matchBranch(b,q))
+  if(found.length===1) store.value=found[0].i
+})
 const storeList = computed(() =>
-  stores.map((name, i) => ({ name, i })).filter((b) => b.name.includes(branch.value.trim())),
+  branches.filter(b=>matchBranch(b,branch.value)),
 )
 function browse(name = 'home', i = -1, child = '', q = '') {
   router.push({path:'/',query:name==='home'?{}:{list:name,group:i>=0?i:undefined,sub:child||undefined,q:q||undefined}})
@@ -179,9 +182,11 @@ watch(()=>route.fullPath,()=>{
   searching.value=false
   age.value=Object.hasOwn(ageGroups,params.age)?params.age:''
   area.value=stores[Number(params.area)]?params.area:''
-  panel.value=params.page||''
+  panel.value=params.page==='주문 내역'?'주문/배송 조회':params.page||''
+  error.value=''
+  if(panel.value==='개인정보 이용·제공 내역') refresh()
   notice.value=''
-  current.value=products[Number(params.id)]||products[0]
+  current.value=byId[Number(params.id)]||products[0]
   view.value = name
   group.value = categories[i]?i:-1
   sub.value = child
@@ -197,9 +202,9 @@ watch(()=>route.fullPath,()=>{
     branch.value=stockSearch.value=''
     const value=String(params.lookup||'')
   const input = value.trim()
-  if (input && stores.some((name) => name.includes(input))) {
+  if (input && branches.some(b=>matchBranch(b,input))) {
     byStore.value = true
-    store.value = stores.findIndex((name) => name.includes(input))
+    store.value = branches.find(b=>matchBranch(b,input)).i
   } else stockSearch.value = input
 }
   window.scrollTo(0,0)
@@ -259,24 +264,36 @@ async function findAddress() {
     }
   } finally { loading.value=false }
 }
-function place() {
-  if (!validDelivery.value || !count.value) return
-  orders.value.unshift({
-    date: new Date().toLocaleString('ko-KR'),
-    items: { ...cart.value },
-    amount: total.value + shipping.value,
-    cancelled: false,
-  })
-  cart.value = {}
-  recipient.value = postcode.value = address.value = detail.value = ''
-  manual.value=location.protocol==='file:'
-  show('주문 완료')
+function fillAddress(a){
+  recipient.value=a.recipient
+  postcode.value=a.zip
+  address.value=a.street
+  detail.value=a.detail
+}
+watch(()=>user.value?.user_id,()=>{
+  recipient.value=postcode.value=address.value=detail.value=''
+  if(recent.value.length) recent.value=[]
+})
+async function place() {
+  if (!user.value) return go('로그인')
+  if (!validDelivery.value || !count.value || busy.value) return
+  await action('checkout',{address:{recipient:recipient.value,zip:postcode.value,street:address.value,
+    detail:detail.value},amount:total.value+shipping.value},'주문 완료')
+  if(!error.value) recipient.value=postcode.value=address.value=detail.value=''
 }
 </script>
 
 <template>
   <div class="shop">
     <header>
+      <div class="wrap acNav">
+        <button v-if="!user" @click="go('회원가입')">회원가입</button>
+        <button v-if="!user" @click="go('로그인')">로그인</button>
+        <button v-else :disabled="busy" @click="action('logout',{},'home')">로그아웃</button>
+        <button @click="go('주문/배송 조회')">주문배송</button>
+        <button @click="go('고객센터')">고객센터</button>
+        <button @click="checkStock()">엄니도영 매장</button>
+      </div>
       <div class="wrap top">
         <button class="wordmark" aria-label="엄니도영 홈" @click="browse()">
           <svg viewBox="0 0 44 44" width="40" height="40" aria-hidden="true">
@@ -295,9 +312,8 @@ function place() {
           <button aria-label="검색"><Icon name="search" /></button>
         </form>
         <div class="tools">
-          <button aria-label="회원가입" @click="show('회원가입')"><Icon name="join" />회원가입</button>
           <button aria-label="찜한 상품" @click="browse('찜한 상품')"><Icon name="heart" />찜</button>
-          <button aria-label="주문 내역" @click="show('주문 내역')"><Icon name="user" />주문내역</button>
+          <button aria-label="마이페이지" @click="go('마이페이지')"><Icon name="user" />마이페이지</button>
           <button aria-label="장바구니" @click="show('장바구니')">
             <Icon name="bag" />장바구니<b v-if="count">{{ count }}</b>
           </button>
@@ -335,7 +351,7 @@ function place() {
                 ><br />{{ hero[3] }}
               </h1>
               <p>{{ hero[4] }}</p>
-              <button @click="slide===0 ? browse('세일') : hero[0]==='gloss' ? show('상품 상세',products[22]) : search(hero[5])">지금 보러가기 <Icon name="arrow" /></button>
+              <button @click="slide===0 ? browse('세일') : search(hero[5])">지금 보러가기 <Icon name="arrow" /></button>
             </div>
             </section></Transition>
             <div class="pager">
@@ -360,7 +376,7 @@ function place() {
                <button aria-label="재고 검색">재고 조회 <Icon name="search"/></button>
             </form>
             <button class="myStore" @click="checkStock(stores[store])">
-              <span><small>관심 매장 · {{stores[store]}}</small><strong>립글로우 02 <em>{{products[22].stock[store] ? products[22].stock[store]+'개 남음':'품절'}}</em></strong></span>
+              <span><small>선택 매장 · {{stores[store]}}</small><strong>매장 상품 보기 <em>→</em></strong></span>
               <Icon name="next"/>
             </button>
           </section>
@@ -403,16 +419,16 @@ function place() {
         </button>
       </div>
       <div class="grid">
-        <article v-for="(p, i) in view === 'home' ? picks : listing" :key="p.id">
+        <article v-for="(p, i) in view === 'home' ? picks : listing.slice(0,limit)" :key="p.id">
           <button class="card" @click="show('상품 상세', p)">
             <div class="photo">
-              <div class="pack" :class="{ pop: p.pop, soft: p.soft }" :style="p.photo"></div>
+              <div class="pack" :style="p.photo"></div>
               <b v-if="view === 'home' || view === '랭킹'">{{ String(i + 1).padStart(2, '0') }}</b>
             </div>
             <strong>{{ p.brand }}</strong>
             <div class="name">{{ p.name }}</div>
             <div class="price">
-              <em>{{ p.sale }}%</em>{{ money(p.price) }} <del>{{ money(p.list) }}</del>
+              <em v-if="p.sale">{{ p.sale }}%</em>{{ money(p.price) }} <del v-if="p.price < p.list">{{ money(p.list) }}</del>
             </div>
           </button>
           <button
@@ -428,15 +444,22 @@ function place() {
           </button>
         </article>
       </div>
+      <button class="acBtn more" v-if="view!=='home' && limit<listing.length" @click="limit+=40">상품 더 보기 · {{limit}} / {{listing.length}}</button>
       <div class="empty" v-if="!listing.length">
         {{ view === '찜한 상품' ? '아직 찜한 상품이 없어요.' : '조건에 맞는 상품이 없어요.'
         }}<button class="primary" @click="browse('전체 상품')">전체 상품 보기</button>
       </div>
 </template>
-<section v-else class="sheet" :class="{wide:['상품 상세','최근 본 상품','브랜드관','뷰티 추천','매장 재고 찾기'].includes(panel),productPage:panel==='상품 상세'}">
+<section v-else class="sheet" :class="{wide:accountPages.includes(panel)||['상품 상세','최근 본 상품','브랜드관','뷰티 추천','매장 재고 찾기'].includes(panel),productPage:panel==='상품 상세'}">
 <div class="crumb"><button @click="browse()">홈</button> / <template v-if="panel==='상품 상세'"><button @click="browse(categories[current.group].name,current.group)">{{categories[current.group].name}}</button> / <button @click="browse(categories[current.group].name,current.group,current.sub)">{{current.sub}}</button></template><template v-else>{{panel}}</template></div>
-<h2 v-if="panel!=='매장 재고 찾기' && panel!=='상품 상세'">{{panel}}</h2>
-      <SignupForm v-if="panel==='회원가입'" @home="browse()" />
+<h2 v-if="(!accountPages.includes(panel) || ['로그인','고객센터'].includes(panel)) && panel!=='매장 재고 찾기' && panel!=='상품 상세'">{{panel}}</h2>
+      <MyPage v-if="accountPages.includes(panel)" :key="panel+(user?.user_id||'')" :page="panel"
+        :account="account" :orders="orders" :likes="likes" :count="count" :store="store"
+        :current="current" :user="user" :busy="busy" :error="error"
+        @go="go" @like="like" @store="store=$event" @product="show('상품 상세',$event)"
+        @login="(email,password)=>action('login',{email,password},'마이페이지')"
+        @withdraw="password=>action('withdraw',{password},'home')" @action="action" />
+      <SignupForm v-if="panel==='회원가입'" @home="go('로그인')" />
       <div v-if="menu" class="mega">
         <section v-for="(c, i) in categories" :key="c.name">
           <button @click="browse(c.name, i)">{{ c.name }} <Icon name="next" /></button>
@@ -446,12 +469,13 @@ function place() {
         </section>
       </div>
         <div class="brands" v-if="panel==='브랜드관'">
-          <button class="row store" v-for="brand in brands" :key="brand" @click="brandShop(brand)"><span class="pack" :class="{pop:item.pop,soft:item.soft}" :style="item.photo" v-for="item in [products.find(p=>p.brand===brand)]" :key="item.id"></span>{{brand}}<Icon name="next"/></button>
+          <button class="row store" v-for="brand in brands.slice(0,limit)" :key="brand" @click="brandShop(brand)"><span class="pack" :style="item.photo" v-for="item in [products.find(p=>p.brand===brand)]" :key="item.id"></span>{{brand}}<Icon name="next"/></button>
         </div>
+        <button class="acBtn more" v-if="panel==='브랜드관' && limit<brands.length" @click="limit+=40">브랜드 더 보기</button>
         <template v-if="panel==='최근 본 상품'">
           <p v-if="!recent.length" class="empty">아직 본 상품이 없어요.</p>
-          <button class="row store inventory" v-for="p in recent.map(i=>products[i])" :key="p.id" @click="show('상품 상세',p)">
-            <span class="pack" :class="{pop:p.pop,soft:p.soft}" :style="p.photo"></span><span>{{p.brand}} {{p.name}}</span><b>{{money(p.price)}}</b>
+          <button class="row store inventory" v-for="p in recent.map(i=>byId[i])" :key="p.id" @click="show('상품 상세',p)">
+            <span class="pack" :style="p.photo"></span><span>{{p.brand}} {{p.name}}</span><b>{{money(p.price)}}</b>
           </button>
         </template>
         <div v-if="panel==='뷰티 추천'" class="personal">
@@ -460,17 +484,17 @@ function place() {
             <option value="">전체 연령대</option><option v-for="(_,a) in ageGroups" :key="a">{{a}}</option>
           </select>
           <select aria-label="지역" v-model="area" @change="lucky">
-            <option value="">전체 지역</option><option v-for="(v,i) in stores" :value="String(i)" :key="v">{{v}}</option>
+            <option value="">전체 지역</option><option v-for="{name:v,i} in branches" :value="String(i)" :key="i">{{v}}</option>
           </select>
         </div>
         <section class="draw"   v-if="panel === '뷰티 추천'">
           <div
             class="pack detail"
             :key="current.id"
-            :class="{ pop: current.pop, soft: current.soft }"
+
             :style="current.photo"
           ></div>
-          <div><b>{{age ? age+' 맞춤 뷰티템':'오늘의 뷰티템'}}{{area!==''?' · '+stores[area]+' 재고 '+current.stock[area]+'개':''}}</b>
+          <div><b>{{age ? age+' 맞춤 뷰티템':'오늘의 뷰티템'}}{{area!==''?' · '+stores[area]+' 재고 '+quantity(current.id,area)+'개':''}}</b>
           <h3>{{ current.brand }} {{ current.name }}</h3>
           <button class="primary" @click="show('상품 상세', current)">상품 보러가기</button>
           <button class="again" @click="lucky">다른 상품 추천받기</button></div>
@@ -478,17 +502,17 @@ function place() {
         <template v-if="panel === '상품 상세'">
           <div
             class="pack detail"
-            :class="{ pop: current.pop, soft: current.soft }"
+
             :style="current.photo"
           ></div>
           <div class="info"><button class="brandLink" @click="brandShop(current.brand)">{{ current.brand }}<Icon name="next" /></button>
           <h3>{{ current.name }}</h3>
           <div class="price">
-            <em>{{ current.sale }}%</em>{{ money(current.price) }} <del>{{ money(current.list) }}</del>
+            <em v-if="current.sale">{{ current.sale }}%</em>{{ money(current.price) }} <del v-if="current.price < current.list">{{ money(current.list) }}</del>
           </div>
           <button class="row branch" @click="show('매장 재고 찾기')">
             {{ stores[store] }} ·
-            {{ current.stock[store] ? current.stock[store] + '개 남음' : '품절' }} <Icon name="next" />
+            {{ quantity(current.id,store) ? quantity(current.id,store) + '개 남음' : '품절' }} <Icon name="next" />
           </button>
           <div class="row">
             <div class="step">
@@ -496,6 +520,10 @@ function place() {
               }}<button aria-label="수량 증가" :disabled="qty >= 20" @click="qty++">+</button>
             </div>
             <strong>{{ money(qty * current.price) }}</strong>
+          </div>
+          <div class="acFilters">
+            <button @click="show('상품 Q&A 내역',current)">상품 Q&A</button>
+            <button v-if="!quantity(current.id,store)" @click="alertMe">재입고 알림 신청</button>
           </div>
           <div class="actions">
             <button
@@ -509,9 +537,10 @@ function place() {
           </div>
         </div></template>
         <template v-if="panel === '매장 재고 찾기'">
+          <label>매장명 또는 매장 코드<input type="search" v-model="branch" placeholder="지역 · 매장명 · ST 코드"></label>
           <div class="stockFilters">
             <label>매장 선택<select v-model="store" aria-label="매장 선택">
-              <option v-for="(v,i) in stores" :key="v" :value="i">{{v}}</option>
+              <option v-for="{name:v,i,code} in storeList" :key="i" :value="i">{{v}} · {{code}}</option>
             </select></label>
             <label>카테고리<select aria-label="재고 카테고리" v-model="stockGroup"><option :value="-1">전체 카테고리</option><option v-for="(c,i) in categories" :key="c.name" :value="i">{{c.name}}</option></select></label>
           </div>
@@ -519,8 +548,8 @@ function place() {
             <summary>{{stores[store]}} 인기 상품 <strong>TOP 6</strong><Icon name="next"/></summary>
             <div class="rankRows">
               <button class="row store inventory" v-for="(p,i) in rankedItems" :key="p.id" @click="selectRank(p)">
-                <b>{{i+1}}</b><span class="pack" :class="{pop:p.pop,soft:p.soft}" :style="p.photo"></span>
-                <span>{{p.name}}</span><b>{{p.stock[store]?p.stock[store]+'개 남음':'품절'}}</b>
+                <b>{{i+1}}</b><span class="pack" :style="p.photo"></span>
+                <span>{{p.name}}</span><b>{{quantity(p.id,store)?quantity(p.id,store)+'개 남음':'품절'}}</b>
               </button>
             </div>
           </details>
@@ -537,14 +566,15 @@ function place() {
             <div ref="stockRows" class="stockRows" tabindex="0" aria-label="전체 상품 재고">
             <button
               class="row store inventory"
-              v-for="p in stockItems"
+              v-for="p in stockItems.slice(0,limit)"
               :key="p.id"
               @click="show('상품 상세', p)"
             >
-              <span class="pack" :class="{ pop: p.pop, soft: p.soft }" :style="p.photo"></span>
+              <span class="pack" :style="p.photo"></span>
               <span>{{ p.brand }} {{ p.name }}</span
-              ><b>{{ p.stock[store] ? p.stock[store] + '개' : '품절' }}</b>
+              ><b>{{ quantity(p.id,store) ? quantity(p.id,store) + '개' : '품절' }}</b>
             </button>
+            <button v-if="limit<stockItems.length" class="acBtn" @click="limit+=40">더 보기</button>
             </div>
             <p v-if="!stockItems.length">검색한 상품이 없어요.</p>
           </template>
@@ -561,20 +591,17 @@ function place() {
             </select>
             <p v-else>검색한 상품이 없어요.</p>
             <template v-if="stockItems.some((p) => p.id === current.id)">
-              <label
-                >매장 검색<input type="search" v-model="branch" placeholder="매장명으로 찾기"
-              /></label>
               <button
-                v-for="b in storeList"
+                v-for="b in storeList.slice(0,limit)"
                 :key="b.i"
                 class="row store"
                 :class="{ chosen: store === b.i }"
                 @click="store = b.i"
               >
                 <span>{{ b.name }} {{ store === b.i ? '✓' : '' }}</span
-                ><b>{{ current.stock[b.i] ? current.stock[b.i] + '개 남음' : '품절' }}</b>
+                ><b>{{ quantity(current.id,b.i) ? quantity(current.id,b.i) + '개 남음' : '품절' }}</b>
               </button>
-              <p v-if="!storeList.length">해당 매장이 없어요.</p>
+              <button class="acBtn" v-if="limit<storeList.length" @click="limit+=40">매장 더 보기</button><p v-if="!storeList.length">해당 매장이 없어요.</p>
               <button class="primary" @click="show('상품 상세', current)">상품 보기</button>
             </template>
           </template>
@@ -593,7 +620,7 @@ function place() {
           </div>
           <template v-else>
             <div v-for="p in basket" :key="p.id" class="line">
-              <div class="pack mini" :class="{ pop: p.pop, soft: p.soft }" :style="p.photo"></div>
+              <div class="pack mini" :style="p.photo"></div>
               <div>
                 {{ p.brand }} {{ p.name }}<br /><b>{{ money(p.price * cart[p.id]) }}</b>
                 <div v-if="panel === '장바구니'" class="step">
@@ -616,8 +643,9 @@ function place() {
             <h3 class="row">
               합계<strong>{{ money(total + shipping) }}</strong>
             </h3>
-            <button v-if="panel === '장바구니'" class="primary" @click="show('주문서')">주문하기</button>
+            <button v-if="panel === '장바구니'" class="primary" @click="go(user?'주문서':'로그인')">{{user?'주문하기':'로그인 후 주문하기'}}</button>
             <form v-else @submit.prevent="place">
+              <button type="button" v-for="(a,i) in account.addresses" :key="i" class="acBtn" @click="fillAddress(a)">{{a.recipient}} · {{a.street}}</button>
               <label
                 >받는 분<input v-model="recipient" required maxlength="30" placeholder="홍길동"
               /></label>
@@ -633,29 +661,16 @@ function place() {
               <input aria-label="기본주소" v-model="address" :readonly="!manual" required maxlength="120" placeholder="도로명 또는 지번 주소"/>
               <input aria-label="상세주소" ref="detailField" v-model="detail" maxlength="100" placeholder="상세주소 (동·호수 등, 선택)"/>
               <button type="button" class="manual" v-if="!manual" @click="manual=true;searching=false">주소 직접 입력</button>
-              <button class="primary" :disabled="!validDelivery">
-                모의 결제 · {{ money(total + shipping) }}
+              <button class="primary" :disabled="busy||!validDelivery">
+                주문 접수 · {{ money(total + shipping) }}
               </button>
             </form>
           </template>
         </template>
         <template v-if="panel === '주문 완료'">
           <h3>주문이 완료됐어요.</h3>
-          <p>실제 결제 및 배송은 진행되지 않습니다.</p>
-          <button class="primary" @click="show('주문 내역')">주문 내역 보기</button>
-        </template>
-        <template v-if="panel === '주문 내역'">
-          <p v-if="!orders.length" class="empty">주문 내역이 없습니다.</p>
-          <section v-for="(o, i) in orders" :key="i" class="order">
-            <b class="row"
-              >{{ o.date }}<span>{{ o.cancelled ? '취소 완료' : '주문 완료' }}</span></b
-            >
-            <p v-for="(n, id) in o.items" :key="id">{{ products[id].name }} × {{ n }}</p>
-            <div class="row">
-              {{ money(o.amount)
-              }}<button v-if="!o.cancelled" @click="o.cancelled = true">주문 취소</button>
-            </div>
-          </section>
+          <p>결제 및 배송 시스템 연동 전입니다.</p>
+          <button class="primary" @click="go('주문/배송 조회')">주문 내역 보기</button>
         </template>
         <p v-if="notice" role="status">{{ notice }}</p>
 </section>

@@ -1,21 +1,35 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { categories, products, stores } from '../src/stores/services/catalog.js'
+import { categories, products, byId, storeList, quantity, installCatalog } from '../src/stores/services/catalog.js'
+import {orderStatus} from '../src/stores/services/account.js'
 
-test('각 카테고리에서 인기 상품 6개를 표시할 수 있다', () => {
-  assert.equal(categories.length, 11)
-  categories.forEach((category, group) => {
-    const items = products.filter(item => item.group === group)
-    assert.ok(items.length >= 6, category.name)
-    assert.ok(items.every(item => category.subs.includes(item.sub)))
-  })
+test('매장 1,360곳은 서로 다른 ST 코드로 조회하고 수량은 새로 조회해도 같다',()=>{
+  assert.equal(storeList.length,1360)
+  assert.equal(new Set(storeList.map(b=>b.i)).size,1360)
+  assert.equal(storeList[0].code,'ST-01')
+  for(const {i,code} of storeList){
+    assert.ok(code.startsWith('ST-'))
+    const n=quantity(96,i)
+    assert.ok(Number.isInteger(n) && n>=0 && n<=30)
+    assert.equal(quantity(96,i),n)
+  }
 })
 
-test('상품 번호와 매장별 재고 및 판매가가 유효하다', () => {
-  products.forEach((item, index) => {
-    assert.equal(item.id, index)
-    assert.equal(item.stock.length, stores.length)
-    assert.ok(item.stock.every(n => Number.isInteger(n) && n >= 0))
-    assert.ok(item.price > 0 && item.price <= item.list)
+test('목록 위치와 무관하게 상품 ID와 복수 카테고리를 유지한다',()=>{
+  assert.equal(products.length,0)
+  installCatalog({
+    categories:[{id:10,name:'색조',parent:null},{id:11,name:'립',parent:10},{id:12,name:'치크',parent:10}],
+    products:[{id:97,category:11,price:8000,list:10000,brand:'A',name:'B'}],
+    links:[{id:97,category:11,position:2},{id:97,category:12,position:1}],
   })
+  assert.equal(products.length,1)
+  assert.equal(byId[97].sale,20)
+  assert.deepEqual(byId[97].paths.map(p=>p.sub),categories[0].subs)
+  assert.equal(byId[0],undefined)
+})
+
+test('주문과 클레임 상태를 구분한다',()=>{
+  assert.equal(orderStatus({stage:3}),'배송 완료')
+  assert.equal(orderStatus({stage:3,claim:'교환 신청'}),'교환 신청')
+  assert.equal(orderStatus({cancelled:true}),'취소 완료')
 })
