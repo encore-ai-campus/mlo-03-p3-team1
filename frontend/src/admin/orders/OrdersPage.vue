@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue'
-import { advanceOrder, canAdvance, listOrders, stageLabel, stages } from './order_api'
+import { advanceOrder, canAdvance, listOrders, orderTime, stageLabel, stages } from './order_api'
 
 // 관리자 인증 구현 전 임시 토큰. 새로고침하면 다시 입력한다.
 const token = ref('')
@@ -11,7 +11,6 @@ const busy = ref(false)
 const message = ref('')
 
 const money = n => n.toLocaleString('ko-KR') + '원'
-const time = s => new Date(s).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })
 
 async function load() {
   if (!token.value || busy.value) return
@@ -58,6 +57,10 @@ async function advance(order) {
       </form>
     </div>
     <p v-if="message" class="pad hint" role="status">{{ message }}</p>
+    <p v-else-if="!loaded" class="pad hint">
+      관리자 토큰을 입력하고 <b>조회</b>를 누르면 주문 목록이 표시됩니다.
+      토큰은 서버 <code>.env</code>의 <code>ADMIN_API_TOKEN</code> 값입니다.
+    </p>
     <div v-if="loaded" class="scroll">
       <table>
         <thead>
@@ -66,7 +69,7 @@ async function advance(order) {
         <tbody>
           <tr v-for="order in orders" :key="order.order_id">
             <td>{{ order.order_id }}</td>
-            <td>{{ time(order.created_at) }}</td>
+            <td>{{ orderTime(order.created_at) }}</td>
             <td>{{ order.email }}</td>
             <td>{{ order.recipient }}</td>
             <td>{{ order.item_count }}개</td>
