@@ -77,7 +77,7 @@ HAProxy에서도 각 서버의 8000번 포트로 `GET /health`를 요청합니�
 | `app/database/` | MariaDB 연결 및 커넥션 풀 |
 | `app/core/`, `app/middleware/`, `app/common/` | 설정, 인증, 요청 처리 및 공통 도구 |
 | `sql/`, `scripts/`, `tests/` | 스키마와 초기 데이터, 더미 데이터 생성, 테스트 |
-| `sql/modules/` | 기능 모듈별 테이블 정의 (물류 네트워크, 데이터 분석) |
+| `sql/modules/` | 기능 모듈별 테이블 정의 (물류 네트워크, 데이터 분석, 모의 결제) |
 
 ## 상품 카탈로그 데이터 (올리브영 HAR)
 

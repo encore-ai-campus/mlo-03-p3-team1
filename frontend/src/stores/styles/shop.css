@@ -122,3 +122,10 @@ main:has(.shop){max-width:none;padding:0}
 @media(max-width:365px){
 .shop .tools{gap:8px}.shop .location svg{display:none}.shop .tools svg{width:20px}
 }
+.shop .onlineStock{margin:14px 0 0;font-weight:650;color:#008566}
+.shop .onlineStock.out{color:#d0312d}
+.shop .stockWarn{display:block;margin-top:4px;color:#d0312d;font-weight:650}
+.shop .payMethods{border:1px solid #e3e3e3;border-radius:10px;padding:12px 14px;margin:14px 0;display:flex;flex-wrap:wrap;gap:8px 18px}
+.shop .payMethods legend{font-weight:700;padding:0 4px}
+.shop .payMethods legend small{font-weight:400;color:#777;margin-left:4px}
+.shop .payMethods label{display:flex;align-items:center;gap:6px}

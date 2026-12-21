@@ -46,6 +46,8 @@ class Checkout(Revision):
     direct: DirectItem | None = None
     address: Address
     amount: PositiveInt
+    # 모의 결제수단. 배포 전환 중 이전 화면이 보내지 않으면 카드로 처리한다.
+    method: Literal["카드", "계좌이체", "간편결제"] = "카드"
 
 
 class OrderSearch(Pagination):

@@ -49,6 +49,8 @@ def catalog_engine():
             product_id INTEGER, category_id INTEGER, display_rank INTEGER)"""))
         conn.execute(text("CREATE TABLE reviews (product_id INTEGER)"))
         conn.execute(text("CREATE TABLE wishlists (product_id INTEGER)"))
+        conn.execute(text("CREATE TABLE product_stock (product_id INTEGER PRIMARY KEY, quantity INTEGER)"))
+        conn.execute(text("INSERT INTO product_stock VALUES (1, 7), (2, 0)"))
         conn.execute(text("""INSERT INTO product_categories VALUES
             (100, NULL, '스킨케어'), (103, 100, '크림'), (1100, NULL, '더모 코스메틱'), (1101, 1100, '바디케어')"""))
         conn.execute(text("""INSERT INTO products VALUES
@@ -94,14 +96,17 @@ def test_product_search_returns_current_product_info(client, catalog_engine):
     assert data["items"] == [{
         "id": 1, "category": 103, "brand": "라운드랩", "name": "독도 수분 크림 80ml",
         "list": 20000, "price": 15000, "reviews": 12, "likes": 1,
-        "image": "https://image.example/1.jpg", "flags": "쿠폰,증정",
+        "image": "https://image.example/1.jpg", "flags": "쿠폰,증정", "stock": 7,
         "links": [{"category": 103, "position": 1}, {"category": 1101, "position": 2}],
     }]
     # 검색 이후 DB가 바뀌면 다음 검색은 바뀐 값을 그대로 돌려준다.
     with catalog_engine.begin() as conn:
         conn.execute(text("UPDATE products SET sale_price = 12000, product_name = '독도 크림 리뉴얼' WHERE product_id = 1"))
+        conn.execute(text("UPDATE product_stock SET quantity = 6 WHERE product_id = 1"))
     item = client.get("/api/v1/user/search/products", params={"q": "라운드랩"}).json()["data"]["items"][0]
-    assert (item["price"], item["name"]) == (12000, "독도 크림 리뉴얼")
+    assert (item["price"], item["name"], item["stock"]) == (12000, "독도 크림 리뉴얼", 6)
+    # 재고 행이 없는 상품은 품절(0)로 보낸다.
+    assert client.get("/api/v1/user/search/products", params={"q": "피지오겔"}).json()["data"]["items"][0]["stock"] == 0
 
 
 def test_store_search_pages_are_consistent_with_shopping_store_codes(client):
@@ -166,6 +171,9 @@ class RecordingConnection:
             return RecordedResult(1)
         if "FROM orders o" in sql:
             return RecordedResult([{"id": 7, "date": "2026-12-21", "stage": 0, "amount": 15000, "claim_type": None}])
+        if "FROM order_payments" in sql:
+            return RecordedResult([{"order_id": 7, "method": "카드", "approval": "A1B2C3D4E5F6",
+                                    "paid_at": "2026-12-21", "refunded_at": None}])
         if "FROM order_items" in sql:
             return RecordedResult([(7, 1, 2, 15000), (7, 404, 1, 1000)])
         if "FROM product_category_links" in sql:
@@ -189,6 +197,8 @@ def test_order_search_matches_every_word_and_returns_product_info():
     assert "LIKE :word2 ESCAPE '!'" in sql and "CONCAT_WS('', p.brand_name, p.product_name)" in sql
     order = result["items"][0]
     assert result["total"] == 1 and order["items"] == {1: 2, 404: 1}
+    assert order["payment"] == {"method": "카드", "approval": "A1B2C3D4E5F6",
+                                "paid_at": "2026-12-21", "refunded_at": None}
     # 상품 테이블에 없는 상품(404)은 상품 정보 없이 주문 품목만 남는다.
     assert order["products"] == [{"id": 1, "category": 103, "brand": "라운드랩", "name": "독도 크림",
                                   "links": [{"category": 103, "position": 1}]}]

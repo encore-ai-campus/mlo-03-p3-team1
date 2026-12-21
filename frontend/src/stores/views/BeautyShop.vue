@@ -11,7 +11,7 @@ import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
 import { useSearch } from '../services/search'
-import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, categories, rememberProducts } from '../services/catalog'
+import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, categories, rememberProducts, buyLimit } from '../services/catalog'
 import { storeLocation, useStockRequest } from '../services/store_stock'
 import '../styles/shop.css'
 import '../styles/play.css'
@@ -80,8 +80,18 @@ async function detailStats(id){
     if(r.ok)stats.value[id]=(await r.json()).data
   }catch { /* 최초 목록의 집계값 유지 */ }
 }
+// 상품 상세를 열 때 받은 최신 재고가 있으면 그 값으로 구매 가능 수량을 정한다.
+const stockLimit=p=>buyLimit(Number.isInteger(stats.value[p.id]?.stock)?stats.value[p.id]:p)
+const stockText=p=>{
+  const s=Number.isInteger(stats.value[p.id]?.stock)?stats.value[p.id].stock:p.stock
+  return Number.isInteger(s)?(s?'온라인 재고 '+s.toLocaleString('ko-KR')+'개':'온라인 품절'):''
+}
+function stockToast(p){
+  toast(stockLimit(p)?'재고가 '+stockLimit(p)+'개 남아 더 주문할 수 없어요.':'품절된 상품이에요.')
+}
 const pendingBuy=ref(null)
 function buy(p,n=1){
+  if(n>stockLimit(p))return stockToast(p)
   pendingBuy.value={id:p.id,quantity:n}
   if(!user.value)return go('로그인')
   openBuy()
@@ -215,6 +225,10 @@ const basket = computed(() => products.filter((p) => quantities.value[p.id]))
 const count = computed(() => Object.values(cart.value).reduce((a, b) => a + b, 0))
 const total = computed(() => basket.value.reduce((n, p) => n + p.price * quantities.value[p.id], 0))
 const shipping = computed(() => (total.value >= 30000 ? 0 : 3000))
+// 담은 수량이 남은 재고보다 많으면 주문 전에 막는다. 최종 확인과 차감은 서버가 한다.
+const stockShort = computed(() => basket.value.some(p => quantities.value[p.id] > stockLimit(p)))
+const payMethods = ['카드', '계좌이체', '간편결제']
+const payMethod = ref('카드')
 const isStockPage = computed(() => panel.value === '매장 재고 찾기')
 const inventory = useStockRequest(() => isStockPage.value ? 'stores' : '')
 const inventoryBranches = computed(() => (inventory.data.value ?? []).map(b => ({...b, ...storeLocation(b)})))
@@ -401,7 +415,7 @@ onUnmounted(()=>clearTimeout(addedTimer))
 async function add(p,n=1,openCart=false){
   if(adding)return
   const previous=cart.value[p.id]||0
-  if(previous+n>20)return toast('상품별 최대 20개까지 담을 수 있어요.')
+  if(previous+n>stockLimit(p))return stockLimit(p)<20?stockToast(p):toast('상품별 최대 20개까지 담을 수 있어요.')
   adding=true
   try{
     const memberId=user.value?.user_id
@@ -472,9 +486,9 @@ watch(()=>user.value?.user_id,()=>{
 })
 async function place() {
   if (!user.value) return go('로그인')
-  if (!validDelivery.value || !basket.value.length || busy.value) return
+  if (!validDelivery.value || !basket.value.length || busy.value || stockShort.value) return
   await action(direct.value?'direct-checkout':'checkout',{direct:direct.value,address:{recipient:recipient.value,zip:postcode.value,street:address.value,
-    detail:detail.value},amount:total.value+shipping.value},'주문 완료')
+    detail:detail.value},amount:total.value+shipping.value,method:payMethod.value},'주문 완료')
   if(!error.value) recipient.value=postcode.value=address.value=detail.value=''
 }
 </script>
@@ -660,9 +674,9 @@ async function place() {
           >
             <Icon name="heart" />
           </button>
-          <div class="pairBuy"><div class="cartAnchor"><div v-if="cartAdded?.id===p.id && !cartAdded.inCart" class="cartAdded" role="status">{{cartAdded.text}}</div><button class="quick" :aria-label="p.name + ' 담기'" @click="add(p)">
+          <div class="pairBuy"><div class="cartAnchor"><div v-if="cartAdded?.id===p.id && !cartAdded.inCart" class="cartAdded" role="status">{{cartAdded.text}}</div><button class="quick" :aria-label="p.name + ' 담기'" :disabled="!stockLimit(p)" @click="add(p)">
             <Icon name="bag" />담기
-          </button></div><BuyChoice @cart="add(p,1,true)" @buy="buy(p)" /></div>
+          </button></div><BuyChoice :sold-out="!stockLimit(p)" @cart="add(p,1,true)" @buy="buy(p)" /></div>
         </article>
       </div>
       <button v-if="term && moreProducts && !productPending && !productFailed" class="acBtn more" @click="loadMoreProducts">상품 더 보기 · {{listing.length}} / {{productTotal}}</button>
@@ -729,6 +743,7 @@ async function place() {
           <div class="price">
             <em v-if="current.sale">{{ current.sale }}%</em>{{ money(current.price) }} <del v-if="current.price < current.list">{{ money(current.list) }}</del>
           </div>
+          <p v-if="stockText(current)" class="onlineStock" :class="{out:!stockLimit(current)}">{{ stockText(current) }}</p>
           <button class="row branch" @click="show('매장 재고 찾기')">
             {{ stores[store] }} ·
             {{ quantity(current.id,store) ? quantity(current.id,store) + '개 남음' : '품절' }} <Icon name="next" />
@@ -736,7 +751,7 @@ async function place() {
           <div class="row">
             <div class="step">
               <button aria-label="수량 감소" :disabled="qty <= 1" @click="qty--">−</button>{{ qty
-              }}<button aria-label="수량 증가" :disabled="qty >= 20" @click="qty++">+</button>
+              }}<button aria-label="수량 증가" :disabled="qty >= stockLimit(current)" @click="qty++">+</button>
             </div>
             <strong>{{ money(qty * current.price) }}</strong>
           </div>
@@ -755,9 +770,9 @@ async function place() {
             </button>
             <div class="cartAnchor">
               <div v-if="cartAdded?.id===current.id && !cartAdded.inCart" class="cartAdded" role="status">{{cartAdded.text}}</div>
-              <button class="primary" @click="add(current, qty)">담기</button>
+              <button class="primary" :disabled="!stockLimit(current)" @click="add(current, qty)">담기</button>
             </div>
-            <BuyChoice @cart="add(current,1,true)" @buy="buy(current,qty)" />
+            <BuyChoice :sold-out="!stockLimit(current)" @cart="add(current,1,true)" @buy="buy(current,qty)" />
           </div>
         </div>
         <RelatedProducts :key="current.id" :product="current" :account="account" @select="show('상품 상세',$event)" />
@@ -924,9 +939,10 @@ async function place() {
                 {{ p.brand }} {{ p.name }}<br /><b>{{ money(p.price * quantities[p.id]) }}</b>
                 <div v-if="panel === '장바구니'" class="step">
                   <button :disabled="cart[p.id] <= 1" @click="cart[p.id]--">−</button>{{ cart[p.id]
-                  }}<button :disabled="cart[p.id] >= 20" @click="cart[p.id]++">+</button>
+                  }}<button :disabled="cart[p.id] >= stockLimit(p)" @click="cart[p.id]++">+</button>
                 </div>
                 <span v-else> · {{ quantities[p.id] }}개</span>
+                <small v-if="quantities[p.id] > stockLimit(p)" class="stockWarn" role="alert">{{ stockLimit(p) ? '재고 ' + stockLimit(p) + '개 남음 · 수량을 줄여 주세요' : '품절 · 장바구니에서 삭제해 주세요' }}</small>
               </div>
               <button
                 v-if="panel === '장바구니'"
@@ -942,7 +958,7 @@ async function place() {
             <h3 class="row">
               합계<strong>{{ money(total + shipping) }}</strong>
             </h3>
-            <button v-if="panel === '장바구니'" class="primary" @click="go(user?'주문서':'로그인')">{{user?'주문하기':'로그인 후 주문하기'}}</button>
+            <button v-if="panel === '장바구니'" class="primary" :disabled="stockShort" @click="go(user?'주문서':'로그인')">{{user?'주문하기':'로그인 후 주문하기'}}</button>
             <form v-else @submit.prevent="place">
               <button type="button" v-for="(a,i) in account.addresses" :key="i" class="acBtn" @click="fillAddress(a)">{{a.recipient}} · {{a.street}}</button>
               <label
@@ -960,8 +976,12 @@ async function place() {
               <input aria-label="기본주소" v-model="address" :readonly="!manual" required maxlength="120" placeholder="도로명 또는 지번 주소"/>
               <input aria-label="상세주소" ref="detailField" v-model="detail" maxlength="100" placeholder="상세주소 (동·호수 등, 선택)"/>
               <button type="button" class="manual" v-if="!manual" @click="manual=true;searching=false">주소 직접 입력</button>
-              <button class="primary" :disabled="busy||!validDelivery">
-                주문 접수 · {{ money(total + shipping) }}
+              <fieldset class="payMethods">
+                <legend>결제수단 <small>모의 결제 · 실제로 결제되지 않아요</small></legend>
+                <label v-for="m in payMethods" :key="m"><input type="radio" name="payMethod" :value="m" v-model="payMethod" />{{ m }}</label>
+              </fieldset>
+              <button class="primary" :disabled="busy||!validDelivery||stockShort">
+                {{ money(total + shipping) }} 결제하기
               </button>
             </form>
           </template>
@@ -969,7 +989,8 @@ async function place() {
         <template v-if="panel === '주문 완료'">
           <h3>주문이 완료됐어요.</h3>
           <p v-if="orders.length">주문번호 <strong class="orderNo">{{orderLabel(orders[0]).number}}</strong></p>
-          <p>결제 및 배송 시스템 연동 전입니다.</p>
+          <p v-if="orders[0]?.payment">{{ orders[0].payment.method }} 모의 결제 승인 · 승인번호 <strong>{{ orders[0].payment.approval }}</strong></p>
+          <p>실제 결제는 이뤄지지 않는 모의 결제입니다.</p>
           <button class="primary" @click="go('주문/배송 조회')">주문 내역 보기</button>
         </template>
         <p v-if="notice" role="status">{{ notice }}</p>
