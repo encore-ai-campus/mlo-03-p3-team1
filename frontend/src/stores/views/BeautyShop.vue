@@ -11,7 +11,7 @@ import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
 import { useSearch } from '../services/search'
-import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, categories, rememberProducts, buyLimit, fetchStock } from '../services/catalog'
+import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, categories, rememberProducts, buyLimit, fetchStock, createStockTracker } from '../services/catalog'
 import { storeLocation, useStockRequest } from '../services/store_stock'
 import '../styles/shop.css'
 import '../styles/play.css'
@@ -74,21 +74,24 @@ function toTop(){window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-mo
 onMounted(()=>{trackScroll();window.addEventListener('scroll',trackScroll,{passive:true})})
 onUnmounted(()=>window.removeEventListener('scroll',trackScroll))
 const stats=ref({})
+// 첫 화면 목록 이후 바뀐 온라인 재고(상품 ID → 수량). 상세 열기·장바구니·주문·취소 때 갱신하고 목록 값보다 우선한다.
+// 좋아요 등으로 stats를 덮어써도 지워지지 않도록 따로 둔다. 상품별 최근 요청의 응답만 반영한다.
+const stocks=ref({})
+const stockTracker=createStockTracker()
+async function refreshStock(ids){
+  const ticket=stockTracker.begin(ids)
+  stockTracker.apply(stocks.value,ticket,await fetchStock(ids))
+}
 async function detailStats(id){
+  const ticket=stockTracker.begin([id])
   try{
     const r=await fetch('/api/v1/user/products/'+id+'/stats',{cache:'no-store'})
     if(r.ok){
       const data=(await r.json()).data
       stats.value[id]=data
-      if(Number.isInteger(data?.stock))stocks.value[id]=data.stock
+      if(Number.isInteger(data?.stock))stockTracker.apply(stocks.value,ticket,{[id]:data.stock})
     }
   }catch { /* 최초 목록의 집계값 유지 */ }
-}
-// 첫 화면 목록 이후 바뀐 온라인 재고(상품 ID → 수량). 상세 열기·장바구니·주문·취소 때 갱신하고 목록 값보다 우선한다.
-// 좋아요 등으로 stats를 덮어써도 지워지지 않도록 따로 둔다.
-const stocks=ref({})
-async function refreshStock(ids){
-  Object.assign(stocks.value,await fetchStock(ids))
 }
 // 상품 상세를 열 때 받은 최신 재고가 있으면 그 값으로 구매 가능 수량을 정한다.
 const stockLimit=p=>buyLimit(Number.isInteger(stocks.value[p.id])?{stock:stocks.value[p.id]}:p)
@@ -511,9 +514,12 @@ async function accountAction(path,body,next){
   const order=orders.value.find(o=>o.id===body.order)
   if(order)refreshStock(Object.keys(order.items))
 }
-// 장바구니·주문서를 열면 담긴 상품의 최신 재고로 수량 경고와 결제 버튼을 맞춘다.
-watch(()=>panel.value==='장바구니'||panel.value==='주문서',open=>{
-  if(open)refreshStock(Object.keys(quantities.value))
+// 장바구니·주문서에 들어갈 때마다(서로 오갈 때와 주문 대상 상품이 바뀔 때 포함) 해당 화면 상품의 최신 재고로
+// 수량 경고와 결제 버튼을 맞춘다. 수량만 바꿀 때는 다시 받지 않는다.
+const stockView=computed(()=>panel.value==='장바구니'||panel.value==='주문서'
+  ?panel.value+'|'+Object.keys(quantities.value).join(','):'')
+watch(stockView,view=>{
+  if(view)refreshStock(Object.keys(quantities.value))
 },{immediate:true})
 </script>
 
