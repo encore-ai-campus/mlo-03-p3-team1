@@ -37,7 +37,7 @@ export function detailTiles(redraw) {
     if (k < 1.5) return
     let drawn = 0
     ctx.save()
-    ctx.filter = 'invert(1) hue-rotate(175deg) saturate(.36) brightness(1.35) contrast(.86)'
+    ctx.filter = 'saturate(.65) brightness(1.02)'
     for (const {image,x,y,size} of cache.values()) {
       if (image.complete && image.naturalWidth) {
         ctx.drawImage(image,x,y,size+.4/k,size+.4/k)

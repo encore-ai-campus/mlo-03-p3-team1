@@ -25,3 +25,10 @@ export function roadTurn([ax,ay], [bx,by], [cx,cy]) {
   const angle = Math.atan2(ux*vy-uy*vx, ux*vx+uy*vy)
   return Math.tanh(angle*2)*.005
 }
+
+// 모의 주행의 기준 속도 44 km/h와 예정 도착 시각을 비교한다.
+export function arrivalPlan(metres, now, scheduled) {
+  const eta = now + Math.max(0, metres) * 3600 / 44
+  const delay = Math.max(0, Math.floor((eta - scheduled) / 60000))
+  return { eta, delay }
+}

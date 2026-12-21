@@ -1,12 +1,16 @@
 <script setup>
 import {ref,watch,onMounted} from 'vue'
-import {stores} from '../services/catalog'
+import {stores,gyeonggiCities} from '../services/catalog'
 import {regionFor,regionalStores,locateStore} from '../services/regions'
 
 const props=defineProps({account:Object,busy:Boolean})
 const emit=defineEmits(['action'])
 const profile=ref({})
 const region=ref('')
+const city=ref('')
+function currentCity(id){
+  return regionalStores['경기'].find(b=>b.i===id)?.city||''
+}
 const locationStatus=ref('')
 const current=ref(''), next=ref(''), confirm=ref('')
 const locating=ref(false)
@@ -15,6 +19,7 @@ watch(()=>props.account,a=>{
   const {name,age,gender,preferred_store_id}=a
   profile.value={name,age,gender,preferred_store_id}
   region.value=regionFor(preferred_store_id)
+  city.value=currentCity(preferred_store_id)
 },{immediate:true})
 async function locate(){
   locating.value=true
@@ -23,6 +28,7 @@ async function locate(){
     const id=await locateStore()
     if(!id)throw Error()
     region.value=regionFor(id)
+    city.value=currentCity(id)
     profile.value.preferred_store_id=id
     locationStatus.value='IP 위치에서 가까운 매장을 선택했어요. 저장 전 변경할 수 있어요.'
 
@@ -60,12 +66,15 @@ function changePassword(){
     </div>
     <h4>기본 관심 매장</h4>
     <div class="fieldPair">
-      <select aria-label="권역 선택" v-model="region" :disabled="locating" @change="profile.preferred_store_id=null">
+      <select aria-label="권역 선택" v-model="region" :disabled="locating" @change="city='';profile.preferred_store_id=null">
         <option value="">권역 선택</option><option v-for="(_,r) in regionalStores" :key="r">{{r}}</option>
+      </select>
+      <select v-if="region==='경기'" aria-label="시 선택" v-model="city" @change="profile.preferred_store_id=null">
+        <option value="">전체 시</option><option v-for="v in gyeonggiCities" :key="v">{{v}}</option>
       </select>
       <select aria-label="기본 관심 매장" v-model="profile.preferred_store_id" :disabled="!region||locating">
         <option :value="null">선택 안 함</option>
-        <option v-for="b in regionalStores[region]" :value="b.i" :key="b.i">{{stores[b.i]}} · {{b.code}}</option>
+        <option v-for="b in (regionalStores[region]||[]).filter(s=>!city||s.city===city)" :value="b.i" :key="b.i">{{stores[b.i]}} · {{b.code}}</option>
       </select>
     </div>
     <p class="hint">자동 선택 시 ipapi.co에 접속 IP가 전달됩니다. 대략적인 위치로 매장을 찾으며 위치 좌표는 저장하지 않습니다.</p>

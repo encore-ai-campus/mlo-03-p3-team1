@@ -1,14 +1,46 @@
 import network from '../../admin/network/network.json' with {type:'json'}
 
-export const stations = Object.fromEntries(network.places
-  .filter(([,code])=>code.startsWith('ST-'))
-  .map(([,code,name,lon,lat])=>[Number(code.slice(3)), [name,lat,lon]]))
-export const stores = Object.fromEntries(Object.entries(stations).map(([id,[name]])=>[id,name]))
-export const storeList = Object.entries(stores).map(([id,name])=>({i:Number(id),name,code:'ST-'+id.padStart(2,'0')}))
+export const storeRegions = ['서울', '인천', '경기', '강원', '충청', '전라', '경상', '제주']
+const networkRegions = {2:'강원', 3:'전라', 4:'경상', 5:'충청', 6:'제주'}
+
+function storeRegion(area, code, name) {
+  if (area !== 1) return networkRegions[area]
+  if (name.startsWith('서울 ') || code === 'ST-01') return '서울'
+  return name.startsWith('인천 ') ? '인천' : '경기'
+}
+
+export const storeList = network.places
+  .filter(([, code]) => code.startsWith('ST-'))
+  .map(([area, code, name, lon, lat]) => {
+    const region = storeRegion(area, code, name)
+    return {
+      i: Number(code.slice(3)), name, code, lat, lon, region,
+      city: region === '경기' ? name.split(' ')[0] + '시' : '',
+    }
+  })
+  .sort((a, b) => a.i - b.i)
+export const gyeonggiCities = [...new Set(storeList.filter(store => store.city).map(store => store.city))]
+  .sort((a, b) => a.localeCompare(b, 'ko'))
+export const stations = Object.fromEntries(storeList.map(({i, name, lat, lon}) => [i, [name, lat, lon]]))
+export const stores = Object.fromEntries(storeList.map(({i, name}) => [i, name]))
 export function quantity(productId, storeId) {
   // 상품과 매장 코드로 고정된 모의 수량을 계산한다. 실제 재고 원장은 변경하지 않는다.
   const seed = Math.imul(productId, 2654435761) ^ Math.imul(storeId, 1597334677)
   return ((seed ^ (seed >>> 16)) >>> 0) % 31
+}
+
+export function nearestStores({lat, lon}, productId) {
+  const radians = Math.PI / 180
+  return storeList.map(store => {
+    const stock = productId === undefined ? null : quantity(productId, store.i)
+    const latHalf = Math.sin((store.lat - lat) * radians / 2)
+    const lonHalf = Math.sin((store.lon - lon) * radians / 2)
+    const arc = latHalf ** 2 + Math.cos(lat * radians) * Math.cos(store.lat * radians) * lonHalf ** 2
+    const distance = 6371 * 2 * Math.asin(Math.sqrt(Math.min(1, arc)))
+    return {...store, stock, distance}
+  }).filter(store => store.stock !== 0)
+    .sort((a, b) => a.distance - b.distance || a.i - b.i)
+    .slice(0, 3)
 }
 export const campaigns = [
   ['pink','엄니도영 PICK','뷰티 베스트전','오늘의 세일','할인 중인 상품을 한눈에','세일'],

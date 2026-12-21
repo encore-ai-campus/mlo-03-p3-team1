@@ -9,8 +9,8 @@ const blockLength = 112
 export function createStreet(canvas) {
   const renderer = new T.WebGLRenderer({canvas, antialias:true, alpha:false})
   const scene = new T.Scene()
-  scene.background = new T.Color(0x364775)
-  scene.fog = new T.FogExp2(0x344575,.0135)
+  scene.background = new T.Color(0x99dcfa)
+  scene.fog = new T.FogExp2(0xe2f3f7,.012)
   const camera = new T.PerspectiveCamera(47,1,.15,230)
   const resources = new Set()
   function own(item) {
@@ -32,10 +32,10 @@ export function createStreet(canvas) {
   const glass = own(new T.MeshPhongMaterial({specular:0x99bfff,shininess:25}))
   const glowMap=own(glow())
   const lamp = own(new T.MeshBasicMaterial({
-    map:glowMap,transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,
+    map:glowMap,opacity:.12,transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,
   }))
   const shadow = own(new T.MeshBasicMaterial({
-    map:glowMap,transparent:true,color:0x000000,depthWrite:false,opacity:.95,
+    map:glowMap,opacity:.12,transparent:true,color:0x000000,depthWrite:false,opacity:.95,
   }))
   function mapped(map,transparent=false) {
     return own(new T.MeshBasicMaterial({map:own(map),transparent,depthWrite:!transparent}))
@@ -55,9 +55,9 @@ export function createStreet(canvas) {
   cabin.computeVertexNormals()
   const tire = own(new T.CylinderGeometry(1,1,1,18).rotateZ(Math.PI/2))
   const foliage = own(new T.IcosahedronGeometry(1,1))
-  const sun = new T.DirectionalLight(0xd5e2ff,1.95)
+  const sun = new T.DirectionalLight(0xfff4d8,2.1)
   sun.position.set(-12,20,7)
-  scene.add(sun,new T.HemisphereLight(0xb1c9ff,0x636381,1.55))
+  scene.add(sun,new T.HemisphereLight(0xe1f2ff,0xc5cbb5,1.8))
 
   // Batch the repeated shapes (windows, road markings, light pools, wheels).
   function group(build) {
@@ -93,11 +93,11 @@ export function createStreet(canvas) {
 
   function street({box,part,ground,shine}) {
     for(let i=0;i<4;i++) ground(pavement,0xffffff,0,0,14+i*28,15,28)
-    ground(plain,0x272c3a,0,-.04,89,160,16)
+    ground(plain,0x747b80,0,-.04,89,160,16)
     for(const side of [-1,1]) {
       const edge=side*7.6
       for(const [z,length] of [[40.5,81],[104.5,15]]) {
-        box(0x4b5265,side*11,.06,z,7,.12,length)
+        box(0xc1c6be,side*11,.06,z,7,.12,length)
         box(0x9fa5b4,edge,.09,z,.24,.18,length)
         ground(plain,0xeac379,side*.095,.018,z,.095,length)
         ground(plain,0xb2b7c6,side*7.24,.016,z,.12,length)
@@ -125,10 +125,10 @@ export function createStreet(canvas) {
         const h=21+random()*24
         const x=side*(11.8+random()*1.7)
         const face=facades[(i*3+(side===1?2:0)+Math.floor(random()*2))%8]
-        box(0x242c43,x+side*8,h/2,z,16,h,15.8,lit)
+        box(0xb8c5c9,x+side*8,h/2,z,16,h,15.8,lit)
         part(flat,face,0xffffff,x-side*.025,h/2,z,15.8,h,1,0,-side*Math.PI/2)
         part(flat,face,0xbabdd7,x+side*8,h/2,z+7.92,16,h,1)
-        const tint=[0x96aaff,0xe58b5f,0x5999bf,0xdc6482][i%4]
+        const tint=[0x50df00,0xff7878,0x399e88,0xe8b549][i%4]
         box(0x191e32,x-side*.58,4.65,z,1.35,.25,15.8)
         box(tint,x-side*1.28,4.5,z,.08,.075,15.5)
         ground(lamp,tint,side*10,.19,z,7,22)
@@ -147,7 +147,7 @@ export function createStreet(canvas) {
           box(0x242635,tx,.34,tz,1.25,.45,1.25,lit)
           box(0x372d30,tx,1.96,tz,.21,3.4,.21,lit)
           for(let j=0;j<14;j++) {
-            part(foliage,lit,j%2?0x193d3b:0x225048,tx+random()*1.65-.82,
+            part(foliage,lit,j%2?0x487636:0x72a83f,tx+random()*1.65-.82,
               3.2+random()*2.2,tz+random()*2.4-1.2,.83,1.06,.83)
           }
           ground(shadow,0xffffff,tx,.17,tz,5,5)
@@ -188,7 +188,7 @@ export function createStreet(canvas) {
         body(0xeaf0ff,0,1.98,-1.5,2,.17,1.56)
         box(0xb3c5df,0,1.57,.65,2.04,1.86,3.68,lit)
         for (const side of [-1,1]) {
-          box(0x4768b9,side*1.025,1.04,.65,.025,.29,3.68)
+          box(0x50df00,side*1.025,1.04,.65,.025,.29,3.68)
           box(0x859eb9,side*.98,2.51,.65,.08,.055,3.68,lit)
         }
         for(let i=0;i<8;i++) box(0xbecce0,-.833+i*.238,2.508,.65,.054,.02,3.63,lit)
@@ -234,7 +234,7 @@ export function createStreet(canvas) {
   }
   const hero=vehicle(0xffffff,true)
   hero.position.x=1.84
-  const guideLane=group(({ground})=>ground(ribbon,0xffffff,1.84,.063,-17.1,2.94,29.5))
+  group(({ground})=>ground(ribbon,0xffffff,1.84,.063,-17.1,2.94,29.5))
   const traffic = [
     [-1.84,-8,0x9d3840],[-1.84,-25,0xc3d2eb],[-1.84,-58,0x26324a],[-1.84,-84,0x8e9bad],
     [-5.5,-16,0x193253],[-5.5,-45,0x5d748c],[-5.5,-79,0xc0cee3],
@@ -269,7 +269,7 @@ export function createStreet(canvas) {
     renderer.setPixelRatio(Math.min(devicePixelRatio,1.5,Math.sqrt(1900000/(w*h))))
     renderer.setSize(w,h,false)
   }
-  function draw(distance,angle,high,quiet,curve,delivery) {
+  function draw(distance,angle,high,curve,delivery) {
     turn.value=curve
     hero.scale.setScalar(delivery ? .83 : 1)
     const offset=distance % blockLength
@@ -285,7 +285,6 @@ export function createStreet(canvas) {
     const back=high ? 15.6 : portrait ? 11.8 : 14.2
     camera.position.set(hero.position.x+Math.sin(angle)*back,height,Math.cos(angle)*back)
     camera.lookAt(hero.position.x,1.12,high ? -3.5 : portrait ? -5.6 : -4.8)
-    guideLane.visible=!quiet
     renderer.render(scene,camera)
   }
   return {resize,draw,dispose() {

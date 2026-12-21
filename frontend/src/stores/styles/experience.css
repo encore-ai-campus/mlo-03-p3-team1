@@ -61,3 +61,64 @@
 .shop .orderTable .summaryRow td:last-child{margin-left:auto;color:#008566}
 .shop .orderTable td.orderDetails{display:block;width:100%;padding:8px}
 }
+
+.shop .siteMega{gap:14px 22px;padding:16px 22px;max-height:min(58vh,470px)}
+.shop .siteMega section button{margin:0;padding:3px 0;line-height:1.2}
+.shop .siteMega section button:first-child{margin-bottom:4px;font-size:15px}
+.shop .siteMega,.shop .trailMenu,.shop .buyMenu{border-radius:0}
+.shop .buyMenu,.shop .trailMenu{padding:3px}
+.shop .buyMenu button,.shop .trailMenu button{padding:7px 10px}
+.shop .categoryGrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;border-top:1px solid #d9dddb;border-left:1px solid #d9dddb}
+.shop .categoryGrid button{border:0;border-right:1px solid #d9dddb;border-bottom:1px solid #d9dddb;margin:0;border-radius:0;text-align:left;padding:10px}
+.shop .categoryGrid button.selected{box-shadow:inset 0 0 0 1px var(--accent);background:#fff4eb;color:#c64b0c;border-color:var(--accent)}
+.shop .brandSelect{display:grid;grid-template-columns:minmax(110px,1fr) 5fr;border:1px solid #d9dddb;border-top:2px solid #008566;padding:0}
+.shop .brandHeading{display:grid;align-content:start;gap:6px;padding:14px;border-right:1px solid #d9dddb}
+.shop .brandHeading span{font-size:13px;color:#008566}
+.shop .brandChoices{margin:0;padding:6px 12px;gap:0;grid-auto-rows:30px;max-height:96px;overflow:hidden}
+.shop .brandChoices.expanded{max-height:320px;overflow:auto}
+.shop .brandChoices label{display:flex;align-items:center;gap:6px;padding:0 5px;min-width:0;font-size:13px}
+.shop .brandChoices label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shop .brandChoices input{flex:none;accent-color:#008566}
+.shop .brandActions{grid-column:1/-1;display:flex;justify-content:space-between;background:#f6f7f6}
+.shop .brandActions:empty{display:none}
+.shop .brandActions button{font-size:13px;padding:6px 12px;color:#646b68}
+.shop .cartAnchor{position:relative;flex:1;min-width:0}
+.shop .cartAnchor .quick,.shop .cartAnchor .primary{width:100%;height:100%}
+.shop .cartAdded{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#eaf0ed;color:#394b43;border:1px solid #d2dbd6;padding:5px 10px;border-radius:4px;z-index:7;font-size:13px}
+.shop .sheet{position:relative}
+.shop .cartAddedInCart{top:0;bottom:auto;left:auto;right:0;transform:none}
+.shop .account .orderSearch{max-width:none}
+@media(max-width:760px){
+  .shop .categoryGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .shop .categoryGrid button{padding:8px;font-size:13px}
+  .shop .brandSelect{grid-template-columns:76px minmax(0,1fr)}
+  .shop .brandHeading{padding:9px}
+  .shop .brandChoices{padding:6px 4px}
+}
+
+.shop .trail,.shop .trailLevel{gap:6px}
+.shop .trailLevel>button{display:inline-flex;align-items:center;gap:5px;line-height:1.35}
+.shop .trail svg{width:13px;height:13px;flex:none}
+.shop .trail>svg{color:#8d9692}
+.shop .trailLevel>button[aria-expanded=true] svg{transform:rotate(180deg)}
+.shop .orderSearch{display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:12px;background:#f4f7f5;border:1px solid #e3ebe6;margin-bottom:24px;padding:14px;max-width:none}
+.shop .orderSearchFields{display:grid;gap:8px;min-width:0}
+.shop .orderFilterRow{display:grid;grid-template-columns:76px minmax(0,1fr);align-items:center;font-size:14px}
+.shop .orderFilterRow>label{margin:0}
+.shop .orderPresets,.shop .orderDates,.shop .orderTerms{display:flex;gap:7px;align-items:center;min-width:0}
+.shop .orderPresets{flex-wrap:wrap}
+.shop .orderPresets button{padding:7px 10px;background:white;border:1px solid #dae4de;border-radius:4px}
+.shop .orderPresets button[aria-pressed=true],.shop .orderSearchSubmit{background:#008566;color:white;border-color:#008566;font-weight:700}
+.shop .orderSearch input,.shop .orderSearch select{margin:0;padding:6px 9px;min-width:0;font-size:14px;border-radius:4px}
+.shop .orderDates input,.shop .orderTerms select{width:auto}
+.shop .orderTerms input{flex:1}
+.shop .orderDetailHead{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:20px 0;padding:16px;background:#f4f7f5}
+.shop .orderDetailHead b{margin-left:auto}
+.shop .orderDetail form{margin:15px 0}
+@media(max-width:650px){
+  .shop .orderSearch{grid-template-columns:1fr;padding:10px}
+  .shop .orderSearchSubmit{padding:10px}
+  .shop .orderFilterRow{grid-template-columns:64px minmax(0,1fr)}
+  .shop .orderDates input{width:100%}
+  .shop .orderTerms select{max-width:45%}
+}

@@ -1,7 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { categories, products, byId, storeList, quantity, installCatalog } from '../src/stores/services/catalog.js'
+import { readFileSync } from 'node:fs'
+import { compileScript, parse } from 'vue/compiler-sfc'
+import { categories, products, byId, storeList, storeRegions, gyeonggiCities, quantity, nearestStores, installCatalog } from '../src/stores/services/catalog.js'
 import {orderStatus} from '../src/stores/services/account.js'
+
+test('쇼핑몰 초기 화면에 필요한 메뉴와 상품 필터 상태가 선언되어 있다', () => {
+  const source = readFileSync(new URL('../src/stores/views/BeautyShop.vue', import.meta.url), 'utf8')
+  const { descriptor } = parse(source, { filename: 'BeautyShop.vue' })
+  const { bindings } = compileScript(descriptor, { id: 'beauty-shop' })
+  for (const name of ['menuOpen', 'hasTool', 'selectedBrands', 'expandedBrands', 'topVisible']) {
+    assert.ok(Object.hasOwn(bindings, name), `${name} 선언이 필요합니다.`)
+  }
+})
 
 test('매장 1,360곳은 서로 다른 ST 코드로 조회하고 수량은 새로 조회해도 같다',()=>{
   assert.equal(storeList.length,1360)
@@ -13,6 +24,28 @@ test('매장 1,360곳은 서로 다른 ST 코드로 조회하고 수량은 새�
     assert.ok(Number.isInteger(n) && n>=0 && n<=30)
     assert.equal(quantity(96,i),n)
   }
+})
+
+test('모든 매장은 8개 지역에 속하고 대표 매장은 올바른 지역에서 조회된다', () => {
+  assert.equal(storeRegions.length, 8)
+  assert.deepEqual(new Set(storeList.map(b => b.region)), new Set(storeRegions))
+  assert.deepEqual(storeList.slice(0, 4).map(b => b.region), ['서울', '전라', '강원', '제주'])
+  assert.ok(storeList.filter(b => b.name.startsWith('인천 ')).every(b => b.region === '인천' && !b.city))
+  assert.ok(gyeonggiCities.includes('수원시'))
+  assert.ok(storeList.filter(b => b.region === '경기').every(b => gyeonggiCities.includes(b.city)))
+})
+
+test('가까운 매장 추천은 품절 매장을 제외하고 직선거리순으로 최대 세 곳을 반환한다', () => {
+  const origin = storeList[0]
+  assert.equal(quantity(16, origin.i), 0)
+  const nearby = nearestStores(origin, 16)
+  assert.equal(nearby.length, 3)
+  assert.ok(nearby.every(b => b.i !== origin.i && b.stock === quantity(16, b.i) && b.stock > 0))
+  assert.ok(nearby[0].distance <= nearby[1].distance && nearby[1].distance <= nearby[2].distance)
+  const closest = nearestStores(origin)[0]
+  assert.equal(closest.i, origin.i)
+  assert.equal(closest.distance, 0)
+  assert.equal(closest.stock, null)
 })
 
 test('목록 위치와 무관하게 상품 ID와 복수 카테고리를 유지한다',()=>{
@@ -46,7 +79,8 @@ test('주문번호는 한국 시각과 ID를 유지하며 긴 제목은 20자로
 
 test('8개 권역에 모든 매장이 한 번씩만 포함된다',()=>{
   const areas=Object.values(regionalStores)
-  assert.equal(areas.length,8)
+  assert.deepEqual(Object.keys(regionalStores),['서울','인천','경기','강원','충청','전라','경상','제주'])
+  assert.ok(regionalStores['경기'].every(store=>store.city.endsWith('시')))
   assert.equal(areas.flat().length,1360)
   assert.equal(new Set(areas.flat().map(s=>s.i)).size,1360)
   assert.equal(nearest(37.53752,127.07915),1)

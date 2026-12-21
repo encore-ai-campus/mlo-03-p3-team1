@@ -8,8 +8,10 @@ from ...core.permissions import require_admin_token
 from .analytics import router as analytics_router
 from .logistics_network import router as logistics_network_router
 from .orders import router as orders_router
+from .warehouses import router as warehouses_router
 
 router = APIRouter()
+router.include_router(warehouses_router, prefix="/warehouses", tags=["거점별 재고"])
 router.include_router(logistics_network_router, prefix="/logistics-network", tags=["Level 1. 전국 물류 네트워크"])
 router.include_router(analytics_router, prefix="/analytics", tags=["Level 4. 데이터 분석"])
 # 고객 주문 상태를 바꾸므로 관리자 인증 구현 전까지 임시 토큰으로 보호한다.

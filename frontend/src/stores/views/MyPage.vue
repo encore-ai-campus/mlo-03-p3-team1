@@ -3,8 +3,9 @@ import ProfileEditor from '../components/ProfileEditor.vue'
 import AddressLookup from '../components/AddressLookup.vue'
 import {regionalStores} from '../services/regions'
 import { computed, ref, watch } from 'vue'
-import { products, byId, stores, quantity } from '../services/catalog'
+import { products, byId, stores, quantity, gyeonggiCities } from '../services/catalog'
 import { sections, faq } from '../services/account'
+import OrderDetail from './OrderDetail.vue'
 import OrderHistory from './OrderHistory.vue'
 import Icon from '../components/ShopIcon.vue'
 import '../styles/account.css'
@@ -12,8 +13,11 @@ import '../styles/account.css'
 const props = defineProps({
   page: String, account: Object, orders: Array, likes: Array, count: Number,
   store: Number, current: Object, user: Object, busy: Boolean, error: String,
+  orderId: Number, orderSource: String, sessionReady: Boolean,
 })
-const emit = defineEmits(['go','product','store','login','withdraw','like','action'])
+const emit = defineEmits(['go','product','store','login','withdraw','like','action','detail'])
+const selectedOrder=computed(()=>props.orders.find(order=>order.id===props.orderId))
+const backToList=computed(()=>props.orderSource==='claims'?'취소/반품/교환 내역':'주문/배송 조회')
 const account = computed(()=>props.account)
 
 const email = ref('')
@@ -25,6 +29,7 @@ const product = ref(null)
 const term=ref('')
 const category=ref('')
 const region=ref('')
+const city=ref('')
 const results=computed(()=>{
   const q=term.value.trim().replaceAll(' ','').toLowerCase()
   return q.length>=2?products.filter(p=>(p.brand+p.name).toLowerCase().replaceAll(' ','').includes(q)).slice(0,40):[]
@@ -38,7 +43,7 @@ const edit = ref(-1)
 const confirmed = ref(false)
 
 const maxStores=ref(50)
-const matching=computed(()=>(regionalStores[region.value]||[]).filter(b=>(b.name+b.code).toLowerCase().replaceAll(' ','').includes(filter.value.trim().toLowerCase().replaceAll(' ','')))
+const matching=computed(()=>(regionalStores[region.value]||[]).filter(b=>(!city.value||b.city===city.value)&&(b.name+b.code).toLowerCase().replaceAll(' ','').includes(filter.value.trim().toLowerCase().replaceAll(' ','')))
   .sort((a,b)=>Number(account.value.favorites.includes(b.i))-Number(account.value.favorites.includes(a.i))) )
 const topic = computed(() => props.page === '상품 Q&A 내역')
 const questions = computed(() => account.value.questions.filter(q => (q.product != null) === topic.value))
@@ -68,7 +73,8 @@ function favorite(i) {
 </script>
 
 <template>
-  <section v-if="page==='로그인'" class="acLogin">
+  <p v-if="!sessionReady && page!=='고객센터'" role="status">회원 정보를 확인하고 있어요.</p>
+  <section v-else-if="page==='로그인'" class="acLogin">
     <form v-if="!user" @submit.prevent="signIn">
       <label>이메일<input type="email" autocomplete="username" v-model="email" required maxlength="254" placeholder="이메일 주소를 입력해 주세요"></label>
       <label>비밀번호<input type="password" autocomplete="current-password" v-model="password" required maxlength="128" placeholder="비밀번호"></label>
@@ -108,17 +114,25 @@ function favorite(i) {
       </div>
       <h3 class="acTitle">{{page==='마이페이지'?'최근 주문':page}} {{page==='리뷰'?'('+account.reviews.length+')':''}}</h3>
       <p v-if="error" role="alert">{{error}}</p>
-      <template v-if="!user && !['마이페이지','좋아요','주문/배송 조회','취소/반품/교환 내역','거래증빙서류 확인'].includes(page)">
+      <template v-if="page==='주문 상세'">
+        <p v-if="!sessionReady" role="status">주문 내역을 불러오는 중이에요.</p>
+        <OrderDetail v-else-if="selectedOrder" :order="selectedOrder" :account="account" :busy="busy"
+          @product="$emit('product',$event)" @action="(...args)=>$emit('action',...args)" @back="$emit('go',backToList)" />
+        <div v-else class="acEmpty">조회할 수 있는 주문이 없어요.
+          <button class="acBtn" @click="$emit('go',user?backToList:'로그인')">{{user?'목록으로':'로그인'}}</button>
+        </div>
+      </template>
+      <template v-else-if="!user && !['마이페이지','좋아요','주문/배송 조회','취소/반품/교환 내역','거래증빙서류 확인'].includes(page)">
         <div class="acEmpty">로그인 후 이용할 수 있어요.<button class="primary" @click="$emit('go','로그인')">로그인</button></div>
       </template>
       <template v-else-if="page==='마이페이지'">
-        <OrderHistory :page="page" :orders="orders.slice(0,3)" :account="account"
-          @action="(...args)=>$emit('action',...args)" @product="$emit('product',$event)" />
+        <OrderHistory :page="page" :orders="orders.slice(0,3)"
+          @detail="(...args)=>$emit('detail',...args)" />
         <button class="acBtn" @click="$emit('go','주문/배송 조회')">주문 전체보기</button>
         <h3 class="acTitle">자주 찾는 서비스</h3>
         <div class="acShortcuts"><button v-for="link in ['배송지','관심 매장 관리','재입고 알림','고객센터']" :key="link" @click="$emit('go',link)">{{link}} <Icon name="next"/></button></div>
       </template>
-      <OrderHistory @action="(...args)=>$emit('action',...args)" v-else-if="sections.쇼핑활동.slice(0,2).includes(page)" :page="page" :orders="orders" :account="account" @product="$emit('product',$event)"/>
+      <OrderHistory @detail="(...args)=>$emit('detail',...args)" v-else-if="sections.쇼핑활동.slice(0,2).includes(page)" :page="page" :orders="orders" />
       <template v-else-if="page==='좋아요'">
         <p class="acEmpty" v-if="!likes.length">좋아요를 누른 상품이 없어요.</p>
         <div class="acLine" v-for="id in likes" :key="id">
@@ -162,7 +176,10 @@ function favorite(i) {
       </template>
       <template v-else-if="page==='관심 매장 관리'">
         <p>기본 관심 매장 · {{stores[account.preferred_store_id]||'미지정'}} <button class="acBtn" @click="$emit('go','회원정보 수정')">변경</button></p>
-        <div class="areaTabs"><button v-for="(items,r) in regionalStores" :key="r" :aria-pressed="region===r" @click="region=r;filter='';maxStores=50">{{r}} <small>{{items.length}}</small></button></div>
+        <div class="areaTabs"><button v-for="(items,r) in regionalStores" :key="r" :aria-pressed="region===r" @click="region=r;city='';filter='';maxStores=50">{{r}} <small>{{items.length}}</small></button></div>
+        <label v-if="region==='경기'">시 선택<select v-model="city" @change="maxStores=50">
+          <option value="">전체 시</option><option v-for="v in gyeonggiCities" :key="v">{{v}}</option>
+        </select></label>
         <input v-if="region" type="search" v-model="filter" placeholder="지역, 매장명 또는 ST 코드로 검색">
         <p v-if="region&&!matching.length">해당 권역에 일치하는 매장이 없어요.</p>
         <div class="acLine" v-for="{name:v,i,code} in matching.slice(0,maxStores)" :key="i">

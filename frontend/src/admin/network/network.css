@@ -1,24 +1,21 @@
-.admin:has(.command) {background:#08151c;color:#f5f8f7;--muted:#afc2cc;--line:#ffffff1c}
-.admin:has(.command) header {background:#09151bdd;border-bottom:1px solid var(--line)}
+.admin:has(.command) {background:#f4f8f2;color:#183124;--muted:#53695a;--line:#dce8dc}
 .admin:has(.command) .bar {max-width:none;padding-inline:28px;height:62px}
-.admin:has(.command) .brand svg path:first-child {fill:#ceff59}
-.admin:has(.command) .brand svg path:nth-child(2) {fill:#87ae3a}
 .admin:has(.command) nav a {padding-block:19px 16px}
-.admin:has(.command) nav .router-link-active {border-color:#ceff59}
-.admin:has(.command) .demo {color:#ceff59}
+.admin:has(.command) nav .router-link-active {border-color:var(--lime)}
+.admin:has(.command) .demo {color:#256e13}
 .admin .workspace:has(.command) {max-width:none;padding:0}
 .command {
-  --accent:#ceff59;
-  --glass:rgba(6,19,26,.95);
+  --accent:#256e13;
+  --glass:#fffffffa;
   position:relative;height:calc(100dvh - 63px);min-height:570px;
-  overflow:hidden;isolation:isolate;background:#081a28;
+  overflow:hidden;isolation:isolate;background:#deeff0;
 }
 .admin .command :where(.console,.playback) :is(button,select,input) {background:none;border:0;border-radius:5px}
-.command button:hover,.command button[aria-pressed=true] {background:#ffffff10;color:var(--accent)}
+.command button:hover,.command button[aria-pressed=true] {background:#eafadc;color:var(--accent)}
 .command :focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
 .command .console,.command .playback,.command .key {
-  position:absolute;background:var(--glass);border:1px solid #c3ebff30;
-  border-radius:13px;box-shadow:0 10px 30px #03101955;
+  position:absolute;background:var(--glass);border:1px solid #d5e3d4;
+  border-radius:13px;box-shadow:0 10px 30px #19321f1a;
 }
 .command .console {top:24px;left:24px;width:300px;display:flex;flex-direction:column;max-height:calc(100% - 110px)}
 .command .heading {padding:21px 19px 0}
@@ -27,27 +24,19 @@
 .command .return {color:var(--accent);font-size:13px;padding:0 0 10px}
 .command .lookup {position:relative;margin-top:12px}
 .command .site-filters {display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
-.admin .command .site-filters select {background:#203048;color:white;padding:8px;min-width:0;font-size:13px}
+.admin .command .site-filters select {background:#f2f6ef;color:#183124;padding:8px;min-width:0;font-size:13px}
 .command .site-filters button {color:var(--accent);font-size:13px}
-.command .facility {border:1px solid #ffffff25}
-.command .facility :is(.meta,.load) {display:flex;align-items:center;justify-content:space-between;color:#cedcec;font-size:13px}
-.command .facility .meta b {padding:4px 7px;border-radius:5px;background:#ffffff10}
-.command [data-status="정상"] {color:#62f1cd}
-.command [data-status="재고 부족"] {color:#ff9887}
-.command :is([data-status="배송 지연"],[data-status="재고 과잉"]) {color:#ffcf75}
-.command .facility .load :is(b,strong) {color:white;font-size:16px}
-.command .facility progress {width:100%;height:9px;accent-color:#60dec7}
-.command .facility dl {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0;padding:12px 0;border-block:1px solid var(--line)}
-.command .facility dt {font-size:13px;color:#bcd0e0}
-.command .facility dd {margin:3px 0 0;font-weight:700;font-size:17px;font-variant-numeric:tabular-nums}
+.command [data-status="정상"] {color:#207310}
+.command [data-status="재고 부족"] {color:#b3293a}
+.command :is([data-status="배송 지연"],[data-status="재고 과잉"]) {color:#955200}
 .command .lookup svg {position:absolute;left:12px;top:12px;color:var(--muted)}
-.command .lookup input {width:100%;height:42px;padding-left:38px;background:#ffffff0b;border:1px solid var(--line);color-scheme:dark}
-.command input::placeholder {color:#a3b7c2}
-.command .results {position:absolute;top:100%;width:100%;z-index:3;background:#112733;box-shadow:0 15px 30px #0006;max-height:225px;overflow:auto}
+.command .lookup input {width:100%;height:42px;padding-left:38px;background:#f2f6ef;border:1px solid var(--line);color-scheme:light}
+.command input::placeholder {color:#68776a}
+.command .results {position:absolute;top:100%;width:100%;z-index:3;background:white;box-shadow:0 15px 30px #192d2022;max-height:225px;overflow:auto}
 .command .tabs {display:flex;gap:5px;margin:10px 18px 0;border-bottom:1px solid var(--line)}
 .command .tabs button {flex:1;border-radius:0;padding:11px 0;border-bottom:2px solid transparent;color:var(--muted);font-weight:600}
-.command .tabs button[aria-pressed=true] {border-color:var(--accent);background:none;color:var(--accent)}
-.command .tabs small {color:#ff9879}
+.command .tabs button[aria-pressed=true] {border-color:var(--lime);background:none;color:var(--accent)}
+.command .tabs small {color:#bb3448}
 .command .entries {overflow:auto;padding:6px 12px 12px;scrollbar-width:thin;scrollbar-color:#49626d transparent}
 .command :is(.entries,.results) button {width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:12px 10px}
 .command :is(.entries,.results) small {margin-left:auto;font-size:12px}
@@ -57,27 +46,21 @@
 .command .area i {color:var(--muted);font-style:normal;font-size:20px;line-height:1}
 .command .entries .trip {display:block;border-bottom:1px solid var(--line)}
 .command .trip small {display:block;color:var(--accent)}
-.command .facility {margin:5px 0 10px;padding:10px;background:#ffffff09;border-radius:6px}
-.command .facility h2 {margin:6px 0 12px;font-size:21px}
-.command .facility a {color:var(--accent);font-size:13px;text-decoration:none}
-.command p {color:#d6e0e4;margin:8px;font-size:13px}
-.command .facility p {margin:6px 0}
+.command p {color:#516657;margin:8px;font-size:13px}
 .command .filters {display:flex;gap:5px}
-.command .entries select {width:100%;background:#182b36;padding:9px 5px;margin:5px 0;color:white;font-size:13px}
+.command .entries select {width:100%;background:#eff5ec;padding:9px 5px;margin:5px 0;color:#183124;font-size:13px}
 .command .playback,.command .key {bottom:25px;display:flex;align-items:center;padding:9px;font-size:13px}
 .command .playback {left:24px;width:300px;gap:4px}
 .command .playback span {margin:0 auto 0 6px}
 .command .playback b {color:var(--accent);margin-left:3px}
 .command .playback button {display:grid;place-items:center;width:35px;height:34px;padding:0;font-weight:bold}
-.command .playback button:first-child {background:var(--accent);color:#10210c}
+.command .playback button:first-child {background:var(--lime);color:#10210c}
 .command .key {right:24px;gap:15px;padding:11px 15px;flex-direction:column;align-items:start}
 .command .key span {display:flex;align-items:center;gap:9px}
 .command .key span::before {content:"";display:block;width:19px;height:3px;background:var(--accent)}
-.command .key .line::before {background:#52efdf}
-.command .key .delivery::before {background:#ff985d}
-.command .key .square::before,.command .key .dot::before {width:8px;height:8px;margin:0 5px;background:#6af5f5}
-.command .key .dot::before {border-radius:50%;background:#ff9879}
-.command .credits {position:absolute;right:20px;bottom:3px;color:#c2d1d6;font-size:10px;text-shadow:0 1px 3px black}
+.command .key .line::before {background:var(--lime)}
+.command .key .delivery::before {background:var(--coral)}
+.command .credits {position:absolute;right:20px;bottom:3px;color:#283c34;font-size:10px;background:#ffffffd4;padding:2px 6px;border-radius:4px}
 .command .credits a {color:inherit}
 @media(max-height:790px) {
   .command .heading {padding-top:13px}
@@ -100,20 +83,13 @@
   .command h1 small {display:inline;color:var(--accent);font-size:11px}
 }
 
-/* Driving and map modes share the same controls and visual hierarchy. */
-.admin:has(.command) header {background:#080e1c}
-.admin:has(.command) .brand svg path:first-child {fill:#bcdcff}
-.admin:has(.command) .brand svg path:nth-child(2) {fill:#4d96ff}
-.admin:has(.command) nav .router-link-active {border-color:#72aeff}
-.admin:has(.command) .demo {color:#afccf7}
-.admin .command {--accent:#8ac1ff;--glass:#0d1525ed;--muted:#b9c6da}
-.command .modes {position:absolute;top:24px;right:24px;z-index:4;display:flex;gap:3px;background:#080e1dcc;border:1px solid #ffffff24;padding:5px;border-radius:36px;backdrop-filter:blur(16px)}
-.command .modes button {background:transparent;display:flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:30px;padding:9px 16px;font-size:13px;font-weight:600;color:#dbe6f7}
-.command .modes button[aria-pressed=true] {background:#f4f7ff;color:#101d34}
-.command .modes button:hover {background:#437dd0;color:white}
+.command .modes {position:absolute;top:24px;right:24px;z-index:4;display:flex;gap:3px;background:#fffffffa;border:1px solid #dce6d8;padding:5px;border-radius:36px;backdrop-filter:blur(16px)}
+.command .modes button {background:transparent;display:flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:30px;padding:9px 16px;font-size:13px;font-weight:600;color:#324c3b}
+.command .modes button[aria-pressed=true] {background:var(--lime);color:#101d34}
+.command .modes button:hover {background:#e5f8dd;color:#183124}
 .command .modes button:disabled {opacity:.45;cursor:default}
 .command .atlas .nav-tools {top:96px}
-.command .entries .follow {background:#2968bd;color:white}
+.command .entries .follow {background:var(--lime);color:#183124}
 .command .fallback {position:absolute;right:26px;top:78px;z-index:1;font-size:12px}
 .admin .command.driving {height:calc(100dvh - 63px);min-height:510px;padding:0;overflow:hidden;display:block}
 @media(max-width:859px){
@@ -124,3 +100,25 @@
   .command .navigator .atlas .nav-tools {top:10px}
 }
 @media(max-width:370px){ .command .modes button {padding:7px} }
+.command .key .condition::before {background:var(--state);height:10px;width:10px;border-radius:50%;margin:0 4px}
+.command .inventory-search {position:relative}
+.command .access {display:flex;gap:5px}
+.admin .command :is(.access,.inventory-search) input {width:100%;min-width:0;background:#f2f6ef;color:#183124;margin-top:6px;padding:9px;font-size:13px}
+.command :is(.access,.inventory-search) button,.command .lock {color:#246512;font-size:13px;padding:5px}
+.command .access button,.command .entries strong,.command .entries [data-status] {white-space:nowrap}
+.command .inventory-search .results {max-height:190px}
+.command .inventory-search .results button {color:#183124;font-size:13px}
+.command [data-status="배송 지연"] {color:#6e36a6}
+.command .entries [data-status="재고 부족"] {color:#b62b38}
+@media(max-height:740px) and (min-width:860px) {
+  .command .console {overflow:auto}
+  .command .entries {flex-shrink:0;max-height:380px}
+}
+.command .modes {box-shadow:0 4px 20px #1738201a}
+.command .modes button[aria-pressed=true] {background:var(--lime);color:#13330c}
+.command .entries button+button {border-top:1px solid #edf1ea}
+.command .tabs small {color:#a72b3a}
+.command .tabs button:first-child small {color:#286d14}
+.command .access button {background:#eafbdc;font-weight:700}
+.command .fallback {padding:5px 9px;background:white;border-radius:6px}
+body:has(.facility-dialog[open]) {overflow:hidden}
