@@ -2,9 +2,36 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { summarize } from '../src/admin/analytics/metrics.js'
 import { roadTurn, routeLength, travel } from '../src/admin/network/drive_motion.js'
-import { places, placesIn, positions, regionForFeature, regionOf, regions, routes } from '../src/admin/network/routes.js'
+import { direction, filterPlaces, findPlace, places, placesIn, positions, regionForFeature, regionOf, regions, routes } from '../src/admin/network/routes.js'
+import { visibleTiles } from '../src/admin/network/detail_tiles.js'
 import korea from '../src/admin/network/korea.json' with { type: 'json' }
 import { facilities, getFacility } from '../src/admin/shared/simulation.js'
+
+test('권역, 유형, 상태, ID를 함께 적용하고 미집계와 0을 구별한다', () => {
+  const stores = filterPlaces(placesIn(regions[0]), '오프라인 매장', '재고 부족', ' st-01 ')
+  assert.deepEqual(stores.map(p => p.id), ['ST-01'])
+  assert.equal(stores[0].pending, 0)
+  assert.equal(stores[0].utilization, 10)
+  assert.equal(findPlace('DC-03').status, '재고 과잉')
+  assert.equal(findPlace('HB-01').utilization, null)
+  assert.equal(findPlace('DC-06').status, '미집계')
+  assert.equal(filterPlaces(placesIn(regions[1]), '택배 허브', '').length, 0)
+})
+
+test('동일 차량도 선택한 거점에 따라 방향이 달라진다', () => {
+  for (const trip of routes) {
+    assert.equal(direction(trip, trip.from), '출고')
+    assert.equal(direction(trip, trip.to), '입고')
+  }
+})
+
+test('전국에서는 기본 지형을 사용하고 확대 배율과 픽셀 밀도에 맞춰 타일을 선택한다', () => {
+  const keys = (k, ratio) => visibleTiles({x:0,y:0,k}, 256, 256, ratio).map(t => t.key)
+  assert.deepEqual(keys(1,2), [])
+  assert.deepEqual(keys(2,1), ['10/866/392'])
+  assert.deepEqual(keys(4,1), ['11/1732/784'])
+  assert.equal(keys(2,2).length, 4)
+})
 
 test('주행 거리는 미터 기준이며 정지와 도착 시 차량은 이동하지 않는다', () => {
   assert.ok(routes.every(t => routeLength(t.path) > 0))
