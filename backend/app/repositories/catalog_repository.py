@@ -3,12 +3,13 @@ from sqlalchemy import bindparam, text
 from ..common.search import literal_contains_pattern
 
 # 쇼핑몰 화면이 쓰는 상품 정보. 첫 화면 카탈로그와 검색 결과가 같은 모양을 쓴다.
+# MariaDB에서 COALESCE(INT UNSIGNED, 0)는 DECIMAL이 되어 JSON에 문자열로 나가므로 정수 칼럼은 CAST한다.
 PRODUCT_SELECT = """
     SELECT product_id AS id, category_id AS category, brand_name AS brand,
            product_name AS name, list_price AS list, sale_price AS price,
            CAST(COALESCE(review_count,0)+COALESCE(r.total,0) AS UNSIGNED) AS reviews,
            COALESCE(w.total,0) AS likes, image_url AS image, flags,
-           COALESCE(st.quantity,0) AS stock
+           CAST(COALESCE(st.quantity,0) AS UNSIGNED) AS stock
     FROM products
     LEFT JOIN product_stock st USING(product_id)
     LEFT JOIN (SELECT product_id,COUNT(*) total FROM reviews GROUP BY product_id) r USING(product_id)
@@ -55,7 +56,7 @@ def read_stats(connection, pid):
     row = connection.execute(text("""
         SELECT CAST(COALESCE(p.review_count,0)+(SELECT COUNT(*) FROM reviews WHERE product_id=:pid) AS UNSIGNED) AS reviews,
                (SELECT COUNT(*) FROM wishlists WHERE product_id=:pid) AS likes,
-               COALESCE((SELECT quantity FROM product_stock WHERE product_id=:pid),0) AS stock
+               CAST(COALESCE((SELECT quantity FROM product_stock WHERE product_id=:pid),0) AS UNSIGNED) AS stock
         FROM products p WHERE p.product_id=:pid
     """), {"pid":pid}).mappings().first()
     return dict(row) if row else None
