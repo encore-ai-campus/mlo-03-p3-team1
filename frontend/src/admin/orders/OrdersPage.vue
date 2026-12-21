@@ -28,14 +28,16 @@ async function load() {
 async function advance(order) {
   if (busy.value) return
   busy.value = true
-  message.value = ''
+  let notice = ''
   try {
     const result = await advanceOrder(token.value, order)
-    message.value = `주문 ${order.order_id}번을 '${stages[result.stage]}' 단계로 변경했습니다.`
+    notice = `주문 ${order.order_id}번을 '${stages[result.stage]}' 단계로 변경했습니다.`
   } catch (e) {
-    message.value = e.message
+    notice = e.message
   } finally { busy.value = false }
+  // 목록을 다시 불러온 뒤에 결과를 보여 준다. 조회 오류가 있으면 그 메시지가 우선한다.
   await load()
+  if (!message.value) message.value = notice
 }
 </script>
 
