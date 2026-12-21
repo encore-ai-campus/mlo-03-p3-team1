@@ -2,7 +2,7 @@
 import BuyChoice from '../components/BuyChoice.vue'
 import CategoryTrail from '../components/CategoryTrail.vue'
 import RelatedProducts from '../components/RelatedProducts.vue'
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 const route=useRoute(),router=useRouter()
 import MyPage from './MyPage.vue'
@@ -10,6 +10,7 @@ import {accountPages,orderLabel} from '../services/account'
 import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
+import { useSearch } from '../services/search'
 import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, categories } from '../services/catalog'
 import { storeLocation, useStockRequest } from '../services/store_stock'
 import '../styles/shop.css'
@@ -337,20 +338,6 @@ function browse(name = 'home', i = -1, child = '', q = '') {
 function show(page,p=current.value,value='',hash=''){
   router.push({path:'/',query:{page,id:p.id,lookup:value||undefined,mode:page==="매장 재고 찾기" && panel.value==="상품 상세"?"product":undefined},hash})
 }
-const lookupTerm = computed(() => {
-  const input = route.query.lookup
-  return route.query.page === '매장 재고 찾기' && typeof input === 'string' ? input.trim() : ''
-})
-const {results: lookupResults, pending: lookupPending, failed: lookupFailed, retry: retryLookup} =
-  useSearch('search/stores', () => lookupTerm.value ? { q: lookupTerm.value, page_size: 1 } : null)
-watch([lookupPending, lookupFailed], () => {
-  if (!lookupTerm.value || lookupPending.value || lookupFailed.value) return
-  const match = lookupResults.value.find(id => branchById.has(id))
-  if (match !== undefined) {
-    byStore.value = true
-    store.value = match
-  } else stockSearch.value = lookupTerm.value
-})
 watch(()=>route.fullPath,()=>{
   const params = Object.fromEntries(Object.entries(route.query).filter(([, value]) => typeof value === 'string'))
   menuOpen.value=false
@@ -799,7 +786,7 @@ async function place() {
             </label>
             <label>매장 선택<select v-model="selectedBranch" aria-label="매장 선택" :disabled="!storeList.length">
               <option v-if="selectedBranch === ''" value="" disabled>
-                {{ branchPending ? '매장 검색 중…' : storeList.length ? '매장을 선택해 주세요' : '검색 결과가 없어요' }}
+                {{ storeList.length ? '매장을 선택해 주세요' : '검색 결과가 없어요' }}
               </option>
               <option v-for="{name,code} in storeList" :key="code" :value="code">{{name}} · {{code}}</option>
             </select></label>
