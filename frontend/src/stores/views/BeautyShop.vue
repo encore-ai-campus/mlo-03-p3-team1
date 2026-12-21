@@ -10,6 +10,7 @@ import {accountPages,orderLabel} from '../services/account'
 import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
+import { useSearch } from '../services/search'
 import { products, byId, stores, storeList as branches, storeRegions, gyeonggiCities, stations, quantity, nearestStores, campaigns, categories } from '../services/catalog'
 import '../styles/shop.css'
 import '../styles/play.css'
@@ -182,17 +183,25 @@ const match = (p, s) => p.keywords.includes(key(s))
 const rank = p => Math.min(...p.paths.map(c=>c.rank))
 const limit=ref(40)
 watch([view,term,group,sub,sort,()=>route.fullPath],()=>limit.value=40)
-const filtered = computed(() => products.filter(
+const searchSort = {'인기순':'rank','낮은 가격순':'low','높은 가격순':'high','할인율순':'sale','신상품순':'new'}
+const {results: productResults, total: productTotal, pending: productPending, failed: productFailed,
+  hasMore: moreProducts, loadMore: loadMoreProducts, retry: retryProducts} =
+  useSearch('search/products', () => term.value.trim() ? {
+    q: term.value.trim(), sort: searchSort[sort.value] || 'rank',
+    ...(group.value >= 0 ? { category_id: categories[group.value].id } : {}),
+    ...(route.query.brand ? { brand: route.query.brand } : {}),
+  } : null)
+const filtered = computed(() => (term.value.trim() ? productResults.value.map(id => byId[id]).filter(Boolean) : products).filter(
     (p) =>
       hasTool(p) && (view.value!=='세일'||p.price<p.list) &&
       (group.value < 0 || p.paths.some(c=>c.group===group.value && (!sub.value || c.sub===sub.value))) &&
       (!route.query.brand || p.brand === route.query.brand) &&
-      match(p, term.value) &&
       (view.value !== '찜한 상품' || likes.value.includes(p.id)),
   ))
 const availableBrands=computed(()=>[...new Set(filtered.value.map(p=>p.brand))].sort((a,b)=>a.localeCompare(b,'ko')))
 const listing=computed(()=>{
   const list=filtered.value.filter(p=>!selectedBrands.value.length||selectedBrands.value.includes(p.brand))
+  if (term.value.trim()) return list
   if (sort.value === '인기순') list.sort((a, b) => rank(a) - rank(b))
   if (view.value === '신상품' && sort.value === '신상품순') list.reverse()
   if (sort.value === '낮은 가격순') list.sort((a, b) => a.price - b.price)
@@ -240,7 +249,17 @@ function selectRank(p){
   byStore.value=false
   document.getElementById('stockControls')?.scrollIntoView({behavior:'smooth'})
 }
-const stockItems = computed(() => categoryItems.value.filter(p => match(p, stockSearch.value)))
+const {results: stockProductResults, total: stockProductTotal, pending: stockProductPending, failed: stockProductFailed,
+  hasMore: moreStockProducts, loadMore: loadMoreStockProducts, retry: retryStockProducts} =
+  useSearch('search/products', () => stockSearch.value.trim() ? {
+    q: stockSearch.value.trim(), sort: 'id',
+    ...(stockGroup.value >= 0 ? { category_id: categories[stockGroup.value].id } : {}),
+  } : null, 200)
+const stockItems = computed(() => {
+  if (!stockSearch.value.trim()) return categoryItems.value
+  const matches = new Set(stockProductResults.value)
+  return categoryItems.value.filter(p => matches.has(p.id))
+})
 const stockRows = ref()
 watch([store, stockItems], () => {
   if(panel.value==='매장 재고 찾기') limit.value=40
@@ -250,10 +269,15 @@ watch(stockItems, (items) => {
   if (panel.value !== '매장 재고 찾기') return
   if (items.length && !items.some((p) => p.id === current.value.id)) current.value = items[0]
 })
-const matchBranch=(b,q)=>key(b.name).includes(key(q)) || key(b.code).includes(key(q))
-const storeList = computed(() => branches.filter(b =>
-  b.region === region.value && (!city.value || b.city === city.value) && matchBranch(b, branch.value.trim()),
-))
+const {results: branchResults, pending: branchPending, failed: branchFailed,
+  total: branchTotal, hasMore: moreBranches, loadMore: loadMoreBranches, retry: retryBranches} =
+  useSearch('search/stores', () => branch.value.trim() ? {
+    q: branch.value.trim(), region: region.value, city: city.value, page_size: 100,
+    ...(!byStore.value && stockStoreSort.value === 'quantity' ? { stock_product_id: current.value.id } : {}),
+  } : null, 200)
+const storeList = computed(() => branch.value.trim()
+  ? branchResults.value.map(id => branchById.get(id)).filter(Boolean)
+  : branches.filter(b => b.region === region.value && (!city.value || b.city === city.value)))
 const stockStores = computed(() => {
   const matches = storeList.value.map(b => ({...b, stock:quantity(current.value.id, b.i)}))
   if (stockStoreSort.value === 'quantity') matches.sort((a, b) => b.stock - a.stock || a.i - b.i)
@@ -266,8 +290,8 @@ const selectedBranch = computed({
   get: () => storeList.value.some(b => b.i === store.value) ? store.value : '',
   set: id => store.value = id,
 })
-watch(branch, () => {
-  if (storeList.value.length === 1) store.value = storeList.value[0].i
+watch(storeList, (list) => {
+  if (branch.value.trim() && branchTotal.value === 1 && list.length === 1) store.value = list[0].i
   limit.value = 40
 })
 watch(store, id => {
@@ -291,6 +315,20 @@ function browse(name = 'home', i = -1, child = '', q = '') {
 function show(page,p=current.value,value='',hash=''){
   router.push({path:'/',query:{page,id:p.id,lookup:value||undefined,mode:page==="매장 재고 찾기" && panel.value==="상품 상세"?"product":undefined},hash})
 }
+const lookupTerm = computed(() => {
+  const input = route.query.lookup
+  return route.query.page === '매장 재고 찾기' && typeof input === 'string' ? input.trim() : ''
+})
+const {results: lookupResults, pending: lookupPending, failed: lookupFailed, retry: retryLookup} =
+  useSearch('search/stores', () => lookupTerm.value ? { q: lookupTerm.value, page_size: 1 } : null)
+watch([lookupPending, lookupFailed], () => {
+  if (!lookupTerm.value || lookupPending.value || lookupFailed.value) return
+  const match = lookupResults.value.find(id => branchById.has(id))
+  if (match !== undefined) {
+    byStore.value = true
+    store.value = match
+  } else stockSearch.value = lookupTerm.value
+})
 watch(()=>route.fullPath,()=>{
   const params = Object.fromEntries(Object.entries(route.query).filter(([, value]) => typeof value === 'string'))
   menuOpen.value=false
@@ -304,7 +342,7 @@ watch(()=>route.fullPath,()=>{
   area.value=stores[Number(params.area)]?params.area:''
   panel.value=params.page==='주문 내역'?'주문/배송 조회':params.page||''
   error.value=''
-  if(panel.value==='개인정보 이용·제공 내역') refresh()
+  if(panel.value==='개인정보 이용·제공 내역' || panel.value==='주문 상세') refresh()
   notice.value=''
   current.value=byId[Number(params.id)]||products[0]
   view.value = name
@@ -321,13 +359,7 @@ watch(()=>route.fullPath,()=>{
     stockStoreSort.value='code'
     byStore.value=params.mode!=='product'
     branch.value=stockSearch.value=''
-    const value=String(params.lookup||'')
-  const input = value.trim()
-  if (input && branches.some(b=>matchBranch(b,input))) {
-    byStore.value = true
-    store.value = branches.find(b=>matchBranch(b,input)).i
-  } else stockSearch.value = input
-}
+  }
   if (panel.value === '매장 재고 찾기' && route.hash === '#nearby-stores') {
     nextTick(() => {
       nearbyHeading.value?.focus({preventScroll:true})
@@ -459,6 +491,7 @@ async function place() {
           <input
             type="search"
             aria-label="상품 검색"
+            maxlength="150"
             v-model="query"
             placeholder="상품명, 브랜드, 카테고리 검색"
 
@@ -534,7 +567,7 @@ async function place() {
               <span><strong>매장 재고 찾기</strong><small>방문 전, 원하는 상품이 있는지 확인하세요</small></span>
             </button>
             <form @submit.prevent="checkStock(lookup)">
-               <input type="search" v-model="lookup" aria-label="매장 재고 검색" placeholder="상품명 또는 매장명 입력"/>
+               <input type="search" v-model="lookup" maxlength="100" aria-label="매장 재고 검색" placeholder="상품명 또는 매장명 입력"/>
                <button aria-label="재고 검색">재고 조회 <Icon name="search"/></button>
             </form>
             <button class="myStore" @click="checkStock(stores[store])">
@@ -548,7 +581,7 @@ async function place() {
       <div class="title">
         <h2 v-if="view === 'home'" class="hotTitle">지금 인기 있는 상품</h2>
         <h2 v-else>
-          {{ sub||view }}<small v-if="view !== 'home'">{{ listing.length }}</small>
+          {{ sub||view }}<small v-if="view !== 'home'">{{ term ? productTotal : listing.length }}</small>
         </h2>
         <div class="moods" v-if="view === 'home'">
           <button
@@ -597,7 +630,7 @@ async function place() {
         </div>
       </section>
       <div class="grid">
-        <article v-for="(p, i) in view === 'home' ? picks : listing.slice(0,limit)" :key="p.id">
+        <article v-for="(p, i) in view === 'home' ? picks : term ? listing : listing.slice(0,limit)" :key="p.id">
           <button class="card" @click="show('상품 상세', p)">
             <div class="photo">
               <div class="pack" :style="p.photo"></div>
@@ -622,8 +655,11 @@ async function place() {
           </button></div><BuyChoice @cart="add(p,1,true)" @buy="buy(p)" /></div>
         </article>
       </div>
-      <button class="acBtn more" v-if="view!=='home' && limit<listing.length" @click="limit+=40">상품 더 보기 · {{limit}} / {{listing.length}}</button>
-      <div class="empty" v-if="!listing.length">
+      <button v-if="term && moreProducts && !productPending && !productFailed" class="acBtn more" @click="loadMoreProducts">상품 더 보기 · {{listing.length}} / {{productTotal}}</button>
+      <button v-else-if="!term && view!=='home' && limit<listing.length" class="acBtn more" @click="limit+=40">상품 더 보기 · {{limit}} / {{listing.length}}</button>
+      <p v-if="productPending" role="status">상품을 검색하고 있어요.</p>
+      <p v-else-if="productFailed" role="alert">상품 검색에 실패했어요. <button class="acBtn" @click="retryProducts">다시 시도</button></p>
+      <div class="empty" v-else-if="!listing.length">
         {{ view === '찜한 상품' ? '아직 찜한 상품이 없어요.' : '조건에 맞는 상품이 없어요.'
         }}<button class="primary" @click="browse('전체 상품')">전체 상품 보기</button>
       </div>
@@ -727,18 +763,23 @@ async function place() {
             </select></label>
             <label>매장명 또는 매장 코드
               <span class="stockSearchField">
-                <input type="search" v-model="branch" placeholder="선택한 지역에서 검색">
+                <input type="search" v-model="branch" maxlength="100" placeholder="선택한 지역에서 검색">
                 <Icon name="search"/>
               </span>
             </label>
             <label>매장 선택<select v-model="selectedBranch" aria-label="매장 선택" :disabled="!storeList.length">
               <option v-if="selectedBranch === ''" value="" disabled>
-                {{ storeList.length ? '매장을 선택해 주세요' : '검색 결과가 없어요' }}
+                {{ branchPending ? '매장 검색 중…' : storeList.length ? '매장을 선택해 주세요' : '검색 결과가 없어요' }}
               </option>
               <option v-for="{name:v,i,code} in storeList" :key="i" :value="i">{{v}} · {{code}}</option>
             </select></label>
             <label>카테고리<select aria-label="재고 카테고리" v-model="stockGroup"><option :value="-1">전체 카테고리</option><option v-for="(c,i) in categories" :key="c.name" :value="i">{{c.name}}</option></select></label>
           </div>
+          <p v-if="lookupPending || branchPending" role="status">매장을 검색하고 있어요.</p>
+          <p v-else-if="lookupFailed || branchFailed" role="alert">매장 검색에 실패했어요.
+            <button class="acBtn" @click="lookupFailed ? retryLookup() : retryBranches()">다시 시도</button>
+          </p>
+          <button v-else-if="moreBranches" class="acBtn" @click="loadMoreBranches">검색 결과 더 보기</button>
           <details ref="rankBox" class="rankBox">
             <summary>{{stores[store]}} 인기 상품 <strong>TOP 6</strong><Icon name="next"/></summary>
             <div class="rankRows">
@@ -754,16 +795,18 @@ async function place() {
           </div>
           <label>상품 검색
             <span class="stockSearchField">
-              <input type="search" v-model="stockSearch" placeholder="상품명 또는 브랜드">
+              <input type="search" v-model="stockSearch" maxlength="150" placeholder="상품명 또는 브랜드">
               <Icon name="search"/>
             </span>
           </label>
+          <p v-if="stockProductPending" role="status">상품을 검색하고 있어요.</p>
+          <p v-else-if="stockProductFailed" role="alert">상품 검색에 실패했어요. <button class="acBtn" @click="retryStockProducts">다시 시도</button></p>
           <template v-if="byStore">
-            <h3>{{stores[store]}} · {{categories[stockGroup]?.name || '전체'}} · {{stockItems.length}}개 상품</h3>
+            <h3>{{stores[store]}} · {{categories[stockGroup]?.name || '전체'}} · {{stockSearch ? stockProductTotal : stockItems.length}}개 상품</h3>
             <div ref="stockRows" class="stockRows" tabindex="0" aria-label="전체 상품 재고">
             <button
               class="row store inventory"
-              v-for="p in stockItems.slice(0,limit)"
+              v-for="p in stockSearch ? stockItems : stockItems.slice(0,limit)"
               :key="p.id"
               @click="show('상품 상세', p)"
             >
@@ -771,9 +814,10 @@ async function place() {
               <span>{{ p.brand }} {{ p.name }}</span
               ><b>{{ quantity(p.id,store) ? quantity(p.id,store) + '개' : '품절' }}</b>
             </button>
-            <button v-if="limit<stockItems.length" class="acBtn stockMore" @click="limit+=40">더 보기</button>
+            <button v-if="stockSearch && moreStockProducts && !stockProductPending && !stockProductFailed" class="acBtn stockMore" @click="loadMoreStockProducts">더 보기</button>
+            <button v-else-if="!stockSearch && limit<stockItems.length" class="acBtn stockMore" @click="limit+=40">더 보기</button>
             </div>
-            <p v-if="!stockItems.length">검색한 상품이 없어요.</p>
+            <p v-if="!stockItems.length && !stockProductPending && !stockProductFailed">검색한 상품이 없어요.</p>
           </template>
           <template v-else>
             <div v-if="stockItems.length" class="stockProductPicker">
@@ -784,7 +828,8 @@ async function place() {
               </select>
               <RouterLink :to="{path:'/', query:{page:'상품 상세', id:current.id}}">상품 상세 보기</RouterLink>
             </div>
-            <p v-else>검색한 상품이 없어요.</p>
+            <p v-else-if="!stockProductPending && !stockProductFailed">검색한 상품이 없어요.</p>
+            <button v-if="moreStockProducts && !stockProductPending && !stockProductFailed" class="acBtn" @click="loadMoreStockProducts">상품 검색 결과 더 보기</button>
             <template v-if="stockItems.some((p) => p.id === current.id)">
               <template v-if="stockStores.length">
                 <label class="stockStoreSort">정렬

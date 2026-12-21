@@ -4,7 +4,10 @@
 배포에는 infra/jenkins/frontend/Jenkinsfile과 npm run build:user를 사용합니다. API를 먼저 배포하고 HTTPS 동일 출처에서 확인합니다.
 
 - GET /api/v1/user/products에서 products, product_categories, product_category_links를 읽습니다. 실패하면 재시도 화면을 표시합니다.
-- 상품 기본키로 장바구니, 좋아요, 주문을 연결합니다. 검색은 내려받은 상품의 이름·브랜드·분류로 필터링합니다.
+- 상품 기본키로 장바구니, 좋아요, 주문을 연결합니다. 상품 검색은 `GET /api/v1/user/search/products`에서 상품명·브랜드·분류를 LIKE로 비교합니다. 선택한 정렬을 적용한 뒤 페이지별 상품 ID를 반환합니다.
+- 매장 검색은 `GET /api/v1/user/search/stores`, FAQ는 `GET /api/v1/user/search/faq`를 호출합니다. 매장 코드 호환을 위해 `network.json`이 변경되면 저장소 루트에서 `python backend/scripts/build_store_search_index.py`로 백엔드 검색 목록을 갱신합니다.
+- 주문 내역 검색은 로그인 쿠키가 필요한 `GET /api/v1/user/auth/orders/search`로 처리합니다. 주문번호·상품명, 한국 시각 기준 기간, 상태를 조건으로 검색합니다.
+- 상품·매장·주문 검색 API는 `page`와 `page_size`를 받으며 `items`, `total`, `page`, `page_size`를 돌려줍니다.
 - 관리자 network.json에서 ST 코드와 좌표를 가져옵니다. 매장 재고는 상품·매장별로 계산한 0~30개 모의 수량입니다. 입고 감지와 외부 알림 전송은 연결 전입니다.
 - 매장 재고 찾기에서 서울·인천·경기·강원·충청·전라·경상·제주 중 하나를 선택하면 해당 지역의 매장만 표시합니다. 경기는 시를 선택해 더 좁힐 수 있고, 매장 이름과 ST 코드는 선택한 범위에서 검색합니다.
 - 상품별 재고는 선택한 매장의 상품 목록과 수량을 표시합니다. 매장별 재고에서는 선택한 상품의 매장별 수량을 보고, 매장 코드순 또는 재고 많은 순으로 정렬할 수 있습니다.

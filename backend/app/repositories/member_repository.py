@@ -1,5 +1,6 @@
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
+from ..common.search import literal_contains_pattern
 from ..core.exceptions import ConflictException, InvalidRequestException
 
 
@@ -84,6 +85,56 @@ class Members:
             addresses=self.rows("""SELECT recipient,postcode AS zip,street,detail
                                   FROM user_addresses WHERE user_id=:uid ORDER BY seq"""),
         )
+
+    def search_order_ids(self, criteria):
+        keyword = criteria.keyword.strip().lower()
+        source = """
+            FROM orders o LEFT JOIN order_claims c USING(user_id,order_id)
+            WHERE o.user_id = :uid
+              AND (NOT :claims OR c.claim_type IS NOT NULL)
+              AND (:start IS NULL OR DATE(DATE_ADD(o.created_at, INTERVAL 9 HOUR)) >= :start)
+              AND (:end IS NULL OR DATE(DATE_ADD(o.created_at, INTERVAL 9 HOUR)) <= :end)
+              AND (:status = '전체' OR :status = CASE
+                  WHEN c.claim_type = '취소' THEN '취소 완료'
+                  WHEN c.claim_type IS NOT NULL THEN CONCAT(c.claim_type, ' 신청')
+                  WHEN o.stage = 1 THEN '상품 준비 중'
+                  WHEN o.stage = 2 THEN '배송 중'
+                  WHEN o.stage = 3 THEN '배송 완료'
+                  ELSE '주문 완료'
+              END)
+              AND (:keyword = '' OR CAST(o.order_id AS CHAR) = :keyword OR CONCAT(
+                  DATE_FORMAT(DATE_ADD(o.created_at, INTERVAL 9 HOUR), '%Y%m%d%H%i%s'),
+                  '-', LPAD(o.order_id, GREATEST(6, CHAR_LENGTH(o.order_id)), '0')
+              ) LIKE :pattern ESCAPE '!' OR EXISTS (
+                  SELECT 1 FROM order_items i JOIN products p USING(product_id)
+                  WHERE i.user_id = o.user_id AND i.order_id = o.order_id
+                    AND LOWER(p.product_name) LIKE :pattern ESCAPE '!'
+              ))
+        """
+        params = {**criteria.model_dump(), "keyword": keyword, "pattern": literal_contains_pattern(keyword),
+                  "offset": criteria.offset}
+        total = self.run("SELECT COUNT(*) " + source, **params).scalar_one()
+        rows = self.run("""SELECT o.order_id AS id, o.created_at AS date, o.stage, o.amount, c.claim_type
+        """ + source + """
+            ORDER BY o.order_id DESC LIMIT :page_size OFFSET :offset
+        """, **params).mappings().all()
+        orders = {}
+        for row in rows:
+            data = dict(row)
+            claim = data.pop("claim_type")
+            orders[data["id"]] = dict(data, items={}, prices={}, cancelled=claim == "취소",
+                                      claim=claim + " 신청" if claim and claim != "취소" else None)
+        if orders:
+            query = text("""
+                SELECT order_id, product_id, quantity, unit_price FROM order_items
+                WHERE user_id = :uid AND order_id IN :order_ids
+            """).bindparams(bindparam("order_ids", expanding=True))
+            for order_id, product_id, quantity, unit_price in self.db.execute(
+                query, {"uid": self.uid, "order_ids": list(orders)}
+            ):
+                orders[order_id]["items"][product_id] = quantity
+                orders[order_id]["prices"][product_id] = unit_price
+        return criteria.result(list(orders.values()), total)
 
     def preferences(self, data):
         current = self.saved_items()

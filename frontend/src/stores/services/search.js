@@ -1,0 +1,63 @@
+import { computed, ref, shallowRef, watch } from 'vue'
+
+export function useSearch(path, criteria, delay = 0) {
+  const results = shallowRef([])
+  const pending = ref(false)
+  const failed = ref(false)
+  const total = ref(0)
+  const hasMore = computed(() => results.value.length < total.value)
+  let fetchPage
+
+  watch(criteria, (params, _, cleanup) => {
+    results.value = []
+    total.value = 0
+    pending.value = Boolean(params)
+    failed.value = false
+    fetchPage = undefined
+    if (!params) return
+
+    const controller = new AbortController()
+    let page = 1
+    let running = false
+    fetchPage = async () => {
+      if (running) return
+      running = true
+      pending.value = true
+      failed.value = false
+      try {
+        const query = new URLSearchParams(params)
+        if (page > 1) query.set('page', page)
+        const response = await fetch(`/api/v1/user/${path}?${query}`, {
+          signal: controller.signal,
+          cache: 'no-store',
+        })
+        if (!response.ok) throw new Error('Search failed')
+        const { data } = await response.json()
+        const items = Array.isArray(data) ? data : data?.items
+        if (!Array.isArray(items)) throw new Error('Invalid search response')
+        if (!controller.signal.aborted) {
+          results.value = [...results.value, ...items]
+          total.value = Array.isArray(data) ? data.length : data.total
+          page++
+        }
+      } catch {
+        if (!controller.signal.aborted) failed.value = true
+      } finally {
+        running = false
+        if (!controller.signal.aborted) pending.value = false
+      }
+    }
+    const timer = delay ? setTimeout(fetchPage, delay) : null
+    if (!delay) fetchPage()
+    cleanup(() => {
+      clearTimeout(timer)
+      controller.abort()
+    })
+  }, { immediate: true })
+
+  return {
+    results, total, pending, failed, hasMore,
+    loadMore: () => !pending.value && hasMore.value && fetchPage?.(),
+    retry: () => failed.value && fetchPage?.(),
+  }
+}
