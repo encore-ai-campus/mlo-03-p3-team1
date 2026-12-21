@@ -215,3 +215,34 @@ test('클레임 처리는 주문별 claim 경로에 결정만 보내고 목록�
   assert.deepEqual(calls[0], ['/api/v1/admin/orders/9/claim', 'POST', '{"decision":"거절"}'])
   assert.equal(calls[1][0], '/api/v1/admin/orders?limit=100&claim_status=%EC%8B%A0%EC%B2%AD')
 })
+
+test('문의 관리는 답변 상태로 거르고 기존 답변을 함께 보내 덮어쓰기를 막는다', async () => {
+  const { answerInquiry, inquiryLabel, listInquiries } = await import('../src/admin/inquiries/inquiry_api.js')
+  assert.equal(inquiryLabel({ category: '배송', title: '언제 오나요' }), '[배송] 언제 오나요')
+  assert.equal(inquiryLabel({ category: null, title: '문의' }), '문의')
+  const calls = []
+  const original = globalThis.fetch
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, options.method, options.body, options.headers['X-Admin-Token']])
+    return { ok: true, json: async () => ({ data: [] }) }
+  }
+  try {
+    await listInquiries('t', 'false')
+    await listInquiries('t')
+    await answerInquiry('t', { inquiry_id: 4, answer: null }, '첫 답변')
+    await answerInquiry('t', { inquiry_id: 4, answer: '첫 답변' }, '수정')
+  } finally { globalThis.fetch = original }
+  assert.deepEqual(calls[0], ['/api/v1/admin/inquiries?limit=100&answered=false', 'GET', undefined, 't'])
+  assert.equal(calls[1][0], '/api/v1/admin/inquiries?limit=100')
+  assert.deepEqual(JSON.parse(calls[2][2]), { answer: '첫 답변', expected_answer: null })
+  assert.deepEqual(JSON.parse(calls[3][2]), { answer: '수정', expected_answer: '첫 답변' })
+})
+
+test('관리자 API 오류는 서버 메시지를 그대로 보여준다', async () => {
+  const { adminRequest } = await import('../src/admin/shared/admin_api.js')
+  const original = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: false, json: async () => ({ error: { message: '관리자 토큰을 확인해 주세요.' } }) })
+  try {
+    await assert.rejects(adminRequest('/api/v1/admin/inquiries', 'x'), /관리자 토큰을 확인해 주세요/)
+  } finally { globalThis.fetch = original }
+})

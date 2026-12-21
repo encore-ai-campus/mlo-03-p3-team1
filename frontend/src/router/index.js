@@ -34,6 +34,11 @@ export default createRouter({
           component: () => import('../admin/orders/OrdersPage.vue'),
         },
         {
+          // 1:1 문의·상품 Q&A 답변. API는 관리자 토큰으로 보호된다.
+          path: 'inquiries', name: 'inquiries',
+          component: () => import('../admin/inquiries/InquiriesPage.vue'),
+        },
+        {
           // 데이터 분석 하위 탭: 분석 요약, 지도 연동 관제, 운영 계획 그리드
           path: 'analytics',
           component: () => import('../admin/analytics/AnalyticsLayout.vue'),

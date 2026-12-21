@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 from ...core.permissions import require_admin_token
 
 from .analytics import router as analytics_router
+from .inquiries import router as inquiries_router
 from .logistics_network import router as logistics_network_router
 from .orders import router as orders_router
 from .warehouses import router as warehouses_router
@@ -16,4 +17,7 @@ router.include_router(logistics_network_router, prefix="/logistics-network", tag
 router.include_router(analytics_router, prefix="/analytics", tags=["Level 4. 데이터 분석"])
 # 고객 주문 상태를 바꾸므로 관리자 인증 구현 전까지 임시 토큰으로 보호한다.
 router.include_router(orders_router, prefix="/orders", tags=["주문 관리"],
+                      dependencies=[Depends(require_admin_token)])
+# 회원 문의 내용을 다루므로 주문 관리와 같은 임시 토큰으로 보호한다.
+router.include_router(inquiries_router, prefix="/inquiries", tags=["문의 관리"],
                       dependencies=[Depends(require_admin_token)])

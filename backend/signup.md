@@ -71,3 +71,11 @@ GET /api/v1/admin/orders 는 claim_status(신청·완료·거절)로 거를 수 
 적용 순서: 이 기능을 배포하기 전에 승인을 받아 공유 DB에 sql/modules/order_claim_status.sql을 한 번 적용합니다.
 칼럼 추가와 함께 기존 취소 건을 완료로 바꿉니다. 회원 주문 조회가 status를 읽으므로 칼럼 없이 배포하면 로그인 후 회원 API가 실패합니다.
 이전 애플리케이션은 새 칼럼을 쓰지 않으므로 칼럼을 먼저 추가해도 영향이 없습니다. 검증은 SHOW COLUMNS FROM order_claims 로 확인합니다.
+
+## 문의 답변
+
+회원의 1:1 문의와 상품 Q&A(inquiries)에 관리자가 답변합니다. 답변은 기존 answer 칼럼에 저장하며 DB 구조 변경은 없습니다.
+GET /api/v1/admin/inquiries?answered=&limit=&offset= 로 조회합니다. answered=false는 답변 대기, true는 답변 완료이며 답변 대기 문의가 먼저 나옵니다.
+POST /api/v1/admin/inquiries/{inquiry_id}/answer 에 {"answer": 답변(1~2000자), "expected_answer": 화면에서 본 기존 답변(첫 답변이면 null)}을 보냅니다.
+기존 답변이 다르면 409(ANSWER_CHANGED), 없는 문의는 404입니다. 주문 관리와 같은 X-Admin-Token으로 보호하고 관리자 화면 /admin/inquiries에서도 처리합니다.
+저장한 답변은 회원 마이페이지 1:1 문의내역·상품 Q&A 내역에 바로 표시됩니다.
