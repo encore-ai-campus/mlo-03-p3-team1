@@ -344,7 +344,7 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 
 **관리자 · 주문 관리 — `/api/v1/admin/orders`**
 
-인증: `X-Admin-Token` 헤더에 `ADMIN_API_TOKEN` 값이 필요합니다. (불일치 401, 서버 미설정 503) 문의 관리도 같습니다.
+인증: `X-Admin-Token` 헤더에 `ADMIN_API_TOKEN` 값이 필요합니다. (불일치 401, 서버 미설정 503) 문의 관리·재고 관리도 같습니다.
 
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |
@@ -359,6 +359,15 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | GET | `(기본 경로)` | 1:1 문의·상품 Q&A 목록 | `answered`, `limit`, `offset`, `before_id` (모두 선택) |
 | GET | `/{inquiry_id}` | 문의 상세 (없으면 404) | `inquiry_id` |
 | POST | `/{inquiry_id}/answer` | 답변 등록·수정 (답변이 먼저 바뀌었으면 409) | `answer`, `expected_answer` |
+
+**관리자 · 재고 관리 — `/api/v1/admin/inventory`**
+
+| 메서드 | 경로 | 설명 | 주요 요청 |
+| --- | --- | --- | --- |
+| POST | `/receipts` | 물류센터 입고 (매장·허브 400, 없는 거점 404) | `warehouse_id`, `items`(`product_id`, `quantity` 1~1,000,000) |
+| POST | `/adjustments` | 거점 재고 조정, 증감 수량 (0 미만이 되면 409, 전체 롤백) | `warehouse_id`, `items`(`product_id`, `quantity` ±) |
+| POST | `/transfers` | 물류센터 → 다른 거점 이동 (상품 총재고 유지, 재고 부족 409) | `from_warehouse_id`, `to_warehouse_id`, `items` |
+| GET | `/movements` | 재고 이동 이력, 최근순 | `warehouse_id`, `product_id`, `reason`, `order_id`, `limit`, `offset` (모두 선택) |
 
 **관리자 · 물류 네트워크 — `/api/v1/admin/logistics-network`**
 
