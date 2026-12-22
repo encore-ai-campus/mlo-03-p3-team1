@@ -163,12 +163,14 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 │   ├── sql/                    # 01_database ~ 05_seed 스키마 SQL
 │   ├── scripts/                # 더미 데이터 생성 스크립트
 │   └── tests/                  # user/, admin/ API 테스트
-├── frontend/                   # Vue 3 사용자·관리자 화면
-│   └── src/
-│       ├── views/              # home, product, inventory, order, logistics, dashboard
-│       ├── components/         # common, layout, product, inventory, logistics
-│       ├── router/, stores/, services/, utils/
-│       └── assets/             # 이미지, 아이콘, 전역 스타일
+├── frontend/
+│   ├── shop/                   # 고객용 Vue 앱·package.json·lockfile·설정·README
+│   │   ├── src/                # views, components, services, router, styles, data
+│   │   ├── public/             # 고객 이미지
+│   │   └── tests/              # 고객 기능·렌더링·배포 응답 테스트
+│   └── admin/                  # 관리자 Vue 앱·package.json·lockfile·설정·README
+│       ├── src/                # network, analytics, orders, inquiries, shared, router
+│       └── tests/              # 관리자 기능·분석·배포 응답 테스트
 ├── pipeline/                   # 데이터 수집부터 가공까지 자동화 코드
 ├── infra/                      # 서비스 실행과 배포에 필요한 인프라 설정
 ├── metadata/                   # 데이터 출처, 구조, 항목별 의미
@@ -225,7 +227,7 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 > 프론트엔드 코드 기준이며, 화면이나 API 호출이 바뀌면 같은 PR에서 함께 수정합니다. ([작성 규칙](AGENTS.md#화면api-명세-관리))
 > API 경로는 `/api/v1/user`(쇼핑몰), `/api/v1/admin`(관리자)을 생략해 적고, 상세는 [2-7 API 명세](#2-7-api-명세)를 참고합니다.
 
-**쇼핑몰** — 모든 화면이 `/` 경로를 쓰고 쿼리로 구분합니다. (`frontend/src/stores/`)
+**쇼핑몰** — 독립 진입점 `frontend/shop/src/main.js`, 라우터 `frontend/shop/src/router/index.js`. 모든 화면이 `/` 경로를 쓰고 쿼리로 구분합니다. (`frontend/shop/src/`)
 
 | 화면 | 경로 | 컴포넌트 | 호출 API |
 | --- | --- | --- | --- |
@@ -255,7 +257,7 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | 회원탈퇴 | `/?page=회원탈퇴` | `MyPage` | `POST /auth/withdraw` |
 | 고객센터 | `/?page=고객센터` | `MyPage` | `GET /search/faq` |
 
-**관리자·기타** — 분석 화면은 아직 시뮬레이션 데이터를 사용합니다. (`frontend/src/admin/`)
+**관리자·기타** — 독립 진입점 `frontend/admin/src/main.js`, 라우터 `frontend/admin/src/router/index.js`. 분석 화면은 아직 시뮬레이션 데이터를 사용합니다. (`frontend/admin/src/`)
 
 | 화면 | 경로 | 컴포넌트 | 호출 API |
 | --- | --- | --- | --- |
@@ -428,14 +430,17 @@ curl -i http://127.0.0.1:8000/health
 
 ### 프론트엔드 실행
 
-저장소에 아직 `package.json`과 Vite 설정이 없으므로 처음에는 [frontend/README.md](frontend/README.md)의 초기 설정을 따릅니다. 이후에는 다음 명령만 실행합니다.
+Node.js 24에서 필요한 애플리케이션을 독립 실행합니다.
 
 ```sh
-cd frontend
+cd frontend/shop
+npm ci
 npm run dev
 ```
 
-브라우저에서 `http://localhost:5173/`을 열어 **물류 관리**가 보이면 정상입니다.
+고객 사이트는 `http://localhost:5173/`입니다. 관리자는 별도 터미널에서 `frontend/admin`으로 이동하여 같은 명령을 실행하면 `http://localhost:5174/admin/network`에서 확인할 수 있습니다. 각 앱의 `npm test`와 `npm run build`가 해당 앱만 검증·빌드하며 결과는 각 디렉터리의 `dist/`에 생성됩니다.
+
+자세한 구성은 [고객 README](frontend/shop/README.md), [관리자 README](frontend/admin/README.md)를 참고합니다.
 
 ### 배포
 
@@ -479,7 +484,8 @@ npm run dev
 | 문서 | 설명 |
 | --- | --- |
 | [backend/README.md](backend/README.md) | 백엔드 설치·실행, 디렉터리 구성 |
-| [frontend/README.md](frontend/README.md) | 프론트엔드 설치·실행, 디렉터리 구성 |
+| [frontend/shop/README.md](frontend/shop/README.md) | 고객 사이트 설치·실행·기능·테스트 |
+| [frontend/admin/README.md](frontend/admin/README.md) | 관리자 설치·실행·물류·분석·테스트 |
 | [pipeline/README.md](pipeline/README.md) | 데이터 파이프라인 |
 | [infra/README.md](infra/README.md) | 인프라·배포 |
 | [metadata/README.md](metadata/README.md) | 데이터 명세 |

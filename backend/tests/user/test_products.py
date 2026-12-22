@@ -128,7 +128,7 @@ def test_product_search_returns_current_product_info(client, catalog_engine):
 
 def test_store_search_pages_are_consistent_with_shopping_store_codes(client):
     stores = search_service.stores()
-    network = Path(__file__).resolve().parents[3] / "frontend/src/admin/network/network.json"
+    network = Path(__file__).resolve().parents[3] / "frontend/admin/src/network/network.json"
     places = json.loads(network.read_text(encoding="utf-8"))["places"]
     assert {(code, name) for code, name, _, _ in stores} == {
         (code, name) for _, code, name, *_ in places if code.startswith("ST-")
