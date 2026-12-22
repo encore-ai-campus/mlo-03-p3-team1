@@ -1,0 +1,220 @@
+# ES 상품 검색
+
+기존 `GET /api/v1/user/search/products`를 유지하면서 상품 검색과 정렬을 Elasticsearch로 처리하는 안이다. 상품에 관한 정보를 MariaDB의 검색용 물리 테이블 `product_search_documents`에 미리 합치고, **상품 ID당 문서 한 개**로 ES에 적재한다. 테스트 환경에서 검색 결과가 일치하는지 확인한 뒤 Locust로 MariaDB와 Elasticsearch의 성능을 비교한다. [현재 검색 동작](product_search.md)
+
+## 지금 만든 파일
+
+| 파일 | 역할 |
+| --- | --- |
+| `backend/sql/modules/product_search_documents.sql` | 상품당 한 행을 보관할 MariaDB 검색용 테이블의 생성 SQL |
+| `backend/app/repositories/product_search_document_repository.py` | 원본 상품·분류 정보를 결합해 검색 문서를 만들고, 물리 테이블에 저장하거나 다시 읽음 |
+| `backend/scripts/build_product_search_documents.py` | 원본 상품에서 검색 문서를 만들어 `product_search_documents`를 채움 |
+| `backend/scripts/index_product_search_documents.py` | 검색용 테이블만 읽어 새 ES 테스트 인덱스를 만들고 문서를 일괄 적재 |
+| `backend/scripts/product_search_es.py` | ES 필드와 분석기 설정인 **매핑**(`index_mapping()`), ES 연결(`es_request()`), 테스트 검색 쿼리(`search_query()`)를 정의 |
+| `backend/scripts/check_elasticsearch_product_search.py` | 상품 한 건으로 색인과 검색이 되는지 빠르게 확인. `--from-table`로 물리 테이블 경로도 확인 가능 |
+| `backend/tests/test_product_search_documents.py` | 문서 저장 형식, 물리 테이블만 읽는 적재 경로, ES 일괄 적재 실패 처리를 검증 |
+
+## 팀원이 실행하는 순서
+
+1. MariaDB와 ES에 접속할 수 있는 환경에서 `backend/.env`를 설정한다. DB에는 기존 `DB_*` 설정을 사용한다. ES에는 `ELASTICSEARCH_URL`, `ELASTICSEARCH_USERNAME`, `ELASTICSEARCH_PASSWORD`, `ELASTICSEARCH_CA_CERT`를 설정한다. 인증서는 팀에서 전달받아 `backend/http_ca.crt`에 두고, `backend/`에서 명령을 실행할 때 `ELASTICSEARCH_CA_CERT=http_ca.crt`로 지정할 수 있다.
+2. 승인된 테스트 MariaDB에 테이블 생성 SQL을 적용한 뒤, `backend/`에서 상품 ID 2를 먼저 저장하고 색인한다.
+
+```sh
+python -m scripts.build_product_search_documents --product-id 2 --apply
+python -m scripts.index_product_search_documents --product-id 2 --apply
+```
+
+3. 두 번째 명령이 출력한 인덱스명을 사용해 Kibana Dev Tools에서 `GET /<인덱스명>/_mapping`, `GET /<인덱스명>/_count`, `GET /<인덱스명>/_doc/2`를 확인한다. 한 건이 확인되면 두 명령에서 `--product-id 2`를 `--all`로 바꿔 전체 적재를 검증한다. [백엔드 실행 안내](../backend/README.md)
+
+## 진행 상태
+
+| 작업 | 상태 |
+| --- | --- |
+| 테스트 ES 구성, 매핑, `_analyze` | 연결과 인덱스 생성을 확인했다. 실제 테스트 인덱스에서 매핑과 `브링그린`의 `브링` 토큰을 확인했다. |
+| MariaDB 검색용 물리 테이블 생성·갱신 | `product_search_documents` 생성 SQL과 갱신 스크립트를 작성했다. MariaDB 원본에서 문서 2,416건을 생성해 확인했다. 연결된 MariaDB에는 물리 테이블이 아직 없다. |
+| 물리 테이블에서 Bulk 적재 | MariaDB 원본으로 채운 로컬 임시 SQLite 테이블을 사용해 테스트 ES에 2,416건을 적재했다. 대표 검색어의 결과 건수와 순서를 MariaDB와 대조했다. 실제 MariaDB 물리 테이블에서의 전체 적재는 검증이 남아 있다. |
+| 삭제 반영 | 원본 상품 삭제를 기존 ES 인덱스에 반영하는 경로는 구현 전이다. |
+
+판매 사이트의 FastAPI 검색은 현재 MariaDB를 사용한다.
+
+## 1. 상품 문서
+
+```text
+MariaDB 원본 상품·분류·혜택·상품 카드 정보
+    → 상품 ID 기준으로 조인·집계
+    → MariaDB product_search_documents (상품 ID당 한 행)
+    → ES 적재 작업이 이 테이블을 읽어 products_v1에 색인
+    → FastAPI가 ES에서 상품 검색·정렬·페이지 조회
+```
+
+[카탈로그 저장소](../backend/app/repositories/catalog_repository.py)의 `read_catalog()`가 사용하는 상품·분류·진열 정보의 결합 방식을 참고한다. 여러 진열 분류는 배열로 만든다. 상품 카드에 리뷰·찜 집계가 필요하면 각각 상품별로 집계한 뒤 합친다. `product_search_documents`는 `product_id`를 기본 키로 두고, 검색 문서 JSON과 갱신 시각을 저장하는 안으로 시작한다.
+
+물리 테이블을 갱신하는 작업이 원본 테이블을 읽고, **ES 적재 작업의 읽기 대상은 `product_search_documents` 한 곳**으로 둔다. 고객의 검색 요청에서는 **ES 인덱스**에서 검색 결과를 조회한다. 재고 수량과 예약 정보는 검색 문서에서 제외한다.
+
+### 필드 출처
+
+원본 컬럼 값은 MariaDB에서 확인한 이름을 그대로 사용한다. API 이름인 `name`, `brand`, `price` 등은 응답을 만들 때 변환한다. [카탈로그 테이블 정의](../backend/sql/modules/product_catalog.sql)
+
+| ES 필드 | MariaDB 출처 및 용도 |
+| --- | --- |
+| `product_id`, `category_id` | `products`의 상품 ID와 대표 분류 ID. `product_id`는 문서 `_id`와 마지막 정렬 키로도 사용 |
+| `brand_name`, `product_name`, `flags` | `products`의 브랜드명·상품명·혜택. 브랜드 필터는 `brand_name` 사용 |
+| `list_price`, `sale_price` | `products`의 정가·판매가. 가격순 정렬은 `sale_price` 사용 |
+| `rating_pct`, `review_count`, `image_url` | `products`의 평점 비율·수집 리뷰 수·이미지 주소 |
+| `product_category_links` | 같은 이름의 테이블에서 `category_id`, `display_rank`를 상품별 배열로 담음 |
+
+아래 필드는 검색용 문서를 만들 때 계산한다.
+
+| 파생 필드 | 만드는 방법과 용도 |
+| --- | --- |
+| `search_name` | `brand_name`과 `product_name`을 이어 붙이고 소문자로 바꿔 공백을 제거한 값 |
+| `search_all` | `search_name`, `product_categories.category_name`과 `parent_id`로 만든 분류 경로, `products.flags`를 각각 정규화한 배열 |
+| `category_ids` | 대표·추가 분류 ID와 해당 상위 분류 ID를 중복 없이 포함한 필터용 배열 |
+| `display_rank` | `product_category_links.display_rank`의 상품별 최솟값. 순위가 비어 있으면 `99999` |
+| `discount_pct` | `list_price`와 `sale_price`에 현재 검색 SQL의 할인율 계산식을 적용 |
+| `review_total`, `wishlist_count` | 각각 수집 리뷰 수와 `reviews` 행 수의 합, `wishlists`의 상품별 행 수. 기존 응답의 `reviews`와 `likes`에 사용 |
+
+## 2. 매핑과 검색 예시
+
+아래는 테스트용 Kibana Dev Tools 예시다. 정규화한 값을 `keyword` 필드에 저장하고, 같은 값의 2~12자 부분 문자열을 `.grams` 하위 필드에 색인한다. `brand_name`은 소문자로 정규화한 키워드로 필터링하며 원본 값은 `_source`에서 읽는다. 검색 응답에 전달하는 `product_category_links` 배열도 `_source`에서 읽는다. [다중 필드](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/multi-fields) · [n-gram 필터](https://www.elastic.co/docs/reference/text-analysis/analysis-ngram-tokenfilter) · [키워드 정규화](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/normalizer)
+
+```http
+PUT /products_v1
+{
+  "settings": {
+    "index.max_ngram_diff": 10,
+    "analysis": {
+      "filter": {
+        "product_grams": { "type": "ngram", "min_gram": 2, "max_gram": 12 }
+      },
+      "analyzer": {
+        "product_substring": { "tokenizer": "keyword", "filter": ["product_grams"] }
+      }
+    }
+  },
+  "mappings": {
+    "properties": {
+      "product_id": { "type": "unsigned_long" },
+      "category_id": { "type": "long" },
+      "brand_name": { "type": "keyword", "normalizer": "lowercase" },
+      "product_name": { "type": "keyword", "index": false, "doc_values": false },
+      "flags": { "type": "keyword", "index": false, "doc_values": false },
+      "list_price": { "type": "long" },
+      "sale_price": { "type": "long" },
+      "rating_pct": { "type": "scaled_float", "scaling_factor": 100 },
+      "review_count": { "type": "long" },
+      "image_url": { "type": "keyword", "index": false, "doc_values": false },
+      "product_category_links": { "type": "object", "enabled": false },
+      "search_name": {
+        "type": "keyword",
+        "fields": { "grams": { "type": "text", "analyzer": "product_substring" } }
+      },
+      "search_all": {
+        "type": "keyword",
+        "fields": { "grams": { "type": "text", "analyzer": "product_substring" } }
+      },
+      "category_ids": { "type": "long" },
+      "display_rank": { "type": "long" },
+      "discount_pct": { "type": "integer" },
+      "review_total": { "type": "long" },
+      "wishlist_count": { "type": "long" }
+    }
+  }
+}
+```
+
+샘플 문서에서 분류와 혜택은 서로 다른 배열 요소에 있다. 아래 검색 쿼리는 두 요소에 걸쳐 일치하는 상품을 찾는다. 실제 적재는 상품 ID를 `_id`로 지정해 `_bulk`로 보내고, 배치 응답의 `errors`와 각 작업 결과를 확인한다. [Bulk API](https://www.elastic.co/docs/api/elasticsearch/operation/operation-bulk)
+
+```http
+PUT /products_v1/_doc/101?refresh=wait_for
+{
+  "product_id": 101,
+  "category_id": 901,
+  "brand_name": "라운드랩",
+  "product_name": "독도 수분 크림",
+  "flags": "쿠폰,증정",
+  "list_price": 20000,
+  "sale_price": 15000,
+  "rating_pct": 96.00,
+  "review_count": 10,
+  "image_url": null,
+  "product_category_links": [{ "category_id": 901, "display_rank": 12 }],
+  "search_name": "라운드랩독도수분크림",
+  "search_all": ["라운드랩독도수분크림", "더모코스메틱스킨케어", "쿠폰,증정"],
+  "category_ids": [900, 901],
+  "display_rank": 12,
+  "discount_pct": 25,
+  "review_total": 12,
+  "wishlist_count": 1
+}
+```
+
+```http
+GET /products_v1/_analyze
+{
+  "analyzer": "product_substring",
+  "text": "더모코스메틱스킨케어"
+}
+```
+
+```http
+GET /products_v1/_search
+{
+  "from": 0,
+  "size": 40,
+  "track_total_hits": true,
+  "_source": [
+    "product_id", "category_id", "brand_name", "product_name", "flags",
+    "list_price", "sale_price", "rating_pct", "image_url",
+    "product_category_links", "review_total", "wishlist_count"
+  ],
+  "query": {
+    "bool": {
+      "filter": [
+        { "term": { "search_all.grams": "더모코스메틱" } },
+        { "term": { "search_all.grams": "쿠폰" } }
+      ]
+    }
+  },
+  "sort": [
+    { "display_rank": "asc" },
+    { "product_id": "asc" }
+  ]
+}
+```
+
+### 기존 검색과 맞출 조건
+
+- 기존과 같이 공백 기준으로 최대 10단어를 사용한다. 단어마다 `bool.filter` 조건을 하나씩 넣어 모든 단어가 포함되도록 한다. 공백 검색은 FastAPI에서 즉시 빈 페이지를 반환한다. [기존 검색어 처리](../backend/app/common/search.py) · [Boolean 쿼리](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-bool-query)
+- `include_categories=false`에서는 `search_name.grams`를 조회한다. `brand`와 `category_id`가 들어오면 각각 `brand_name`, `category_ids`에 정확 일치 필터를 추가한다.
+- 1글자 또는 12글자를 넘는 단어는 정규화한 원문 필드의 `wildcard`로 처리하는 안을 검증한다. 검색어에 들어 있는 ES 패턴 특수문자는 리터럴로 처리하고, 이 경로의 지연 시간은 별도로 기록한다. [Wildcard 쿼리](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-wildcard-query)
+- FastAPI는 ES의 `_source`를 기존 `data.items` 형식으로 변환한다. 예를 들어 `product_name`은 `name`, `sale_price`는 `price`, `review_total`은 `reviews`, `wishlist_count`는 `likes`, `product_category_links`는 `links`에 대응한다. `data.total`은 `hits.total.value`에서 가져온다. 첫 적용에서는 `from/size`로 페이지를 유지한다. 기본 10,000건 범위를 넘는 페이지가 필요해지면 `search_after`와 커서 방식 전환을 검토한다. [검색 페이지네이션](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results)
+
+## 3. 재고 조회와 인덱스 갱신
+
+- **판매 사이트 상품 검색**에서 ES는 상품 ID·상품 정보·건수를 반환한다. 기존 화면이 사용하는 `items[].stock`은 현재 페이지의 상품 ID를 모아 MariaDB의 기존 온라인 재고 조회로 한 번에 읽어 응답에 합친다. 이 조회는 매칭과 정렬이 끝난 뒤 품절 표시와 구매 버튼 상태를 위해 사용한다. [온라인 재고 조회 코드](../backend/app/repositories/catalog_repository.py)
+- **매장 재고 찾기**에서 키워드로 상품을 찾는 부분은 같은 ES 상품 검색을 사용한다. 선택한 매장의 상품별 수량과 상품별 보유 매장 목록은 기존 매장 재고 API에서 조회한다. 이 API는 MariaDB의 `warehouse_stock`에서 오프라인 매장의 재고를 읽는다. 매장 재고를 ES에서 검색하는 별도 요구가 생기면 `매장 ID × 상품 ID` 단위의 별도 인덱스를 검토한다. [매장 재고 API](../backend/app/api/user/store_stock.py)
+- 초기 적재는 MariaDB 스냅샷을 기준으로 물리 테이블을 채우고, ES 적재 작업이 그 테이블을 읽어 색인한다. 원본 상품 수, 물리 테이블 행 수, ES 문서 수를 비교한다.
+- 상품명·가격·혜택·분류 등 검색 문서 필드가 바뀌면 해당 상품의 물리 테이블 행을 갱신한 뒤 ES에 다시 적재한다. 삭제된 상품은 ES 문서에서도 제거한다. 전체 재적재 시에는 새 인덱스를 검증한 후 조회용 별칭 `products_read`를 교체한다. [인덱스 별칭](https://www.elastic.co/docs/manage-data/data-store/aliases)
+
+## 4. 작업 순서와 역할
+
+1. **두 사람이 같은 예시 상품을 정한다.** MariaDB에서 상품 ID 하나를 골라 대표 분류·추가 진열 분류·혜택을 조회한다. 같은 상품으로 물리 테이블의 한 행과 ES 문서 한 개를 만든다.
+2. **테스트 ES에서 한 건을 검색한다.** `_mapping`으로 필드와 타입을 확인하고, `_analyze`와 `_search`로 실제 상품명·브랜드·두 단어 검색이 원하는 상품을 찾는지 확인한다.
+3. **전체 적재와 API 검증으로 확대한다.** 같은 데이터로 물리 테이블을 채워 전체 Bulk 적재를 진행한다. 현재 MariaDB API와 ES의 상품 ID·순서·전체 건수가 맞는 것을 확인한 뒤 Locust로 부하를 측정한다.
+
+| 담당 | 작업 | 완료 기준 |
+| --- | --- | --- |
+| 1명 · 인덱스와 적재 | 테스트 ES 구성, 매핑과 `_analyze` 검증, MariaDB 검색용 물리 테이블 생성·갱신, 이 테이블에서 Bulk 적재·삭제 | 상품당 한 행과 문서 한 개, 샘플 필드 일치, 재실행 시 중복 없이 갱신, 삭제 반영 |
+| 1명 · 검색 API와 성능 검증 | FastAPI 쿼리 변환, 기존 API 응답과 정렬 유지, MariaDB 결과 비교, Locust 실행 | 대표 검색어의 상품 ID·순서·`total` 비교 완료, RPS·p95·p99·실패율 비교표 작성 |
+
+처음에는 둘이 **샘플 상품 문서 한 개와 비교 요청 목록**을 같이 확정한다. 그다음 적재 담당은 전체 데이터를 색인하고, API 담당은 샘플 문서로 쿼리와 응답 변환을 병렬로 개발한다.
+
+## 5. 결과와 부하 테스트
+
+- 같은 데이터에서 `라운드 독도`, `더모코스메틱 쿠폰`, `include_categories=false`, 카테고리 필터, 가격순 2페이지, 결과 없음, 한 글자와 긴 검색어를 비교한다.
+- 검색 결과가 다른 경우 **상품 ID 집합**, **정렬 순서**, **전체 건수** 중 무엇이 다른지 기록한다. 영문 대소문자와 DB 정렬 규칙 차이도 확인한다.
+- 재고만 변경한 뒤 같은 검색어를 요청해 검색 결과의 상품 ID·순서·건수는 유지되고, 화면에 표시되는 재고 수량은 해당 온라인·매장 재고 API의 최신 값을 따르는지 확인한다.
+- Locust는 두 방식 모두 같은 검색어 비율·페이지 크기·가상 사용자 수·측정 시간을 사용한다. API 응답 지표와 함께 MariaDB·ES의 CPU, ES 인덱스 크기, 적재 시간도 기록한다. [기존 Locust 시나리오](product_search.md#locust-부하-테스트-시나리오)
+
+판매 사이트를 연결한 뒤 같은 API 요청으로 부하 테스트 결과를 기록한다.

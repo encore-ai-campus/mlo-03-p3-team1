@@ -53,6 +53,47 @@ MariaDB의 `warehouse`와 `warehouse_stock`이 준비된 환경에서 백엔드�
 | `/api/v1/user/store-stock/stores/{store_code}` | 상품 ID별 양수 재고. 등록된 오프라인 매장이 아니면 404 |
 | `/api/v1/user/store-stock/products/{product_id}` | 오프라인 매장 코드별 양수 재고 |
 
+### Elasticsearch 상품 한 건 검색 확인
+
+아래 명령은 `backend/`에서 실행합니다. MariaDB를 읽기 전용으로 조회해 상품 문서 한 건을 출력합니다. 예시는 상품 ID 2인 라운드랩 독도 토너를 사용합니다.
+
+```sh
+python -m scripts.check_elasticsearch_product_search --product-id 2 --query "라운드 독도" --query "스킨케어 쿠폰" --name-only-miss "스킨케어 쿠폰"
+```
+
+테스트 ES에서 실제로 확인할 때는 로컬 `.env`에 `ELASTICSEARCH_URL`, `ELASTICSEARCH_USERNAME`, `ELASTICSEARCH_PASSWORD`를 설정합니다. 자체 CA를 쓰는 서버라면 `ELASTICSEARCH_CA_CERT`에 인증서의 절대경로를 지정하거나, `backend/`에서 실행할 때 같은 폴더의 인증서를 `http_ca.crt`로 지정합니다. 위 명령 끝에 `--apply`를 붙이면 매번 새 `omni-products-smoke-*` 인덱스에 상품 한 건을 적재하고, 검색별 상품 ID를 확인합니다. 출력된 인덱스 이름으로 ES에서 결과를 다시 볼 수 있습니다.
+
+### 검색용 물리 테이블에서 Elasticsearch 적재
+
+[테이블 생성 SQL](sql/modules/product_search_documents.sql)은 상품 ID당 한 행에 ES 문서 JSON과 갱신 시각을 저장합니다. 테스트 DB에 SQL을 적용한 다음 `backend/`에서 아래 순서로 실행합니다.
+
+```sh
+python -m scripts.build_product_search_documents --product-id 2 --apply
+python -m scripts.index_product_search_documents --product-id 2 --apply
+```
+
+첫 명령은 원본 상품과 분류 정보를 읽어 검색 문서 테이블에 저장합니다. 두 번째 명령은 검색 문서 테이블의 행을 읽어 새 `omni-products-projection-*` 테스트 인덱스를 만들고 ES의 문서 수를 확인합니다. `--apply`를 생략하면 미리 보기를 실행합니다. 한 건이 통과하면 두 명령에서 `--product-id 2`를 `--all`로 바꿔 전체 적재를 검증합니다.
+
+Kibana Dev Tools의 Console에서 `<인덱스명>`을 적재 명령이 출력한 이름으로 바꿔 확인합니다.
+
+```http
+GET /<인덱스명>/_mapping
+GET /<인덱스명>/_count
+GET /<인덱스명>/_doc/2
+GET /<인덱스명>/_search
+{
+  "query": {
+    "bool": {
+      "filter": [
+        { "term": { "search_name.grams": "라운드" } },
+        { "term": { "search_name.grams": "독도" } }
+      ]
+    }
+  },
+  "sort": [{ "display_rank": "asc" }, { "product_id": "asc" }]
+}
+```
+
 ### 헬스 체크
 
 서버에서 다른 터미널을 열고 다음 요청을 보냅니다.
