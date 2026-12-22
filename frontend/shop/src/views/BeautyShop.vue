@@ -9,7 +9,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 const route=useRoute(),router=useRouter()
 import MyPage from './MyPage.vue'
-import {accountPages,orderLabel,reviewableOrder} from '../services/account'
+import {accountPages,orderLabel,reviewableOrder,reviewBlockedReason} from '../services/account'
 import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
@@ -400,7 +400,7 @@ async function writeReview(p){
   if(!user.value)return go('로그인')
   const order=find()
   if(order)return router.push({path:'/',query:{page:'주문 상세',order,review:p.id}})
-  toast(account.value.reviews.some(r=>r.id===p.id)?'이미 리뷰를 썼어요. 마이페이지의 리뷰에서 고칠 수 있어요.':'이 상품을 주문하고 배송이 완료되면 리뷰를 쓸 수 있어요.')
+  toast(reviewBlockedReason(orders.value,account.value.reviews,p.id))
 }
 function show(page,p=current.value,value='',hash=''){
   router.push({path:'/',query:{page,id:p.id,lookup:value||undefined,mode:page==="매장 재고 찾기" && panel.value==="상품 상세"?"product":undefined},hash})
@@ -863,7 +863,7 @@ watch(stockView,view=>{
             <BuyChoice :sold-out="!stockLimit(current)" @cart="add(current,1,true)" @buy="buy(current,qty)" />
           </div>
         </div>
-        <ProductReviews :key="'reviews-'+current.id" :product="current" @write="writeReview(current)" />
+        <ProductReviews :key="'reviews-'+current.id" :product="current" :summary="stats[current.id]||current" @write="writeReview(current)" />
         <ProductQuestions :key="'questions-'+current.id" :product="current" @ask="askAbout(current)" />
         <ProductGuide />
         <RelatedProducts :key="current.id" :product="current" :account="account" @select="show('상품 상세',$event)" />
