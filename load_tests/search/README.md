@@ -1,0 +1,43 @@
+# 상품 검색 부하테스트 (MariaDB)
+
+`GET /api/v1/user/search/products`에 화면이 실제로 보내는 요청을 섞어 보냅니다. 읽기 요청만 보내며 로그인은 필요 없습니다.
+
+## 실행
+
+`load_tests/`에서 실행합니다. `--host`에는 HAProxy에서 활성 상태인 FastAPI 서버를 적습니다.
+
+```powershell
+# 1. 동작 확인: 1명, 30초
+.venv\Scripts\locust -f search/locustfile.py --host http://192.168.0.127:8000 --headless --only-summary -u 1 -t 30s
+
+# 2. 단계별 측정: 1 → 5 → 10 → 20 → 30명, 약 10분
+.venv\Scripts\locust -f search/locustfile.py,common/step_load.py --host http://192.168.0.127:8000 --headless --only-summary
+```
+
+단계별 측정이 끝나면 `results/search_<시각>.csv`가 생깁니다. 중단 기준을 넘으면 일찍 끝납니다.
+
+## 시나리오
+
+요청 사이에 1~3초 쉽니다. 검색어는 `keywords.csv`에서 무작위로 고릅니다. 비율은 실제 검색 로그가 없어 정한 가정입니다.
+
+| 이름 | 내용 | 비율 |
+| --- | --- | ---: |
+| `search_basic` | 브랜드·상품명 검색, 인기순 | 45% |
+| `search_category_flag` | 분류와 혜택을 함께 검색 | 20% |
+| `search_page_sort` | 낮은 가격순 2페이지 | 15% |
+| `search_stock_lookup` | 매장 재고 찾기의 상품 검색 | 10% |
+| `search_name_only` | 상품 Q&A의 상품 선택 (분류·혜택 제외) | 5% |
+| `search_no_result` | 결과가 없는 검색어 | 5% |
+
+HTTP 200이어도 응답 형식이 다르거나 검색 결과 유무가 예상과 다르면 실패로 집계합니다.
+상품 데이터가 바뀌어 결과가 없어진 검색어는 `keywords.csv`에서 바꿉니다. `many_results`에는 결과가 41건 이상인 검색어만 넣습니다.
+
+## 결과 보기
+
+- `전체` 행의 사용자 수가 늘어도 `rps`가 늘지 않고 `p95_ms`만 커지면 그 단계가 처리 한계입니다.
+- `search_basic`과 `search_name_only`의 차이로 분류·혜택 조건의 비용을 볼 수 있습니다.
+- 비율이 낮은 시나리오는 요청 수가 적으므로 `requests`를 함께 보고 판단합니다. 비교용 측정은 3회 반복합니다.
+- 30초 부근에서 `HTTP 500`이 나오면 DB 커넥션 풀 대기 시간 초과를 의심하고 FastAPI 로그를 확인합니다.
+- 측정하는 동안 FastAPI와 MariaDB 서버의 CPU를 `top`으로 함께 기록합니다.
+
+Elasticsearch 전환 후 API 경로와 응답 형식이 같으면 같은 명령으로 다시 측정해 비교합니다.
