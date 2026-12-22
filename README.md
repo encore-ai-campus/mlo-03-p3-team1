@@ -34,7 +34,8 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
    - [2-3 저장소 구성](#2-3-저장소-구성)
    - [2-4 데이터 수집과 파이프라인](#2-4-데이터-수집과-파이프라인)
    - [2-5 데이터 저장 구조와 ERD](#2-5-데이터-저장-구조와-erd)
-   - [2-6 화면 구성](#2-6-화면-구성)
+   - [2-6 화면 명세](#2-6-화면-명세)
+   - [2-7 API 명세](#2-7-api-명세)
 3. [안정성 검증](#3-안정성-검증)
    - [3-1 지연 이벤트 처리](#3-1-지연-이벤트-처리)
    - [3-2 장애 복구](#3-2-장애-복구)
@@ -61,7 +62,7 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 
 ### 1-2 주요 기능
 예시 
-> 백엔드 API 파일 구조 기준으로 정리한 **구현 예정** 기능입니다. 현재 구현된 API는 `GET /health`뿐입니다.
+> 백엔드 API 파일 구조 기준으로 정리한 전체 기능 계획입니다. 현재 구현된 API는 [2-7 API 명세](#2-7-api-명세)를 참고합니다.
 
 | 구분 | 기능 | 설명 |
 | --- | --- | --- |
@@ -219,18 +220,160 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | `04_indexes.sql` | 조회용 인덱스 |
 | `05_seed.sql` | 초기 데이터 |
 
-### 2-6 화면 구성
+### 2-6 화면 명세
 
-> 현재는 홈(`/`) 화면만 있으며, 나머지는 폴더 구조 기준 구현 예정입니다.
+> 프론트엔드 코드 기준이며, 화면이나 API 호출이 바뀌면 같은 PR에서 함께 수정합니다. ([작성 규칙](AGENTS.md#화면api-명세-관리))
+> API 경로는 `/api/v1/user`(쇼핑몰), `/api/v1/admin`(관리자)을 생략해 적고, 상세는 [2-7 API 명세](#2-7-api-명세)를 참고합니다.
 
-| 화면 | 경로(폴더) | 설명 |
-| --- | --- | --- |
-| 홈 | `views/home` | **물류 관리** 제목 표시 ✅ |
-| 상품 | `views/product` | 상품 목록·상세 |
-| 주문 | `views/order` | 주문 내역 |
-| 재고 | `views/inventory` | 물류센터별 재고 현황 |
-| 물류 | `views/logistics` | 입고·출고·배송 |
-| 대시보드 | `views/dashboard` | 매출·주문·재고 통계 |
+**쇼핑몰** — 모든 화면이 `/` 경로를 쓰고 쿼리로 구분합니다. (`frontend/src/stores/`)
+
+| 화면 | 경로 | 컴포넌트 | 호출 API |
+| --- | --- | --- | --- |
+| 공통 (최초 진입) | `/` | `StoreFront`, `BeautyShop` | `GET /products`, `GET /auth/session` |
+| 공통 (헤더 로그아웃) | - | `BeautyShop` | `POST /auth/logout` |
+| 공통 (찜·장바구니 변경) | - | `BeautyShop` | 로그인 시 `POST /auth/preferences`, 비로그인 시 브라우저에 저장 |
+| 홈 | `/` | `BeautyShop` | 공통 API만 사용 |
+| 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 검색어 입력 시 `GET /search/products` |
+| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductReviews`, `ProductQuestions` | `GET /products/{pid}/stats`, `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`, 재입고 알림 신청 시 `POST /auth/preferences` |
+| 브랜드관, 최근 본 상품 | `/?page={화면명}` | `BeautyShop` | 공통 API만 사용 |
+| 랭킹, 신상품, 세일, 뷰티 추천 | - | `BeautyShop` | 임시 비활성화 (`catalog.js`의 `pausedMenus`) |
+| 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products` |
+| 장바구니 | `/?page=장바구니` | `BeautyShop` | `GET /products/stock`, 로그인 후 수량 변경 시 `POST /auth/preferences` |
+| 주문서 | `/?page=주문서` | `BeautyShop` | `GET /products/stock`, 장바구니 주문 `POST /auth/checkout`, 바로 구매 `POST /auth/direct-checkout` |
+| 주문 완료 | `/?page=주문 완료` | `BeautyShop` | 공통 API만 사용 |
+| 회원가입 | `/?page=회원가입` | `SignupForm` | `POST /auth/signup` |
+| 로그인 | `/?page=로그인` | `MyPage` | `POST /auth/login`, 비회원 찜·장바구니가 있으면 `POST /auth/preferences` |
+| 마이페이지 | `/?page=마이페이지` | `MyPage`, `OrderHistory` | 공통 API만 사용 |
+| 주문/배송 조회, 취소/반품/교환 내역 | `/?page={화면명}` | `OrderHistory` | `GET /auth/orders/search` |
+| 주문 상세 | `/?page=주문 상세` | `OrderDetail` | `GET /auth/session`, 취소·반품·교환 `POST /auth/claim` 후 `GET /products/stock`, 리뷰 등록 `POST /auth/review` |
+| 리뷰 | `/?page=리뷰` | `MyPage` | 삭제 시 `POST /auth/review` |
+| 좋아요, 재입고 알림, 배송지 | `/?page={화면명}` | `MyPage` | 변경 시 `POST /auth/preferences` |
+| 관심 매장 관리 | `/?page=관심 매장 관리` | `MyPage` | 검색 시 `GET /search/stores`, 변경 시 `POST /auth/preferences` |
+| 회원정보 수정 | `/?page=회원정보 수정` | `ProfileEditor` | `POST /auth/profile`, `POST /auth/password` |
+| 1:1 문의내역, 상품 Q&A 내역 | `/?page={화면명}` | `MyPage` | `POST /auth/inquiry`, 상품 Q&A의 상품 검색 시 `GET /search/products` |
+| 개인정보 이용·제공 내역 | `/?page=개인정보 이용·제공 내역` | `MyPage` | `GET /auth/session` |
+| 회원탈퇴 | `/?page=회원탈퇴` | `MyPage` | `POST /auth/withdraw` |
+| 고객센터 | `/?page=고객센터` | `MyPage` | `GET /search/faq` |
+
+**관리자·기타** — 분석 화면은 아직 시뮬레이션 데이터를 사용합니다. (`frontend/src/admin/`)
+
+| 화면 | 경로 | 컴포넌트 | 호출 API |
+| --- | --- | --- | --- |
+| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `InventoryFilter`, `FacilityDialog` | `GET /warehouses/locations`, 조회 키 입력 시 `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock` |
+| 입출고 내역 / 재고 현황 | `/admin/network/movements`, `/admin/network/stock` | `NetworkPage`, `StockOverview` | 전국 물류 네트워크와 동일 (입출고 내역은 모의 데이터) |
+| 주문 관리 | `/admin/orders` | `OrdersPage` | `GET /orders`, `POST /orders/{order_id}/stage`, `POST /orders/{order_id}/claim` |
+| 문의 관리 | `/admin/inquiries` | `InquiriesPage` | `GET /inquiries`, `GET /inquiries/{inquiry_id}`, `POST /inquiries/{inquiry_id}/answer` |
+| 데이터 분석 요약 | `/admin/analytics` | `AnalyticsPage` | 미연동 (`/analytics/*` 연동 예정) |
+| 지도 연동 관제 | `/admin/analytics/monitor` | `MonitorPage` | 미연동 (`/analytics/*` 연동 예정) |
+| 운영 계획 | `/admin/analytics/plan` | `PlanPage` | 없음 (화면 내 계산) |
+| 서버 번호 확인 | `/server` | `ServerNumber` | 백엔드 호출 없음 (정적 파일 `/server_number.txt`) |
+
+### 2-7 API 명세
+
+> 백엔드 코드 기준이며, 실제로 등록된 API만 적습니다. 전체 요청·응답 스키마는 백엔드 실행 후 `http://127.0.0.1:8000/docs`에서 확인합니다.
+
+**공통 규칙**
+
+- 성공 응답: `{"success": true, "data": ..., "message": ...}` (`GET /health` 제외)
+- 업무 오류 응답: `{"success": false, "error": {"code": "...", "message": "..."}}`
+- 인증 🔒: 로그인 시 발급되는 `omni_session` 쿠키가 필요하며, 없거나 만료되면 401을 반환합니다.
+- `/auth`의 POST 요청은 `/auth/signup`을 제외하고 `X-Omni-Request: 1` 헤더가 필요합니다.
+- 🔒 POST API는 `/auth/withdraw`를 제외하고 본문에 `user_id`, `revision`을 포함하며, 다른 창에서 먼저 변경됐으면 409를 반환합니다.
+
+**시스템**
+
+| 메서드 | 경로 | 설명 | 응답 |
+| --- | --- | --- | --- |
+| GET | `/health` | HAProxy 헬스 체크 | `{"status": "ok"}` |
+
+**사용자 — `/api/v1/user`**
+
+| 메서드 | 경로 | 인증 | 설명 | 주요 요청 | 응답 `data` |
+| --- | --- | :---: | --- | --- | --- |
+| GET | `/products` | | 상품 카탈로그 전체 조회 | - | `categories`, `products`, `links` |
+| GET | `/products/stock` | | 상품별 최신 온라인 재고 조회 | `ids` (쉼표로 구분, 최대 100개) | 상품 ID별 수량 |
+| GET | `/products/{pid}/stats` | | 상품 리뷰·찜·재고 수 조회 | `pid` | `reviews`, `likes`, `stock` (상품이 없으면 `null`) |
+| GET | `/products/{pid}/reviews` | | 상품 회원 리뷰 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `average`, `items` |
+| GET | `/products/{pid}/questions` | | 공개 상품 Q&A 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `items` |
+| GET | `/search/products` | | 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` |
+| GET | `/search/stores` | | 매장 검색 | `q`, `region`, `city`, `stock_product_id`, `page`, `page_size` | `items`(매장 ID), `total`, `page`, `page_size` |
+| GET | `/search/faq` | | 자주 묻는 질문 검색 | `q` | 질문·답변 목록 |
+| GET | `/store-stock/stores` | | 재고 조회 대상 매장 목록 | - | 매장 목록 |
+| GET | `/store-stock/stores/{store_code}` | | 매장의 상품별 재고 (매장이 없으면 404) | `store_code` | 상품 ID별 수량 |
+| GET | `/store-stock/products/{product_id}` | | 상품의 매장별 재고 | `product_id` | 매장 코드별 수량 |
+| POST | `/auth/signup` | | 회원가입 (201) | `email`, `password`(15~128자) | `null` |
+| POST | `/auth/login` | | 로그인, 세션 쿠키 발급 (8시간) | `email`, `password` | 회원 정보 |
+| GET | `/auth/session` | | 현재 로그인 회원 조회 | - | 회원 정보 (비로그인은 `null`) |
+| GET | `/auth/orders/search` | 🔒 | 내 주문 검색 | `start`, `end`, `keyword`, `status`, `claims`, `page`, `page_size` | `items`, `total`, `page`, `page_size` |
+| POST | `/auth/logout` | | 로그아웃, 쿠키 삭제 | - | `null` |
+| POST | `/auth/withdraw` | 🔒 | 회원탈퇴 | `password` | `null` |
+| POST | `/auth/preferences` | 🔒 | 이름·찜·장바구니·배송지·관심 매장·재입고 알림 저장 | `name`, `cart`, `likes`, `favorites`, `alerts`, `addresses` | `revision` |
+| POST | `/auth/profile` | 🔒 | 회원정보 수정 | `name`, `age`, `gender`, `preferred_store_id` | 회원 정보 |
+| POST | `/auth/password` | 🔒 | 비밀번호 변경 후 전체 로그아웃 | `current`, `new_password` | `null` |
+| POST | `/auth/checkout` | 🔒 | 장바구니 주문 | `address`, `amount`, `method` | 회원 정보 |
+| POST | `/auth/direct-checkout` | 🔒 | 상품 바로 주문 | `direct`(`id`, `quantity`), `address`, `amount`, `method` | 회원 정보 |
+| POST | `/auth/claim` | 🔒 | 주문 취소·반품·교환 신청 | `order`, `action` | 회원 정보 |
+| POST | `/auth/review` | 🔒 | 리뷰 등록, `remove=true`면 삭제 | `order`, `id`, `stars`, `body`, `remove` | 회원 정보 |
+| POST | `/auth/inquiry` | 🔒 | 1:1 문의·상품 Q&A 등록 | `category`, `product`, `title`, `body`, `public` | 회원 정보 |
+
+- **회원 정보**: 프로필과 `revision`, 주문, 장바구니, 찜, 배송지, 관심 매장, 재입고 알림, 리뷰, 문의, 활동 내역을 포함합니다.
+
+**관리자 · 거점별 재고 — `/api/v1/admin/warehouses`**
+
+인증: `/locations`를 제외하고 `Authorization: Bearer {WAREHOUSE_ADMIN_KEY}` 헤더가 필요합니다. (불일치 401)
+
+| 메서드 | 경로 | 설명 | 주요 요청 |
+| --- | --- | --- | --- |
+| GET | `/locations` | 거점 위치 목록 (인증 불필요) | - |
+| GET | `/inventory` | 거점별 재고·수용량·지연 현황 | - |
+| GET | `/products` | 재고 조회용 상품 검색 | `q` (선택) |
+| GET | `/products/{product_id}` | 상품의 거점별 재고 분포 | `product_id` |
+| GET | `/{warehouse_id}/stock` | 거점의 상품별 재고 | `warehouse_id` |
+
+**관리자 · 주문 관리 — `/api/v1/admin/orders`**
+
+인증: `X-Admin-Token` 헤더에 `ADMIN_API_TOKEN` 값이 필요합니다. (불일치 401, 서버 미설정 503) 문의 관리도 같습니다.
+
+| 메서드 | 경로 | 설명 | 주요 요청 |
+| --- | --- | --- | --- |
+| GET | `(기본 경로)` | 전체 주문 목록 | `stage`(0~3), `claim_status`, `limit`, `offset` (모두 선택) |
+| POST | `/{order_id}/stage` | 주문을 다음 단계로 변경 (단계가 이미 바뀌었으면 409) | `expected_stage` |
+| POST | `/{order_id}/claim` | 반품·교환 신청 처리 | `decision`(`완료`, `거절`) |
+
+**관리자 · 문의 관리 — `/api/v1/admin/inquiries`**
+
+| 메서드 | 경로 | 설명 | 주요 요청 |
+| --- | --- | --- | --- |
+| GET | `(기본 경로)` | 1:1 문의·상품 Q&A 목록 | `answered`, `limit`, `offset`, `before_id` (모두 선택) |
+| GET | `/{inquiry_id}` | 문의 상세 (없으면 404) | `inquiry_id` |
+| POST | `/{inquiry_id}/answer` | 답변 등록·수정 (답변이 먼저 바뀌었으면 409) | `answer`, `expected_answer` |
+
+**관리자 · 물류 네트워크 — `/api/v1/admin/logistics-network`**
+
+> ⚠️ 물류 네트워크·데이터 분석 API에는 아직 권한 검증이 없습니다.
+
+| 메서드 | 경로 | 설명 | 주요 요청 |
+| --- | --- | --- | --- |
+| GET | `/overview` | 거점 수, 운행 차량 수, 지연 건수 요약 | - |
+| GET | `/facilities` | 거점 목록 | `facility_type`, `region`, `keyword` (모두 선택) |
+| GET | `/facilities/{facility_id}` | 거점 상세 (없으면 404) | `facility_id` |
+| GET | `/facilities/{facility_id}/summary` | 거점 재고·당일 입출고 요약 (없으면 404) | `facility_id` |
+| GET | `/routes` | 운송 경로 목록 | `origin_facility_id`, `destination_facility_id` (모두 선택) |
+| GET | `/vehicles` | 차량 목록 | `status` (선택) |
+
+**관리자 · 데이터 분석 — `/api/v1/admin/analytics`**
+
+공통 요청: `start_date`, `end_date`(필수, `YYYY-MM-DD`), `facility_id`, `facility_type`, `region`(선택)
+
+| 메서드 | 경로 | 설명 | 추가 요청 |
+| --- | --- | --- | --- |
+| GET | `/summary` | 핵심 지표와 이상 징후 건수 | - |
+| GET | `/facility-comparison` | 거점별 지표 비교 | - |
+| GET | `/facility-productivity` | 거점별 처리 생산성 | - |
+| GET | `/delivery-delays` | 거점별 배송 지연율 | - |
+| GET | `/replenishment-efficiency` | 매장 재고 보충 효율 | - |
+| GET | `/demand-forecast` | 수요 예측 | `horizon_days`(1~30, 기본 7), `sku_id` (모두 선택) |
+| GET | `/anomalies` | 이상 징후 목록 | - |
 
 ---
 
