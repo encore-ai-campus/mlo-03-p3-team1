@@ -234,7 +234,7 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | 공통 (찜·장바구니 변경) | - | `BeautyShop` | 로그인 시 `POST /auth/preferences`, 비로그인 시 브라우저에 저장 |
 | 홈 | `/` | `BeautyShop` | 공통 API만 사용 |
 | 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 검색어 입력 시 `GET /search/products` |
-| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductReviews`, `ProductQuestions` | `GET /products/{pid}/stats`, `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`, 재입고 알림 신청 시 `POST /auth/preferences` |
+| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductReviews`, `ProductQuestions` | `GET /products/{pid}/stats`, `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`; 상품 정보 좌측 정렬, 단가·수량·합계 구분, 담기 성공 안내 1초 표시 |
 | 브랜드관, 최근 본 상품 | `/?page={화면명}` | `BeautyShop` | 공통 API만 사용 |
 | 랭킹, 신상품, 세일, 뷰티 추천 | - | `BeautyShop` | 임시 비활성화 (`catalog.js`의 `pausedMenus`) |
 | 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products` |
@@ -243,11 +243,11 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | 주문 완료 | `/?page=주문 완료` | `BeautyShop` | 공통 API만 사용 |
 | 회원가입 | `/?page=회원가입` | `SignupForm` | `POST /auth/signup` |
 | 로그인 | `/?page=로그인` | `MyPage` | `POST /auth/login`, 비회원 찜·장바구니가 있으면 `POST /auth/preferences` |
-| 마이페이지 | `/?page=마이페이지` | `MyPage`, `OrderHistory` | 공통 API만 사용 |
+| 마이페이지 | `/?page=마이페이지` | `MyPage`, `OrderHistory` | 공통 API만 사용; 재입고 알림 메뉴·신청 숨김, 기존 알림 주소는 마이페이지로 이동 |
 | 주문/배송 조회, 취소/반품/교환 내역 | `/?page={화면명}` | `OrderHistory` | `GET /auth/orders/search` |
 | 주문 상세 | `/?page=주문 상세` | `OrderDetail` | `GET /auth/session`, 취소·반품·교환 `POST /auth/claim` 후 `GET /products/stock`, 리뷰 등록 `POST /auth/review` |
-| 리뷰 | `/?page=리뷰` | `MyPage` | 삭제 시 `POST /auth/review` |
-| 좋아요, 재입고 알림, 배송지 | `/?page={화면명}` | `MyPage` | 변경 시 `POST /auth/preferences` |
+| 리뷰 | `/?page=리뷰` | `MyPage`, `ReviewForm`, `ReviewStars` | 수정·삭제 시 `POST /auth/review`; 별점 선택, 저장 실패 시 입력 유지 |
+| 좋아요, 배송지 | `/?page={화면명}` | `MyPage` | 변경 시 `POST /auth/preferences` |
 | 관심 매장 관리 | `/?page=관심 매장 관리` | `MyPage` | 검색 시 `GET /search/stores`, 변경 시 `POST /auth/preferences` |
 | 회원정보 수정 | `/?page=회원정보 수정` | `ProfileEditor` | `POST /auth/profile`, `POST /auth/password` |
 | 1:1 문의내역, 상품 Q&A 내역 | `/?page={화면명}` | `MyPage` | `POST /auth/inquiry`, 상품 Q&A의 상품 검색 시 `GET /search/products` |
@@ -313,7 +313,7 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | POST | `/auth/checkout` | 🔒 | 장바구니 주문 | `address`, `amount`, `method` | 회원 정보 |
 | POST | `/auth/direct-checkout` | 🔒 | 상품 바로 주문 | `direct`(`id`, `quantity`), `address`, `amount`, `method` | 회원 정보 |
 | POST | `/auth/claim` | 🔒 | 주문 취소·반품·교환 신청 | `order`, `action` | 회원 정보 |
-| POST | `/auth/review` | 🔒 | 리뷰 등록, `remove=true`면 삭제 | `order`, `id`, `stars`, `body`, `remove` | 회원 정보 |
+| POST | `/auth/review` | 🔒 | 리뷰 등록, `edit=true`면 본인 리뷰 수정, `remove=true`면 삭제 (동시 지정 불가) | `order`, `id`, `stars`, `body`, `remove`, `edit` | 회원 정보 |
 | POST | `/auth/inquiry` | 🔒 | 1:1 문의·상품 Q&A 등록 | `category`, `product`, `title`, `body`, `public` | 회원 정보 |
 
 - **회원 정보**: 프로필과 `revision`, 주문, 장바구니, 찜, 배송지, 관심 매장, 재입고 알림, 리뷰, 문의, 활동 내역을 포함합니다.

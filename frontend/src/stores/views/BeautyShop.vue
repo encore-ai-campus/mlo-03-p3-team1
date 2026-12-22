@@ -53,11 +53,13 @@ function go(page){
   if(page==='home') browse()
   else show(page)
 }
-function alertMe(){
-  if(!user.value) return go('로그인')
-  if(!account.value.alerts.some(a=>a.id===current.value.id && a.store===store.value))
-    account.value.alerts.push({id:current.value.id,store:store.value})
-  go('재입고 알림')
+async function saveReview(review) {
+  await action('review', review)
+  if (error.value) return false
+  const saved = account.value.reviews.find(item => item.order === review.order && item.id === review.id)
+  if (saved?.body !== review.body || saved.stars !== review.stars) return false
+  toast(review.edit ? '리뷰를 수정했어요.' : '리뷰를 등록했어요.')
+  return true
 }
 const store = saved('store', branches[0].i)
 const region = ref('서울')
@@ -377,6 +379,10 @@ function show(page,p=current.value,value='',hash=''){
 }
 watch(()=>route.fullPath,()=>{
   const params = Object.fromEntries(Object.entries(route.query).filter(([, value]) => typeof value === 'string'))
+  if (params.page === '재입고 알림') {
+    router.replace({path:'/',query:{page:'마이페이지'}})
+    return
+  }
   // 닫힌 메뉴 주소(즐겨찾기·공유 링크)는 목록이면 전체 상품, 추천이면 홈으로 돌린다.
   if(pausedMenus.has(params.list) || pausedMenus.has(params.page)){
     router.replace({path:'/',query:pausedMenus.has(params.list)?{list:'전체 상품'}:{}})
@@ -540,6 +546,7 @@ watch(stockView,view=>{
 </script>
 
 <template>
+  <span class="cartAnnouncement" role="status">{{cartAdded?.text}}</span>
   <div class="shop">
     <header @mouseleave="menuOpen=false" @keydown.esc="menuOpen=false" @focusout="e=>{if(!e.currentTarget.contains(e.relatedTarget))menuOpen=false}">
       <div class="wrap acNav" @mouseenter="menuOpen=false">
@@ -673,14 +680,14 @@ watch(stockView,view=>{
           </option>
         </select>
       </div>
-      <div v-if="chosenSub" class="chips categoryGrid">
-        <button v-for="v in ['',...tools]" :key="v" :class="{selected:tool===v}" @click="tool=v;selectedBrands=[];limit=40">{{v||'전체'}}</button>
+      <div v-if="chosenSub" class="categoryGrid">
+        <button v-for="v in ['',...tools]" :key="v" :aria-pressed="tool===v" @click="tool=v;selectedBrands=[];limit=40">{{v||'전체'}}</button>
       </div>
-      <div v-else-if="group >= 0" class="chips categoryGrid">
+      <div v-else-if="group >= 0" class="categoryGrid">
         <button
           v-for="v in ['', ...categories[group].subs]"
           :key="v"
-          :class="{ selected: sub === v }"
+          :aria-pressed="sub === v"
           @click="browse(view,group,v)"
         >
           {{ v || '전체' }}
@@ -706,10 +713,13 @@ watch(stockView,view=>{
               <div class="pack" :style="p.photo"></div>
               <b v-if="view === 'home' || view === '랭킹'">{{ String(i + 1).padStart(2, '0') }}</b>
             </div>
+            <div class="cartFeedbackArea">
             <strong>{{ p.brand }}</strong>
             <div class="name">{{ p.name }}</div>
             <div class="price">
               <em v-if="p.sale">{{ p.sale }}%</em>{{ money(p.price) }} <del v-if="p.price < p.list">{{ money(p.list) }}</del>
+            </div>
+            <span v-if="cartAdded?.id===p.id && !cartAdded.inCart" class="cartAdded">{{cartAdded.text}}</span>
             </div>
           </button>
           <button
@@ -720,9 +730,9 @@ watch(stockView,view=>{
           >
             <Icon name="heart" />
           </button>
-          <div class="pairBuy"><div class="cartAnchor"><div v-if="cartAdded?.id===p.id && !cartAdded.inCart" class="cartAdded" role="status">{{cartAdded.text}}</div><button class="quick" :aria-label="p.name + ' 담기'" :disabled="!stockLimit(p)" @click="add(p)">
+          <div class="pairBuy"><button class="quick" :aria-label="p.name + ' 담기'" :disabled="!stockLimit(p)" @click="add(p)">
             <Icon name="bag" />담기
-          </button></div><BuyChoice :sold-out="!stockLimit(p)" @cart="add(p,1,true)" @buy="buy(p)" /></div>
+          </button><BuyChoice :sold-out="!stockLimit(p)" @cart="add(p,1,true)" @buy="buy(p)" /></div>
         </article>
       </div>
       <button v-if="term && moreProducts && !productPending && !productFailed" class="acBtn more" @click="loadMoreProducts">상품 더 보기 · {{listing.length}} / {{productTotal}}</button>
@@ -736,11 +746,11 @@ watch(stockView,view=>{
 </template>
 <section v-else class="sheet wide" :class="{productPage:panel==='상품 상세'}">
 <div class="crumb"><button @click="browse()">홈</button> / <CategoryTrail v-if="panel==='상품 상세'" :group="current.group" :sub="current.sub" @browse="browse" /><template v-else>{{panel}}</template></div>
-<div v-if="panel==='장바구니' && cartAdded?.inCart" class="cartAdded cartAddedInCart" role="status">{{cartAdded.text}}</div>
+
 <h2 v-if="(!accountPages.includes(panel) || ['로그인','고객센터'].includes(panel)) && panel!=='매장 재고 찾기' && panel!=='상품 상세'">{{panel}}</h2>
       <MyPage v-if="accountPages.includes(panel)" :key="panel+(user?.user_id||'')" :page="panel"
         :account="account" :orders="orders" :likes="likes" :count="count" :store="store"
-        :current="current" :user="user" :session-ready="sessionReady" :ask-product="route.query.ask==='1'?current.id:0"
+        :current="current" :save-review="saveReview" :user="user" :session-ready="sessionReady" :ask-product="route.query.ask==='1'?current.id:0"
         :order-id="Number(route.query.order)||0" :order-source="route.query.from==='claims'?'claims':'orders'" :busy="busy" :error="error"
         @go="go" @detail="(id,from)=>router.push({path:'/',query:{page:'주문 상세',order:id,from}})" @like="like" @store="store=$event" @product="show('상품 상세',$event)"
         @login="login"
@@ -784,13 +794,16 @@ watch(stockView,view=>{
             :style="current.photo"
           ></div>
           <div class="info"><button class="brandLink" @click="brandShop(current.brand)">{{ current.brand }}<Icon name="next" /></button>
+          <div class="cartFeedbackArea">
           <h3>{{ current.name }}</h3>
           <div v-if="ratingScore(current)" class="productRating" :aria-label="`평점 5점 만점에 ${ratingScore(current)}점`">
             ★ <strong>{{ ratingScore(current).toFixed(1) }}</strong> <span>만족도 {{ current.rating }}%</span>
           </div>
           <div class="productCounts">리뷰 <strong>{{Number((stats[current.id]||current).reviews||0).toLocaleString()}}</strong> <span>♡ 좋아요 <strong>{{Number((stats[current.id]||current).likes||0).toLocaleString()}}</strong></span></div>
-          <div class="price">
+          <div class="price unitPrice"><span>상품 단가</span>
             <em v-if="current.sale">{{ current.sale }}%</em>{{ money(current.price) }} <del v-if="current.price < current.list">{{ money(current.list) }}</del>
+          </div>
+          <span v-if="cartAdded?.id===current.id && !cartAdded.inCart" class="cartAdded">{{cartAdded.text}}</span>
           </div>
           <div v-if="benefitBadges(current).length" class="benefitBadges">
             <span v-for="badge in benefitBadges(current)" :key="badge">{{ badge }}</span>
@@ -800,16 +813,15 @@ watch(stockView,view=>{
             {{ stores[store] }} ·
             {{ quantity(current.id,store) ? quantity(current.id,store) + '개 남음' : '품절' }} <Icon name="next" />
           </button>
-          <div class="row">
-            <div class="step">
-              <button aria-label="수량 감소" :disabled="qty <= 1" @click="qty--">−</button>{{ qty
-              }}<button aria-label="수량 증가" :disabled="qty >= stockLimit(current)" @click="qty++">+</button>
-            </div>
-            <strong>{{ money(qty * current.price) }}</strong>
-          </div>
+          <dl class="purchaseSummary">
+            <div><dt>수량</dt><dd class="step">
+              <button aria-label="수량 감소" :disabled="qty <= 1" @click="qty--">−</button>{{qty}}개
+              <button aria-label="수량 증가" :disabled="qty >= stockLimit(current)" @click="qty++">+</button>
+            </dd></div>
+            <div><dt>상품 합계</dt><dd><strong>{{money(qty * current.price)}}</strong></dd></div>
+          </dl>
           <div class="acFilters">
             <button @click="askAbout(current)">상품 Q&A</button>
-            <button v-if="!quantity(current.id,store)" @click="alertMe">재입고 알림 신청</button>
             <button v-if="!quantity(current.id,store)" @click="show('매장 재고 찾기', current, '', '#nearby-stores')">가까운 재고 매장 보기</button>
           </div>
           <div class="actions">
@@ -820,10 +832,7 @@ watch(stockView,view=>{
             >
               <Icon name="heart" />
             </button>
-            <div class="cartAnchor">
-              <div v-if="cartAdded?.id===current.id && !cartAdded.inCart" class="cartAdded" role="status">{{cartAdded.text}}</div>
-              <button class="primary" :disabled="!stockLimit(current)" @click="add(current, qty)">담기</button>
-            </div>
+            <button class="primary" :disabled="!stockLimit(current)" @click="add(current, qty)">담기</button>
             <BuyChoice :sold-out="!stockLimit(current)" @cart="add(current,1,true)" @buy="buy(current,qty)" />
           </div>
         </div>
@@ -990,7 +999,11 @@ watch(stockView,view=>{
             <div v-for="p in basket" :key="p.id" class="line">
               <div class="pack mini" :style="p.photo"></div>
               <div>
-                {{ p.brand }} {{ p.name }}<br /><b>{{ money(p.price * quantities[p.id]) }}</b>
+                <div class="cartFeedbackArea">
+                  {{ p.brand }} {{ p.name }}
+                  <div class="itemAmount"><span>{{money(p.price)}} × {{quantities[p.id]}}개</span><b>{{money(p.price * quantities[p.id])}}</b></div>
+                  <span v-if="panel==='장바구니' && cartAdded?.inCart && cartAdded.id===p.id" class="cartAdded">{{cartAdded.text}}</span>
+                </div>
                 <div v-if="panel === '장바구니'" class="step">
                   <button :disabled="cart[p.id] <= 1" @click="cart[p.id]--">−</button>{{ cart[p.id]
                   }}<button :disabled="cart[p.id] >= stockLimit(p)" @click="cart[p.id]++">+</button>

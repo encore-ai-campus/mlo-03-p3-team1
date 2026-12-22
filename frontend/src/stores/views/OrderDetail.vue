@@ -1,19 +1,15 @@
 <script setup>
+import ReviewForm from '../components/ReviewForm.vue'
 import {computed,ref} from 'vue'
 import {byId as products} from '../services/catalog'
 import {orderLabel,orderStatus,stages} from '../services/account'
 
-const props=defineProps({order:Object,account:Object,busy:Boolean})
+const props=defineProps({order:Object,account:Object,busy:Boolean,saveReview:Function})
 const emit=defineEmits(['product','action','back'])
-const review=ref(null), stars=ref(5), body=ref('')
+const review=ref(null)
 const money=n=>n.toLocaleString('ko-KR')+'원'
 const subtotal=computed(()=>Object.entries(props.order.items)
   .reduce((sum,[id,n])=>sum+props.order.prices[id]*n,0))
-function postReview(){
-  if(!body.value.trim()||!review.value||props.busy)return
-  emit('action','review',{...review.value,stars:stars.value,body:body.value.trim()})
-  review.value=null
-}
 </script>
 <template>
   <section class="orderDetail">
@@ -30,7 +26,7 @@ function postReview(){
           {{products[id].name}} · {{n}}개 · {{money(order.prices[id]*n)}}
         </button>
         <button v-if="orderStatus(order)===stages[3] && !account.reviews.some(r=>r.order===(order.id)&&r.id===Number(id))"
-          class="acBtn" @click="review={order:order.id,id:Number(id)};body='';stars=5">리뷰 작성</button>
+          class="acBtn" :disabled="busy || !!review" @click="review={order:order.id,id:Number(id)}">리뷰 작성</button>
       </div>
       <p>배송비 {{money(order.amount-subtotal)}} · 주문금액 {{money(order.amount)}}</p>
       <p v-if="order.payment" class="orderPayment">
@@ -47,11 +43,7 @@ function postReview(){
             <button :disabled="busy" v-for="type in ['반품','교환']" :key="type" @click="emit('action','claim',{order:order.id,action:type});review=null">{{type}} 신청</button>
           </template>
         </div>
-        <form v-if="review?.order===(order.id)" @submit.prevent="postReview">
-          <label>{{products[review.id].name}} 평점<select v-model="stars"><option v-for="n in 5" :key="n" :value="n">{{n}}점</option></select></label>
-          <textarea aria-label="리뷰 내용" v-model="body" maxlength="500" required placeholder="사용 후기를 남겨주세요"></textarea>
-          <button class="primary" :disabled="busy||!body.trim()">리뷰 등록</button>
-        </form>
+        <ReviewForm v-if="review?.order===order.id" :review="review" :save="saveReview" :busy="busy" @close="review=null" />
       </template>
   </section>
 </template>

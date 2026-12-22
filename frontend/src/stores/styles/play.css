@@ -40,7 +40,8 @@
 .shop .draw{text-align:center}
 .shop .draw .detail{width:min(320px,80%)}
 .shop .again{margin-top:20px}
-.shop .productPage .detail{width:90%;display:block;max-width:400px}
+.shop .productPage .detail{width:90%;display:block;max-width:400px;margin-inline:0;background-position:left center}
+.shop .productPage .info{text-align:left}
 .shop .info h3{font-size:27px}
 .shop .info .price{font-size:26px}
 .shop .info .primary{flex:1}
@@ -168,9 +169,8 @@
 .shop .productPage .info{padding-top:55px}
 .shop .productPage .primary{max-width:none}
 }
-.shop .crumb button,.shop .body .title + .chips button:not(.selected){color:#686d72}
-.shop .mega section button:not(:first-child):is(:hover,:focus-visible),
-.shop .body .title + .chips button:not(.selected):is(:hover,:focus-visible){
+.shop .crumb button{color:#686d72}
+.shop .mega section button:not(:first-child):is(:hover,:focus-visible){
   color:#ff781f;
 }
 .shop .crumb button:is(:hover,:focus-visible){
@@ -178,13 +178,8 @@
   text-decoration:none;
   font-weight:700;
 }
-.shop .body .title + .chips button:is(.selected,:hover,:focus-visible){
-  color:#ff781f;
-  border-color:#ff781f;
-  background:#fff4eb;
-}
 .shop .storeMap a{color:var(--accent);font-weight:600;text-decoration:none}.shop .storeMap iframe{display:block;margin-top:14px}
-.shop .mega section button:not(:first-child):is(:hover,:focus-visible),.shop .body .title + .chips button:is(:hover,:focus-visible){font-weight:700;text-decoration:none}
+.shop .mega section button:not(:first-child):is(:hover,:focus-visible){font-weight:700;text-decoration:none}
 
 .shop .info .brandLink{color:#686d72;font-weight:600;gap:3px}
 .shop .info .brandLink svg{width:15px;height:15px}

@@ -270,6 +270,13 @@ class Members:
             self.run("""DELETE FROM reviews WHERE user_id=:uid AND order_id=:oid AND product_id=:pid""",
                      oid=data.order, pid=data.id)
             return
+        if data.edit:
+            result = self.run("""UPDATE reviews SET stars=:stars, body=:body
+                                 WHERE user_id=:uid AND order_id=:oid AND product_id=:pid""",
+                              oid=data.order, pid=data.id, stars=data.stars, body=data.body)
+            if not result.rowcount:
+                raise ConflictException("수정할 리뷰를 찾을 수 없어요. 새로고침해 주세요.")
+            return
         if not self.run("""INSERT INTO reviews(user_id,order_id,product_id,stars,body)
             SELECT user_id,order_id,product_id,:stars,:body FROM orders
             JOIN order_items USING(user_id,order_id) LEFT JOIN order_claims USING(user_id,order_id)

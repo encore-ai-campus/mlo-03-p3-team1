@@ -1,9 +1,11 @@
 <script setup>
+import ReviewForm from '../components/ReviewForm.vue'
+import ReviewStars from '../components/ReviewStars.vue'
 import ProfileEditor from '../components/ProfileEditor.vue'
 import AddressLookup from '../components/AddressLookup.vue'
 import {regionalStores} from '../services/regions'
 import { computed, ref, watch } from 'vue'
-import { byId, stores, quantity, gyeonggiCities, rememberProducts } from '../services/catalog'
+import { byId, stores, gyeonggiCities, rememberProducts } from '../services/catalog'
 import { sections, koreaDay } from '../services/account'
 import { useSearch } from '../services/search'
 import OrderDetail from './OrderDetail.vue'
@@ -14,7 +16,7 @@ import '../styles/account.css'
 const props = defineProps({
   page: String, account: Object, orders: Array, likes: Array, count: Number,
   store: Number, current: Object, user: Object, busy: Boolean, error: String,
-  orderId: Number, orderSource: String, sessionReady: Boolean, askProduct: Number,
+  orderId: Number, orderSource: String, sessionReady: Boolean, askProduct: Number, saveReview: Function,
 })
 const emit = defineEmits(['go','product','store','login','withdraw','like','action','detail'])
 const selectedOrder=computed(()=>props.orders.find(order=>order.id===props.orderId))
@@ -52,6 +54,7 @@ watch(()=>props.account.questions.length,(n,old)=>{
 })
 const address = ref({ recipient:'', zip:'', street:'', detail:'' })
 const edit = ref(-1)
+const editingReview = ref(null)
 const confirmed = ref(false)
 
 const maxStores=ref(50)
@@ -138,7 +141,7 @@ function favorite(i) {
       <p v-if="error" role="alert">{{error}}</p>
       <template v-if="page==='주문 상세'">
         <p v-if="!sessionReady" role="status">주문 내역을 불러오는 중이에요.</p>
-        <OrderDetail v-else-if="selectedOrder" :order="selectedOrder" :account="account" :busy="busy"
+        <OrderDetail v-else-if="selectedOrder" :key="selectedOrder.id" :order="selectedOrder" :account="account" :busy="busy" :save-review="saveReview"
           @product="$emit('product',$event)" @action="(...args)=>$emit('action',...args)" @back="$emit('go',backToList)" />
         <div v-else class="acEmpty">조회할 수 있는 주문이 없어요.
           <button class="acBtn" @click="$emit('go',user?backToList:'로그인')">{{user?'목록으로':'로그인'}}</button>
@@ -152,7 +155,7 @@ function favorite(i) {
           @detail="(...args)=>$emit('detail',...args)" />
         <button class="acBtn" @click="$emit('go','주문/배송 조회')">주문 전체보기</button>
         <h3 class="acTitle">자주 찾는 서비스</h3>
-        <div class="acShortcuts"><button v-for="link in ['배송지','관심 매장 관리','재입고 알림','고객센터']" :key="link" @click="$emit('go',link)">{{link}} <Icon name="next"/></button></div>
+        <div class="acShortcuts"><button v-for="link in ['배송지','관심 매장 관리','고객센터']" :key="link" @click="$emit('go',link)">{{link}} <Icon name="next"/></button></div>
       </template>
       <OrderHistory @detail="(...args)=>$emit('detail',...args)" v-else-if="sections.쇼핑활동.slice(0,2).includes(page)" :page="page" :orders="orders" />
       <template v-else-if="page==='좋아요'">
@@ -165,18 +168,20 @@ function favorite(i) {
       <template v-else-if="page==='리뷰'">
         <p class="acEmpty" v-if="!account.reviews.length">배송 완료된 상품의 리뷰를 작성해 보세요.</p>
         <button class="acBtn" @click="$emit('go','주문/배송 조회')">구매 상품 보기</button>
-        <article v-for="(r,i) in account.reviews" :key="r.order+r.id" class="acRecord">
-          <b>{{byId[r.id].name}} · {{r.stars}}점</b><p>{{r.body}}</p>
-          <button class="acBtn" @click="$emit('action','review',{...r,remove:true})">리뷰 삭제</button>
+        <article v-for="r in account.reviews" :key="r.order+'-'+r.id" class="acRecord">
+          <b>{{byId[r.id]?.name || '상품 정보 없음'}}</b>
+          <ReviewStars :model-value="r.stars" />
+          <template v-if="editingReview?.order===r.order && editingReview?.id===r.id">
+            <ReviewForm :review="editingReview" :save="saveReview" :busy="busy" @close="editingReview=null" />
+          </template>
+          <template v-else>
+            <p>{{r.body}}</p>
+            <div class="acFilters">
+              <button class="acBtn" :disabled="busy || !!editingReview" @click="editingReview={...r}">리뷰 수정</button>
+              <button class="acBtn" :disabled="busy || !!editingReview" @click="$emit('action','review',{...r,remove:true})">리뷰 삭제</button>
+            </div>
+          </template>
         </article>
-      </template>
-      <template v-else-if="page==='재입고 알림'">
-        <p v-if="!account.alerts.length" class="acEmpty">매장 품절 상품의 상세 페이지에서 신청할 수 있어요.</p>
-        <div v-for="(a,i) in account.alerts" :key="a.id+'-'+a.store" class="acLine">
-          <button @click="$emit('product',byId[a.id])">{{byId[a.id].name}} · {{stores[a.store]}}</button>
-          <b>{{quantity(a.id,a.store)?'입고됨':'입고 대기'}}</b>
-          <button class="acBtn" @click="account.alerts.splice(i,1)">신청 취소</button>
-        </div>
       </template>
       <ProfileEditor v-else-if="page==='회원정보 수정'" :account="account" :busy="busy" @action="(...args)=>$emit('action',...args)" />
       <template v-else-if="page==='배송지'">
