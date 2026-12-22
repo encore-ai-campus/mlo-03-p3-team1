@@ -15,7 +15,7 @@ import '../styles/account.css'
 
 const props = defineProps({
   page: String, account: Object, orders: Array, likes: Array, count: Number,
-  store: Number, current: Object, user: Object, busy: Boolean, error: String,
+  store: String, current: Object, user: Object, busy: Boolean, error: String,
   orderId: Number, orderSource: String, sessionReady: Boolean, askProduct: Number, saveReview: Function,
 })
 const emit = defineEmits(['go','product','store','login','withdraw','like','action','detail'])

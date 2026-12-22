@@ -5,6 +5,7 @@ from sqlalchemy import bindparam, text
 from ..common.search import literal_contains_pattern, split_keywords
 from . import inventory_repository, order_repository
 from .catalog_repository import read_products
+from .store_stock_repository import STORE_TYPE
 from ..core.exceptions import ConflictException, InvalidRequestException
 
 
@@ -170,8 +171,21 @@ class Members:
                 order["products"] = [info[pid] for pid in order["items"] if pid in info]
         return criteria.result(list(orders.values()), total)
 
+    def check_stores(self, ids):
+        # 새로 저장하는 매장 ID가 DB의 오프라인 매장인지 확인한다. 없는 매장은 외래 키 오류(500) 대신 400으로 알린다.
+        ids = set(ids)
+        if not ids:
+            return
+        found = set(self.db.execute(text("""
+            SELECT warehouse_id FROM warehouse WHERE warehouse_id IN :ids AND facility_type=:kind
+        """).bindparams(bindparam("ids", expanding=True)), {"ids": sorted(ids), "kind": STORE_TYPE}).scalars())
+        if ids - found:
+            raise InvalidRequestException("매장 정보가 바뀌었어요. 새로고침한 뒤 매장을 다시 선택해 주세요.")
+
     def preferences(self, data):
         current = self.saved_items()
+        self.check_stores((set(data.favorites) - set(current["favorites"]))
+                          | ({a.store for a in data.alerts} - {a["store"] for a in current["alerts"]}))
         if data.name != self.run("SELECT nickname FROM users WHERE user_id=:uid").scalar():
             self.run("UPDATE users SET nickname=:name WHERE user_id=:uid", name=data.name)
             self.event("회원정보 수정")
@@ -275,6 +289,8 @@ class Members:
                  public=bool(data.public and data.product))
 
     def profile(self, data):
+        if data.preferred_store_id:
+            self.check_stores([data.preferred_store_id])
         self.run("""UPDATE users SET nickname=:name, age=:age, gender=:gender,
                     preferred_store_id=:store WHERE user_id=:uid""",
                  name=data.name.strip(), age=data.age, gender=data.gender, store=data.preferred_store_id)

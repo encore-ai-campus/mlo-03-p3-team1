@@ -78,8 +78,9 @@ def search_stores(
     region: str = Query(default="", max_length=20),
     city: str = Query(default="", max_length=20),
     stock_product_id: int | None = Query(default=None, gt=0),
+    engine: Engine = Depends(get_db_engine),
 ):
-    ids = search_service.store_ids(q, region, city, stock_product_id)
+    ids = search_service.store_ids(engine, q, region, city, stock_product_id)
     return ok(pagination.result(ids[pagination.offset:pagination.offset + pagination.page_size], len(ids)))
 
 

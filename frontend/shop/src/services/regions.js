@@ -1,8 +1,6 @@
-import {nearestStores,storeList,storeRegions} from './catalog.js'
+import {loadStores,nearestStores,storeList} from './catalog.js'
 
-export const regionalStores = Object.fromEntries(storeRegions.map(region=>[
-  region,storeList.filter(store=>store.region===region)
-]))
+export {regionalStores} from './catalog.js'
 export function regionFor(id){
   return storeList.find(store=>store.i===id)?.region||''
 }
@@ -12,6 +10,7 @@ export function nearest(lat,lon){
 }
 
 export async function locateStore(){
+  await loadStores()
   const response=await fetch('https://ipapi.co/json/',{
     credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(5000)
   })

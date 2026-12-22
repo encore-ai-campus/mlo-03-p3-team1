@@ -3,7 +3,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, PositiveInt, SecretStr, StringConstraints, model_validator
 from ...common.pagination import Pagination
 
-Store = Annotated[int, Field(ge=1, le=699999)]
+# 매장 ID는 DB 거점 ID(warehouse.warehouse_id)다. 오프라인 매장인지는 저장할 때 Repository가 확인한다.
+Store = Annotated[str, StringConstraints(pattern=r"^ST-[A-Za-z0-9]{1,29}$")]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
 
 
@@ -32,7 +33,7 @@ class Preferences(Revision):
     name: str = Field(max_length=24)
     cart: dict[PositiveInt, Annotated[int, Field(ge=1, le=20)]] = Field(max_length=2500)
     likes: list[PositiveInt] = Field(max_length=2500)
-    favorites: list[Store] = Field(max_length=1360)
+    favorites: list[Store] = Field(max_length=2000)
     alerts: list[Alert] = Field(max_length=5000)
     addresses: list[Address] = Field(max_length=100)
 

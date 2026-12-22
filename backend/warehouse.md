@@ -61,6 +61,16 @@ python -m scripts.rebalance_stock --apply  # 한 트랜잭션으로 재배분
 
 쇼핑몰의 온라인 재고(상품 목록·검색·상세·`/products/stock`의 `stock`)는 상품별 물류센터 재고 합계(`inventory_repository.ONLINE_STOCK`)다. 상품 총재고(product_stock)는 매장 재고까지 포함한 전체 수량으로 관리자 화면에서만 쓴다.
 
+## 매장 체계
+
+쇼핑몰 매장은 DB 거점 중 오프라인 매장(warehouse.facility_type='오프라인 매장', 1,482곳)이다. 매장 ID는 warehouse_id(VARCHAR(32), 예: ST-MA0101...)다.
+- 쇼핑몰은 `/api/v1/user/store-stock/stores`로 매장 목록을 받아 관심 매장, 선호 매장, 매장 검색, 매장 재고에 같은 목록을 쓴다. 매장 재고는 모의 수량이 아니라 warehouse_stock이다.
+- user_favorite_stores.store_id, users.preferred_store_id, restock_alerts.store_id는 warehouse(warehouse_id)를 참조한다. 저장 전에 오프라인 매장인지 확인해 없는 매장은 400으로 알린다.
+- 새 DB: users.sql·member_preferences.sql이 VARCHAR(32)로 만든다. warehouse.sql 다음에 sql/modules/store_unify.sql을 적용해 외래 키를 더한다.
+- 기존 DB(옛 숫자 매장 ID): `python -m scripts.unify_store_ids --places <옛 store_locations.json>`로 요약을 보고 `--apply`로 적용한다.
+  관심 매장과 재입고 알림은 옛 매장 좌표에서 가장 가까운 DB 매장으로 옮기고, 선호 매장은 비운다. 옛 좌표 파일은 삭제 전 커밋에서
+  `git show <커밋>:frontend/shop/src/data/store_locations.json`으로 꺼낸다.
+
 ## 조회 API
 
 각 환경의 backend 디렉터리에서 `python -m scripts.set_warehouse_key`를 실행해 표시되지 않는 프롬프트에 키를 입력한다. 배포 서버에서는 `/home/test/omni_backend/current`에서 `./venv/bin/python -m scripts.set_warehouse_key`를 사용한다. 기존 .env의 다른 설정과 shared/.env 링크는 유지된다. 서버별 설정이므로 Git에 키를 커밋하거나 PR에 기재하지 않는다.

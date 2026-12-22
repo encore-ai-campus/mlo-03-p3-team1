@@ -13,7 +13,7 @@ import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
 import { useSearch } from '../services/search'
-import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, ratingScore, benefitBadges, fetchStock, createStockTracker } from '../services/catalog'
+import { products, byId, stores, storeList as branches, storeRegions, storesReady, loadStores, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, ratingScore, benefitBadges, fetchStock, createStockTracker } from '../services/catalog'
 import { storeDisplayName, storeLocation, useStockRequest } from '../services/store_stock'
 import '../styles/shop.css'
 import '../styles/play.css'
@@ -27,7 +27,8 @@ function saved(key, fallback) {
   const state = ref(fallback)
   try {
     const value = JSON.parse(localStorage.getItem('omni:products:' + key))
-    if (key === 'store' && Number.isInteger(value) && stores[value]) state.value = value
+    // 매장 목록을 받기 전이라 형식만 보고, 없는 매장은 목록을 받은 뒤 바로잡는다.
+    if (key === 'store' && typeof value === 'string' && /^ST-[A-Za-z0-9]{1,29}$/.test(value)) state.value = value
     if (key === 'cart' && validItems(value)) state.value = value
     if (Array.isArray(value)) {
       if (key === 'likes' || key === 'recent') state.value = value.filter(validId)
@@ -61,7 +62,7 @@ async function saveReview(review) {
   toast(review.edit ? '리뷰를 수정했어요.' : '리뷰를 등록했어요.')
   return true
 }
-const store = saved('store', branches[0].i)
+const store = saved('store', '')
 const region = ref('서울')
 const city = ref('')
 const inventoryCode = ref('')
@@ -71,6 +72,13 @@ const locating = ref(false)
 const locationError = ref('')
 const nearbyHeading = ref()
 watch(()=>account.value.preferred_store_id,id=>{if(stores[id])store.value=id})
+// 선택 매장이 없거나 DB에 없는 매장이면 기본 관심 매장, 그다음 첫 매장으로 바꾼다.
+watch(storesReady, ready => {
+  if (!ready || stores[store.value]) return
+  const preferred = account.value.preferred_store_id
+  store.value = stores[preferred] ? preferred : branches[0]?.i ?? ''
+})
+loadStores().catch(() => toast('매장 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'))
 const menuOpen=ref(false)
 const topVisible=ref(false)
 function trackScroll(){topVisible.value=window.scrollY>480}
@@ -170,7 +178,7 @@ const listMenus=['전체 상품','랭킹','신상품','세일'].filter(name=>!pa
 function lucky(){
   if(pausedMenus.has('뷰티 추천')) return
   const pool=products.filter(p=>(!age.value || new RegExp(ageGroups[age.value]).test(p.keywords)) &&
-    (area.value==='' || quantity(p.id,area.value)>0))
+    (area.value==='' || (areaStock.data.value?.[p.id] ?? 0)>0))
   const others=pool.filter(p=>p.id!==current.value.id)
   const items=others.length?others:pool
   if(!items.length) return toast('이 조건에 맞는 상품이 없어요.')
@@ -249,6 +257,16 @@ const shipping = computed(() => (total.value >= 30000 ? 0 : 3000))
 const stockShort = computed(() => basket.value.some(p => quantities.value[p.id] > stockLimit(p)))
 const payMethods = ['카드', '계좌이체', '간편결제']
 const payMethod = ref('카드')
+// 상품 상세의 선택 매장 재고와 뷰티 추천의 지역 매장 재고는 DB 매장 재고(상품 ID → 수량)를 쓴다.
+const myStoreStock = useStockRequest(() => panel.value === '상품 상세' && stores[store.value]
+  ? 'stores/' + encodeURIComponent(store.value) : '')
+const areaStock = useStockRequest(() => panel.value === '뷰티 추천' && area.value
+  ? 'stores/' + encodeURIComponent(area.value) : '')
+// 매장 재고를 받기 전이면 null, 받은 뒤 목록에 없는 상품은 그 매장 재고 0이다.
+const myStoreQuantity = computed(() => myStoreStock.data.value ? myStoreStock.data.value[current.value.id] ?? 0 : null)
+const myStoreLabel = computed(() => myStoreStock.failed.value ? '재고 확인 실패'
+  : myStoreQuantity.value === null ? '재고 확인 중'
+  : myStoreQuantity.value ? myStoreQuantity.value.toLocaleString('ko-KR') + '개 남음' : '품절')
 const isStockPage = computed(() => panel.value === '매장 재고 찾기')
 const inventory = useStockRequest(() => isStockPage.value ? 'stores' : '')
 const inventoryBranches = computed(() => (inventory.data.value ?? []).map(b => ({
@@ -396,7 +414,7 @@ watch(()=>route.fullPath,()=>{
   const name=params.list||'home',i=Number(params.group??-1),child=params.sub||'',q=params.q||''
   searching.value=false
   age.value=Object.hasOwn(ageGroups,params.age)?params.age:''
-  area.value=stores[Number(params.area)]?params.area:''
+  area.value=typeof params.area==='string' && /^ST-[A-Za-z0-9]{1,29}$/.test(params.area)?params.area:''
   panel.value=params.page==='주문 내역'?'주문/배송 조회':params.page||''
   error.value=''
   if(panel.value==='개인정보 이용·제공 내역' || panel.value==='주문 상세') refresh()
@@ -772,7 +790,7 @@ watch(stockView,view=>{
             <option value="">전체 연령대</option><option v-for="(_,a) in ageGroups" :key="a">{{a}}</option>
           </select>
           <select aria-label="지역" v-model="area" @change="lucky">
-            <option value="">전체 지역</option><option v-for="{name:v,i} in branches" :value="String(i)" :key="i">{{v}}</option>
+            <option value="">전체 지역</option><option v-for="{name:v,i} in branches" :value="i" :key="i">{{v}}</option>
           </select>
         </div>
         <section class="draw"   v-if="panel === '뷰티 추천'">
@@ -782,7 +800,7 @@ watch(stockView,view=>{
 
             :style="current.photo"
           ></div>
-          <div><b>{{age ? age+' 맞춤 뷰티템':'오늘의 뷰티템'}}{{area!==''?' · '+stores[area]+' 재고 '+quantity(current.id,area)+'개':''}}</b>
+          <div><b>{{age ? age+' 맞춤 뷰티템':'오늘의 뷰티템'}}{{area!==''?' · '+(stores[area]||area)+' 재고 '+(areaStock.data.value?.[current.id] ?? 0)+'개':''}}</b>
           <h3>{{ current.brand }} {{ current.name }}</h3>
           <button class="primary" @click="show('상품 상세', current)">상품 보러가기</button>
           <button class="again" @click="lucky">다른 상품 추천받기</button></div>
@@ -810,8 +828,8 @@ watch(stockView,view=>{
           </div>
           <p v-if="stockText(current)" class="onlineStock" :class="{out:!stockLimit(current)}">{{ stockText(current) }}</p>
           <button class="row branch" @click="show('매장 재고 찾기')">
-            {{ stores[store] }} ·
-            {{ quantity(current.id,store) ? quantity(current.id,store) + '개 남음' : '품절' }} <Icon name="next" />
+            {{ stores[store] || '매장 선택' }} ·
+            {{ myStoreLabel }} <Icon name="next" />
           </button>
           <dl class="purchaseSummary">
             <div><dt>수량</dt><dd class="step">
@@ -822,7 +840,7 @@ watch(stockView,view=>{
           </dl>
           <div class="acFilters">
             <button @click="askAbout(current)">상품 Q&A</button>
-            <button v-if="!quantity(current.id,store)" @click="show('매장 재고 찾기', current, '', '#nearby-stores')">가까운 재고 매장 보기</button>
+            <button v-if="myStoreQuantity === 0" @click="show('매장 재고 찾기', current, '', '#nearby-stores')">가까운 재고 매장 보기</button>
           </div>
           <div class="actions">
             <button

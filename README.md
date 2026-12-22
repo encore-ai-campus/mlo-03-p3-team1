@@ -298,9 +298,9 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | GET | `/products/{pid}/reviews` | | 상품 회원 리뷰 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `average`, `items` |
 | GET | `/products/{pid}/questions` | | 공개 상품 Q&A 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `items` |
 | GET | `/search/products` | | 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` |
-| GET | `/search/stores` | | 매장 검색 | `q`, `region`, `city`, `stock_product_id`, `page`, `page_size` | `items`(매장 ID), `total`, `page`, `page_size` |
+| GET | `/search/stores` | | DB 오프라인 매장 검색 (코드·이름·주소·권역·시, `stock_product_id`가 있으면 그 상품 매장 재고 많은 순) | `q`, `region`, `city`, `stock_product_id`, `page`, `page_size` | `items`(매장 ID `ST-…`), `total`, `page`, `page_size` |
 | GET | `/search/faq` | | 자주 묻는 질문 검색 | `q` | 질문·답변 목록 |
-| GET | `/store-stock/stores` | | 재고 조회 대상 매장 목록 | - | 매장 목록 |
+| GET | `/store-stock/stores` | | 쇼핑몰 매장 목록 (관심·선호 매장 선택과 재고 조회 공통) | - | 매장 목록 |
 | GET | `/store-stock/stores/{store_code}` | | 매장의 상품별 재고 (매장이 없으면 404) | `store_code` | 상품 ID별 수량 |
 | GET | `/store-stock/products/{product_id}` | | 상품의 매장별 재고 | `product_id` | 매장 코드별 수량 |
 | POST | `/auth/signup` | | 회원가입 (201) | `email`, `password`(15~128자) | `null` |
@@ -309,8 +309,8 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | GET | `/auth/orders/search` | 🔒 | 내 주문 검색 | `start`, `end`, `keyword`, `status`, `claims`, `page`, `page_size` | `items`, `total`, `page`, `page_size` |
 | POST | `/auth/logout` | | 로그아웃, 쿠키 삭제 | - | `null` |
 | POST | `/auth/withdraw` | 🔒 | 회원탈퇴 | `password` | `null` |
-| POST | `/auth/preferences` | 🔒 | 이름·찜·장바구니·배송지·관심 매장·재입고 알림 저장 | `name`, `cart`, `likes`, `favorites`, `alerts`, `addresses` | `revision` |
-| POST | `/auth/profile` | 🔒 | 회원정보 수정 | `name`, `age`, `gender`, `preferred_store_id` | 회원 정보 |
+| POST | `/auth/preferences` | 🔒 | 이름·찜·장바구니·배송지·관심 매장·재입고 알림 저장 (매장 ID는 DB 매장 `ST-…`, 없는 매장은 400) | `name`, `cart`, `likes`, `favorites`, `alerts`, `addresses` | `revision` |
+| POST | `/auth/profile` | 🔒 | 회원정보 수정 (`preferred_store_id`는 DB 매장 `ST-…`) | `name`, `age`, `gender`, `preferred_store_id` | 회원 정보 |
 | POST | `/auth/password` | 🔒 | 비밀번호 변경 후 전체 로그아웃 | `current`, `new_password` | `null` |
 | POST | `/auth/checkout` | 🔒 | 장바구니 주문 (배송지 권역 물류센터 한 곳에서 출고, 보낼 센터가 없으면 409) | `address`, `amount`, `method` | 회원 정보 |
 | POST | `/auth/direct-checkout` | 🔒 | 상품 바로 주문 (출고 규칙은 장바구니 주문과 같음) | `direct`(`id`, `quantity`), `address`, `amount`, `method` | 회원 정보 |

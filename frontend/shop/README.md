@@ -37,7 +37,6 @@ SPA 경로는 Nginx에서 `try_files $uri $uri/ /index.html`로 처리하고 `/a
 | `src/views/` | 상품·회원·마이페이지·주문 화면 |
 | `src/components/` | 상품·주소·카테고리·리뷰 UI |
 | `src/services/` | 상품·회원·검색·매장 API 및 상태 |
-| `src/data/store_locations.json` | 관심 매장 선택 등에 사용하는 고객용 매장 기준 자료 |
 | `src/styles/`, `src/assets/` | 고객 스타일·글꼴·파비콘 |
 | `public/shop/`, `public/images/` | URL을 유지하는 정적 이미지 |
 | `tests/` | 고객 기능·홈 렌더링·빌드 응답 검증 |
