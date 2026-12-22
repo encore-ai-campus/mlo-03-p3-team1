@@ -1,18 +1,27 @@
 # 프론트엔드 Jenkins 자동 배포
 
-배포 전에 [Nginx 전환 절차](../../nginx/README.md)에 따라 두 서버의 관리자 전용 루트와 관리자 HTTPS를 준비합니다. `Frontend`와 색상 라벨이 있는 PR을 병합하면 같은 커밋에서 관리자 앱을 한 번 빌드해 양쪽 서버에 먼저 배포합니다. 아래 표의 색상은 쇼핑몰 배포 대상입니다.
+배포 전에 [Nginx 전환 절차](../../nginx/README.md)에 따라 두 서버의 관리자 전용 루트와 관리자 HTTPS를 준비합니다. 쇼핑몰과 관리자는 PR의 앱 라벨(`🛍️ Shop`, `🛠️ Admin`)로 따로 배포합니다. 쇼핑몰은 색상 라벨의 서버에 Blue-Green으로, 관리자는 전환 없이 두 서버에 함께 배포합니다.
 
 쇼핑몰(`frontend/shop`)과 관리자(`frontend/admin`)는 독립 앱입니다. www에는 `frontend/shop/dist`, 관리자 호스트에는 `frontend/admin/dist`를 배포합니다(#110 이후 통합 빌드와 `OMNI_SPLIT_FRONTEND`는 쓰지 않습니다). 관리자만 복구할 때는 `infra/jenkins/frontend/admin/Jenkinsfile`로 수동 실행합니다. 자동 작업과 수동 작업은 동시에 실행하지 않습니다.
 
 GitHub PR이 `main`에 머지되면 Jenkins 작업 `mlo-01/frontend`(`192.168.0.251:8080`)가 머지된 PR의 라벨을 확인합니다.
 라벨에 맞는 Nginx 서버에 Vue 빌드 결과를 배포하고, 필요하면 HAProxy(`192.168.0.124`) 트래픽을 전환합니다.
 
-| PR 라벨 | 쇼핑몰 배포 대상 (Publish Over SSH 이름) |
+| PR 라벨 | 빌드·배포 |
 | --- | --- |
-| `🖥️ Frontend` + `🔵 Blue` | `mlo-01-nginx-blue` (Nginx-01, `192.168.0.125`) |
-| `🖥️ Frontend` + `🟢 Green` | `mlo-01-nginx-green` (Nginx-02, `192.168.0.126`) |
-| `🖥️ Frontend` + `🔵 Blue` + `🟢 Green` | 대기 서버 배포 → 트래픽 전환 → 기존 활성 서버 배포 |
-| 그 외 | 빌드·배포하지 않음 (빌드 설명에 `Frontend + Blue/Green 라벨 없음 · 배포 생략` 표시) |
+| `🖥️ Frontend` + `🛍️ Shop` + 색상 | 쇼핑몰만. 색상 서버에 배포 (관리자 빌드·배포·확인 없음) |
+| `🖥️ Frontend` + `🛠️ Admin` | 관리자만. 두 서버에 배포, 쇼핑몰 배포·트래픽 전환 없음. 색상 라벨은 보지 않음 |
+| `🖥️ Frontend` + `🛍️ Shop` + `🛠️ Admin` + 색상 | 관리자 배포 → 쇼핑몰 색상 서버 배포 |
+| `🖥️ Frontend` + 색상 (앱 라벨 없음) | 예전 방식 그대로 관리자 + 쇼핑몰 모두 배포 |
+| 그 외 (`🖥️ Frontend` 없음, `🛍️ Shop`인데 색상 없음 등) | 해당 앱은 빌드·배포하지 않음. 배포할 앱이 없으면 빌드 설명에 `Frontend 배포 라벨 없음 · 배포 생략` 표시 |
+
+| 색상 라벨 | 쇼핑몰 배포 대상 (Publish Over SSH 이름) |
+| --- | --- |
+| `🔵 Blue` | `mlo-01-nginx-blue` (Nginx-01, `192.168.0.125`) |
+| `🟢 Green` | `mlo-01-nginx-green` (Nginx-02, `192.168.0.126`) |
+| `🔵 Blue` + `🟢 Green` | 대기 서버 배포 → 트래픽 전환 → 기존 활성 서버 배포 |
+
+검사 범위에 PR이 여러 개면 PR마다 판단한 결과를 합칩니다. 예를 들어 `Frontend + Shop + Blue` PR과 `Frontend + Admin` PR이 함께 들어오면 관리자와 쇼핑몰 Blue를 모두 배포합니다.
 
 | 배포 대상 | 순서와 HAProxy 트래픽 |
 | --- | --- |
@@ -62,11 +71,12 @@ PR마다 따로 판단하므로 다른 PR의 라벨이 섞이지 않습니다. �
 3. **Select frontend PR labels**: 직전 성공 빌드 이후 `main`에 들어온 커밋(first-parent, 최대 20개)마다 GitHub API `GET /repos/{저장소}/commits/{커밋}/pulls`를 인증 없이 호출해, 머지된 PR의 라벨로 배포 대상을 정합니다.
 4. **Vue build**
    - Node.js 20.19+, 22.12+, 24+ 중 하나를 찾습니다. 없으면 Node 22.24.0을 내려받아 SHA-256을 확인한 뒤 사용합니다.
-   - `frontend/shop`에서 `npm ci` 후 쇼핑몰 홈의 초기화와 렌더링을 테스트합니다. 이 테스트가 통과하면 `frontend/admin`에서 `npm ci`·`npm run build`, `frontend/shop`에서 `npm run build`를 실행합니다.
+   - 쇼핑몰을 배포할 때: `frontend/shop`에서 `npm ci` 후 쇼핑몰 홈의 초기화와 렌더링을 테스트하고 `npm run build`를 실행합니다.
+   - 관리자를 배포할 때: `frontend/admin`에서 `npm ci`·`npm run build`를 실행합니다.
    - `frontend/shop/dist/index.html` 끝에 `<!-- omni <릴리스> -->`를 붙이고, 이 파일의 SHA-256을 `HTML_HASH`로 기록합니다.
    - 업로드할 때는 `index.html`을 `omni-<릴리스>.html`이라는 이름으로 보냅니다.
-5. **Deploy admin** 단계에서 대기 서버와 활성 서버에 차례로 `frontend/admin/dist`를 배포합니다. 두 서버와 `https://admin.omni.o-r.kr/`의 HTML을 이번 빌드의 릴리스 표시가 들어간 HTML과 비교합니다. 실패 시 쇼핑몰 배포와 트래픽 전환을 중단합니다. 이미 성공한 관리자 배포는 유지되므로 실패 원인을 해결한 뒤 다시 실행해 버전을 맞춥니다.
-6. **Deploy labelled servers** 단계에서 HAProxy stats(`http://192.168.0.124:9000/stats;csv`)의 대기 서버(`MAINT`)를 확인해 쇼핑몰 배포 순서를 정합니다. 전환 직전에도 관리자 HTML을 다시 확인합니다.
+5. **Deploy admin** (관리자 배포 시) 단계에서 대기 서버와 활성 서버에 차례로 `frontend/admin/dist`를 배포합니다. 두 서버와 `https://admin.omni.o-r.kr/`의 HTML을 이번 빌드의 릴리스 표시가 들어간 HTML과 비교합니다. 실패 시 쇼핑몰 배포와 트래픽 전환을 중단합니다. 이미 성공한 관리자 배포는 유지되므로 실패 원인을 해결한 뒤 다시 실행해 버전을 맞춥니다.
+6. **Deploy labelled servers** (쇼핑몰 배포 시) 단계에서 HAProxy stats(`http://192.168.0.124:9000/stats;csv`)의 대기 서버(`MAINT`)를 확인해 쇼핑몰 배포 순서를 정합니다. 같은 빌드에서 관리자도 배포했다면 전환 직전에 관리자 HTML을 다시 확인합니다.
 
 | 단계 | 내용 |
 | --- | --- |
@@ -116,7 +126,7 @@ curl -s http://192.168.0.125/ | grep -o '<!-- omni [^ ]* -->'     # 배포된 �
 ```
 
 - 도메인(`https://www.omni.o-r.kr/`)으로 접속하면 현재 활성 서버가, IP로 접속하면 그 서버가 응답합니다.
-- 검사 범위에 배포 라벨 조합이 있는 PR이 없으면 `Vue build`, `Deploy admin`, `Deploy labelled servers`를 모두 건너뜁니다.
+- 검사 범위에 배포 라벨 조합이 있는 PR이 없으면 `Vue build`, `Deploy admin`, `Deploy labelled servers`를 모두 건너뜁니다. 배포하지 않는 앱의 단계만 건너뛰기도 합니다.
 
 ## 변경 이력
 
@@ -128,7 +138,8 @@ curl -s http://192.168.0.125/ | grep -o '<!-- omni [^ ]* -->'     # 배포된 �
 | 2026-12-18 | #37 | Jenkins 화면에만 있던 변경(`readInactiveColor()` 분리, 배포 후 빌드 설명 기록)을 저장소에 반영 |
 | 2026-12-18 | – | Jenkins 작업을 Pipeline script에서 Pipeline script from SCM으로 전환 (빌드 #31 시험 실행, #32 배포 확인) |
 | 2026-12-21 | – | 빌드 실패·불안정·중단 시 Discord 알림, 30분 타임아웃 추가 (`test_pipeline.groovy`에 알림 검증 추가) |
-| 2026-12-22 | – | #110 프론트 독립 앱 분리에 맞춰 `frontend/shop`·`frontend/admin`에서 각자 빌드·배포 (통합 빌드와 `OMNI_SPLIT_FRONTEND` 제거) |
+| 2026-12-22 | #116 | #110 프론트 독립 앱 분리에 맞춰 `frontend/shop`·`frontend/admin`에서 각자 빌드·배포 (통합 빌드와 `OMNI_SPLIT_FRONTEND` 제거) |
+| 2026-12-22 | – | `🛍️ Shop`·`🛠️ Admin` 라벨로 쇼핑몰·관리자 배포 분리. 앱 라벨이 없으면 예전처럼 둘 다 배포 |
 
 ### Jenkins 작업 설정 되돌리기
 
