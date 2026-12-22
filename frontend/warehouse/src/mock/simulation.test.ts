@@ -77,10 +77,14 @@ describe('local warehouse simulation (5 NPCs)', () => {
     expect(s.counters.putawayCartons).toBeLessThanOrEqual(s.counters.receivedCartons + 4); // 4 cartons pre-staged at load
   });
 
-  it('keeps 30 NPCs (PRD §15) moving without anyone getting stuck forever', () => {
-    const sim = setup(30, 11);
-    expect(sim.manager.brains).toHaveLength(30);
-    sim.advance(400);
+  // With everyone on shift the shared spots are crowded: the last ones wait longer for their first job.
+  it.each([
+    [30, 400],
+    [41, 1200],
+  ])('keeps %i NPCs moving: everyone finishes work within %i seconds', (count, seconds) => {
+    const sim = setup(count, 11);
+    expect(sim.manager.brains).toHaveLength(count);
+    sim.advance(seconds);
     // Shared spots (cart pickup, dock pallets, PACK-IN) must not deadlock the crew: everyone gets work done.
     const idle = sim.manager.brains.filter((b) => b.completed === 0).map((b) => b.profile.code);
     expect(idle).toEqual([]);

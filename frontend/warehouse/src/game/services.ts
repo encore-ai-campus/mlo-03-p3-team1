@@ -35,7 +35,7 @@ export interface GameServices {
 
 let services: GameServices | null = null;
 
-/** Picks which NPC seeds to spawn: milestone-1 NPCs first, then the rest of the PRD's 30 up to `count`. */
+/** Picks which NPC seeds to spawn: milestone-1 NPCs first, then the rest in seed order up to `count`. */
 export function selectNpcs(seeds: NpcSeed[], count: number): NpcSeed[] {
   const ordered = [...seeds.filter((s) => s.milestone === 1), ...seeds.filter((s) => s.milestone !== 1)];
   return ordered.slice(0, Math.max(0, Math.min(count, ordered.length)));

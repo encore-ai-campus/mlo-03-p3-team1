@@ -298,5 +298,115 @@
     "rest_tendency": 0.13,
     "persona": "일반",
     "milestone": 5
+  },
+  {
+    "npc_code": "NPC-031",
+    "name": "쵸단",
+    "job": "RECEIVING",
+    "movement_speed": 1.05,
+    "work_speed": 1.1,
+    "rest_tendency": 0.12,
+    "persona": "일반",
+    "milestone": 5
+  },
+  {
+    "npc_code": "NPC-032",
+    "name": "마젠타",
+    "job": "FORKLIFT",
+    "movement_speed": 1.15,
+    "work_speed": 1.05,
+    "rest_tendency": 0.1,
+    "persona": "일반",
+    "milestone": 5
+  },
+  {
+    "npc_code": "NPC-033",
+    "name": "히나",
+    "job": "PUTAWAY",
+    "movement_speed": 1.2,
+    "work_speed": 1.0,
+    "rest_tendency": 0.15,
+    "persona": "일반",
+    "milestone": 5
+  },
+  {
+    "npc_code": "NPC-034",
+    "name": "낭뇽녕냥",
+    "job": "PICKING",
+    "movement_speed": 1.1,
+    "work_speed": 1.1,
+    "rest_tendency": 0.15,
+    "persona": "일반",
+    "milestone": 5
+  },
+  {
+    "npc_code": "NPC-035",
+    "name": "김종국",
+    "job": "PUTAWAY",
+    "movement_speed": 1.1,
+    "work_speed": 1.15,
+    "rest_tendency": 0.08,
+    "persona": "일반",
+    "milestone": 5
+  },
+  {
+    "npc_code": "NPC-036",
+    "name": "유재석",
+    "job": "MANAGER",
+    "movement_speed": 1.15,
+    "work_speed": 1.0,
+    "rest_tendency": 0.1,
+    "persona": "일반",
+    "milestone": 5
+  },
+  {
+    "npc_code": "NPC-037",
+    "name": "이광수",
+    "job": "SHIPPING",
+    "movement_speed": 1.2,
+    "work_speed": 0.95,
+    "rest_tendency": 0.15,
+    "persona": "일반",
+    "milestone": 5
+  },
+  {
+    "npc_code": "NPC-038",
+    "name": "오예빈",
+    "job": "PICKING",
+    "movement_speed": 1.05,
+    "work_speed": 1.15,
+    "rest_tendency": 0.12,
+    "persona": "일반",
+    "milestone": 5
+  },
+  {
+    "npc_code": "NPC-039",
+    "name": "변수현",
+    "job": "RECEIVING",
+    "movement_speed": 1.0,
+    "work_speed": 1.1,
+    "rest_tendency": 0.12,
+    "persona": "일반",
+    "milestone": 5
+  },
+  {
+    "npc_code": "NPC-040",
+    "name": "김희애",
+    "job": "SHIPPING",
+    "movement_speed": 1.0,
+    "work_speed": 1.05,
+    "rest_tendency": 0.12,
+    "persona": "일반",
+    "milestone": 5
+  },
+  {
+    "npc_code": "NPC-041",
+    "name": "나영석",
+    "job": "FORKLIFT",
+    "movement_speed": 1.05,
+    "work_speed": 1.0,
+    "rest_tendency": 0.12,
+    "persona": "일반",
+    "milestone": 5
   }
 ]
