@@ -1,0 +1,177 @@
+/**
+ * Links one center to the stock ledger: racks show the ledger, truck requests change it.
+ *
+ * The ledger is changed once, when a truck is requested; the 3D work that follows only shows it.
+ * A request is never repeated by itself: receipts and transfers are not idempotent on the server.
+ */
+import { createStore } from 'zustand/vanilla';
+import type { Product, ProductCategory } from '../domain/types';
+import type { LocalWms } from '../mock/localWms';
+import type { CenterOperations } from './CenterOperations';
+import { LedgerError, type CatalogItem, type LedgerApi, type LedgerItem, type Movement, type StockAfter } from './ledgerApi';
+import { BOX_UNITS, type CenterLink, type Transfer, type TransferLine } from './link';
+import { rackTargets, stockRacks } from './racking';
+
+export const SHOWN_PRODUCTS = 30;
+
+export interface LiveState {
+  /** Ledger stock of this center by product. */
+  items: Record<string, LedgerItem>;
+  /** Every product of the shop; empty when the catalog could not be read. */
+  catalog: Record<string, CatalogItem>;
+  movements: Movement[];
+  syncedAt: number | null;
+  /** Why the latest refresh failed; the shown stock is then from `syncedAt`. */
+  error: string | null;
+  /** A receipt or transfer is being registered. */
+  busy: boolean;
+}
+
+export type RequestResult = { transfer: Transfer } | { refusal: string };
+
+/** Shop categories (category_id = main category number × 100) → packing and color of the 3D goods. */
+const CATEGORY: Record<number, ProductCategory> = { 1: 'SKINCARE', 2: 'SKINCARE', 3: 'CLEANSING', 4: 'SUNCARE', 5: 'MAKEUP', 6: 'MAKEUP', 7: 'SKINCARE', 8: 'MAKEUP', 9: 'HAIRCARE', 10: 'BODYCARE', 11: 'BODYCARE' };
+
+export class LiveStock {
+  readonly store = createStore<LiveState>()(() => ({ items: {}, catalog: {}, movements: [], syncedAt: null, error: null, busy: false }));
+  /** Grows with every ledger change of this tab: a stock answer from before one is outdated. */
+  private epoch = 0;
+
+  constructor(
+    readonly centerId: string,
+    private readonly api: LedgerApi,
+    private readonly link: CenterLink,
+    private readonly wms: LocalWms,
+    private readonly now: () => number = () => Date.now() / 1000,
+  ) {}
+
+  /** First load; throws a LedgerError when a key is wrong or the server cannot be reached. */
+  async connect(): Promise<void> {
+    const [items, movements, catalog] = await Promise.all([
+      this.api.stock(this.centerId),
+      this.api.movements(this.centerId),
+      // Only adds colors and products the center has none of: the center runs without it.
+      this.api.catalog().catch(() => []),
+    ]);
+    this.store.setState({ items: bySku(items), movements, catalog: bySku(catalog), syncedAt: this.now() });
+  }
+
+  /** Fills the racks. Call after the saved work queues were restored. */
+  fillRacks(): void {
+    const top = Object.values(this.store.getState().items).sort((a, b) => b.quantity - a.quantity).slice(0, SHOWN_PRODUCTS);
+    this.wms.setState({ products: {}, inventory: {} });
+    this.addProducts(top.map((i) => i.sku));
+    this.placeStock();
+  }
+
+  /** Reads the ledger again (online orders change it too). */
+  async sync(): Promise<void> {
+    if (this.store.getState().busy) return;
+    const { epoch } = this;
+    const trucks = this.truckIds();
+    try {
+      const items = await this.api.stock(this.centerId);
+      // Requested meanwhile, here or in another tab: this answer may miss it. The next one will not.
+      if (epoch !== this.epoch || trucks !== this.truckIds()) return;
+      this.store.setState({ items: bySku(items), syncedAt: this.now(), error: null });
+      this.placeStock();
+    } catch (err) {
+      this.store.setState({ error: messageOf(err) });
+    }
+  }
+
+  async loadMovements(): Promise<void> {
+    try {
+      this.store.setState({ movements: await this.api.movements(this.centerId), error: null });
+    } catch (err) {
+      this.store.setState({ error: messageOf(err) });
+    }
+  }
+
+  /** Puts one more product on the racks. */
+  show(sku: string): void {
+    this.addProducts([sku]);
+    this.placeStock();
+  }
+
+  requestInbound(ops: CenterOperations, line: TransferLine): Promise<RequestResult> {
+    return this.register(
+      () => this.api.receive(this.centerId, [toUnits(line)]),
+      () => ({ transfer: ops.requestInbound([line]) }),
+    );
+  }
+
+  async requestOutbound(ops: CenterOperations, to: string, line: TransferLine): Promise<RequestResult> {
+    const available = ops.availableBoxes(line.sku);
+    if (available < line.boxes) return { refusal: `재고 부족 · 보관 랙에 ${available}박스만 있어요.` };
+    return this.register(
+      () => this.api.transfer(this.centerId, to, [toUnits(line)]),
+      () => ops.requestOutbound(to, [line]),
+    );
+  }
+
+  private async register(change: () => Promise<StockAfter[]>, sendTruck: () => RequestResult): Promise<RequestResult> {
+    if (this.store.getState().busy) return { refusal: '앞선 등록을 처리하고 있어요.' };
+    this.epoch += 1;
+    this.store.setState({ busy: true });
+    let result: RequestResult;
+    try {
+      const changes = await change();
+      const items = { ...this.store.getState().items };
+      for (const c of changes) {
+        if (c.warehouseId === this.centerId) items[c.sku] = { ...this.describe(c.sku), quantity: c.stock };
+      }
+      this.store.setState({ items });
+      result = sendTruck();
+      this.placeStock();
+    } catch (err) {
+      const unsure = !(err instanceof LedgerError) || err.uncertain;
+      result = { refusal: unsure ? `${messageOf(err)} 재고에 반영됐을 수 있으니 입출고 이력을 확인한 뒤 다시 등록하세요.` : messageOf(err) };
+    }
+    this.epoch += 1;
+    this.store.setState({ busy: false });
+    if ('refusal' in result) void this.sync();
+    void this.loadMovements();
+    return result;
+  }
+
+  private placeStock(): void {
+    const transfers = this.link.list();
+    const wms = this.wms.getState();
+    // Boxes on their way here may hold products that are not on the racks yet.
+    const moving = transfers.filter((t) => t.status !== 'COMPLETED' && (t.to === this.centerId || t.from === this.centerId)).flatMap((t) => t.boxes.map((b) => b.sku));
+    this.addProducts([...moving, ...wms.putawayQueue.map((c) => c.sku)]);
+    const { items } = this.store.getState();
+    const promised: Record<string, number> = {};
+    for (const a of Object.values(wms.boxAllocations)) promised[a.location] = (promised[a.location] ?? 0) + a.quantity;
+    const targets = rackTargets(Object.keys(this.wms.getState().products), (sku) => items[sku]?.quantity ?? 0, this.centerId, transfers, wms);
+    const inventory = stockRacks(wms.inventory, targets, promised);
+    if (inventory !== wms.inventory) this.wms.setState((s) => ({ inventory, inventoryVersion: s.inventoryVersion + 1 }));
+  }
+
+  private addProducts(skus: string[]): void {
+    const { products } = this.wms.getState();
+    const added = [...new Set(skus)].filter((sku) => !products[sku]);
+    if (added.length) this.wms.setState({ products: { ...products, ...Object.fromEntries(added.map((sku) => [sku, this.product(sku)])) } });
+  }
+
+  private describe(sku: string): LedgerItem {
+    const { items, catalog } = this.store.getState();
+    const known = items[sku] ?? catalog[sku];
+    return { sku, name: known?.name ?? `상품 ${sku}`, brand: known?.brand ?? '', quantity: items[sku]?.quantity ?? 0 };
+  }
+
+  /** The ledger has no weight or volume: typical values, used by the carrying mini-games only. */
+  private product(sku: string): Product {
+    const category = CATEGORY[Math.floor((this.store.getState().catalog[sku]?.categoryId ?? 100) / 100)] ?? 'SKINCARE';
+    return { sku, barcode: sku, name: this.describe(sku).name, category, weightKg: 0.25, volumeL: 0.4, storageCondition: 'ROOM_TEMP' };
+  }
+
+  private truckIds(): string {
+    return this.link.list().map((t) => t.id).join();
+  }
+}
+
+const bySku = <T extends { sku: string }>(rows: T[]): Record<string, T> => Object.fromEntries(rows.map((r) => [r.sku, r]));
+const toUnits = (line: TransferLine) => ({ sku: line.sku, quantity: line.boxes * BOX_UNITS });
+const messageOf = (err: unknown) => (err instanceof LedgerError ? err.message : '재고를 처리하지 못했어요.');

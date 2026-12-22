@@ -1,0 +1,188 @@
+import { describe, expect, it } from 'vitest';
+import { getNavGrid } from '../game/navigation/navigation';
+import { NpcManager } from '../game/npc/NpcManager';
+import { buildNpcProfiles } from '../game/services';
+import { zoneAt } from '../game/world/layout';
+import { LocalTaskSource } from '../mock/localTaskSource';
+import { createLocalWms } from '../mock/localWms';
+import { loadSeedDataset } from '../mock/seed';
+import { CenterOperations } from './CenterOperations';
+import { findCenter } from './centers';
+import { LedgerError, type LedgerApi, type LedgerLine } from './ledgerApi';
+import { LocalCenterLink, memoryStore } from './link';
+import { LiveStock } from './liveStock';
+import { restoreCenter, saveCenter } from './persistence';
+
+/** The server's ledger, shared by every center like the real one. */
+class FakeLedger {
+  readonly stockOf: Record<string, Record<string, number>>;
+  posts = 0;
+  /** Runs before a call answers. */
+  before: (call: 'stock' | 'change') => Promise<void> | void = () => undefined;
+  constructor() {
+    const products = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [String(1001 + i), 200 - i]));
+    this.stockOf = { 'DC-01': { ...products }, 'DC-04': { ...products } };
+  }
+  api(): LedgerApi {
+    const change = async (deltas: [string, number][], lines: LedgerLine[]) => {
+      this.posts += 1;
+      await this.before('change');
+      for (const [id, sign] of deltas) for (const l of lines) if ((this.stockOf[id][l.sku] ?? 0) + sign * l.quantity < 0) throw new LedgerError('재고가 부족해요.', false);
+      return deltas.flatMap(([id, sign]) => lines.map((l) => ({ warehouseId: id, sku: l.sku, stock: (this.stockOf[id][l.sku] = (this.stockOf[id][l.sku] ?? 0) + sign * l.quantity) })));
+    };
+    return {
+      stock: async (id: string) => {
+        const rows = Object.entries(this.stockOf[id]).filter(([, q]) => q > 0).map(([sku, quantity]) => ({ sku, name: `상품${sku}`, brand: 'B', quantity }));
+        await this.before('stock');
+        return rows;
+      },
+      movements: async () => [],
+      catalog: async () => [{ sku: '9999', name: '품절 상품', brand: 'B', categoryId: 501 }],
+      receive: (id: string, lines: LedgerLine[]) => change([[id, 1]], lines),
+      transfer: (from: string, to: string, lines: LedgerLine[]) => change([[from, -1], [to, 1]], lines),
+    } as unknown as LedgerApi;
+  }
+}
+
+function world() {
+  const clock = { t: 1_000_000 };
+  const storage = memoryStore();
+  return { clock, now: () => clock.t, storage, link: new LocalCenterLink(storage, () => clock.t), ledger: new FakeLedger() };
+}
+
+async function open(w: ReturnType<typeof world>, id: string, npcCount = 5) {
+  const random = () => 0.42;
+  const wms = createLocalWms(w.now, random);
+  const dataset = loadSeedDataset();
+  wms.getState().load({ ...dataset, products: [], inventory: [] }, { connected: true });
+  const live = new LiveStock(id, w.ledger.api(), w.link, wms, w.now);
+  await live.connect();
+  restoreCenter(w.storage, id, wms, w.link.list(), w.now());
+  live.fillRacks();
+  const save = () => saveCenter(w.storage, id, wms);
+  const ops = new CenterOperations(findCenter(id)!, w.link, wms, { now: w.now, save });
+  ops.tick();
+  const tasks = new LocalTaskSource(wms, random);
+  const nav = getNavGrid();
+  const npcs = new NpcManager(buildNpcProfiles(dataset.npcs, npcCount, tasks, nav), nav, tasks, zoneAt, random);
+  const units = (sku: string) => Object.values(wms.getState().inventory).reduce((s, r) => s + (r.sku === sku ? r.quantity : 0), 0);
+  const run = (seconds: number, done: () => boolean) => {
+    for (let i = 0; i < seconds * 10 && !done(); i += 1) {
+      w.clock.t += 0.1;
+      npcs.update(0.1, null);
+      if (i % 5 === 0) ops.tick();
+    }
+    ops.tick();
+  };
+  return { wms, live, ops, units, run, save };
+}
+
+const SKU = '1001';
+const transferOf = (r: Awaited<ReturnType<LiveStock['requestInbound']>>) => {
+  if ('refusal' in r) throw new Error(r.refusal);
+  return r.transfer;
+};
+
+describe('live stock', () => {
+  it('shows the 30 largest products of the ledger; others on request, also sold-out ones', async () => {
+    const c = await open(world(), 'DC-01', 0);
+    expect(Object.keys(c.wms.getState().products)).toHaveLength(30);
+    expect(c.units(SKU)).toBe(200);
+    c.live.show('1040');
+    c.live.show('9999');
+    expect(c.units('1040')).toBe(161);
+    expect(c.wms.getState().products['9999']).toMatchObject({ name: '품절 상품', category: 'MAKEUP' });
+  });
+
+  it('books a receipt once, shows it only after putaway, and never counts it twice over a reload', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01');
+    const t = transferOf(await c.live.requestInbound(c.ops, { sku: SKU, boxes: 3 }));
+    expect(w.ledger.stockOf['DC-01'][SKU]).toBe(260);
+    expect(c.units(SKU)).toBe(200);
+    await c.live.sync();
+    expect(c.units(SKU)).toBe(200);
+
+    c.run(900, () => c.wms.getState().putawayQueue.length > 0);
+    const standing = c.units(SKU);
+    c.save();
+    const again = await open(w, 'DC-01');
+    expect(again.units(SKU)).toBe(standing);
+    again.run(1800, () => again.units(SKU) === 260);
+    expect(again.units(SKU)).toBe(260);
+    expect(w.link.list().find((x) => x.id === t.id)!.status).toBe('COMPLETED');
+    await again.live.sync();
+    expect(again.units(SKU)).toBe(260);
+    expect(w.ledger.posts).toBe(1);
+  });
+
+  it('moves stock between two centers; racks and ledger agree at the end', async () => {
+    const w = world();
+    const from = await open(w, 'DC-01');
+    const to = await open(w, 'DC-04');
+    transferOf(await from.live.requestOutbound(from.ops, 'DC-04', { sku: SKU, boxes: 2 }));
+    expect([w.ledger.stockOf['DC-01'][SKU], w.ledger.stockOf['DC-04'][SKU]]).toEqual([160, 240]);
+    await from.live.sync();
+    await to.live.sync();
+    expect([from.units(SKU), to.units(SKU)]).toEqual([200, 200]); // nothing carried yet
+    from.run(1800, () => w.link.list()[0].status !== 'RESERVED');
+    to.run(1800, () => to.units(SKU) === 240);
+    await from.live.sync();
+    await to.live.sync();
+    expect([from.units(SKU), to.units(SKU)]).toEqual([160, 240]);
+  });
+
+  it('follows online orders, and boxes already promised to a truck can still be picked', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01');
+    transferOf(await c.live.requestOutbound(c.ops, 'DC-04', { sku: SKU, boxes: 3 }));
+    w.ledger.stockOf['DC-01'][SKU] = 3; // sold online
+    await c.live.sync();
+    expect(c.units(SKU)).toBe(63);
+    c.run(2400, () => w.link.list()[0].status !== 'RESERVED');
+    expect(w.link.list()[0].status).toBe('IN_TRANSIT');
+    expect(c.units(SKU)).toBe(3);
+  });
+
+  it('sends no truck when the ledger refuses or its answer is lost', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01', 0);
+    w.ledger.stockOf['DC-01'][SKU] = 10; // sold since the last refresh
+    expect(await c.live.requestOutbound(c.ops, 'DC-04', { sku: SKU, boxes: 2 })).toEqual({ refusal: '재고가 부족해요.' });
+    w.ledger.before = (call) => {
+      if (call === 'change') throw new LedgerError('재고 서버에 연결하지 못했어요.', true);
+    };
+    const lost = await c.live.requestInbound(c.ops, { sku: SKU, boxes: 1 });
+    expect(lost).toMatchObject({ refusal: expect.stringContaining('입출고 이력을 확인') });
+    expect(w.ledger.posts).toBe(2);
+    expect(w.link.list()).toEqual([]);
+    expect(c.live.store.getState().busy).toBe(false);
+  });
+
+  it('registers a double click once and drops a stock answer from before the request', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01', 0);
+    let answer = () => {};
+    w.ledger.before = (call) => (call === 'stock' ? new Promise<void>((r) => (answer = r)) : undefined);
+    const old = c.live.sync(); // read before the receipt
+    const [first, second] = await Promise.all([c.live.requestInbound(c.ops, { sku: SKU, boxes: 1 }), c.live.requestInbound(c.ops, { sku: SKU, boxes: 1 })]);
+    expect(first).toHaveProperty('transfer');
+    expect(second).toHaveProperty('refusal');
+    answer();
+    await old;
+    expect(w.ledger.posts).toBe(1);
+    expect(c.live.store.getState().items[SKU].quantity).toBe(220);
+    expect(c.units(SKU)).toBe(200);
+  });
+
+  it('keeps the last stock and says so when a refresh fails', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01', 0);
+    w.ledger.before = () => {
+      throw new LedgerError('재고 서버에 연결하지 못했어요.', true);
+    };
+    await c.live.sync();
+    expect(c.live.store.getState().error).toBe('재고 서버에 연결하지 못했어요.');
+    expect(c.units(SKU)).toBe(200);
+  });
+});

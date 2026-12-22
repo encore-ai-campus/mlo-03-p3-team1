@@ -1,10 +1,13 @@
 import react from '@vitejs/plugin-react';
+import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   server: {
     port: 5173,
+    // Stock ledger API of the center mode; same setting as the shop and admin apps.
+    proxy: { '/api/v1/': 'http://127.0.0.1:' + (Number(loadEnv(mode, process.cwd(), 'OMNI_DEV_API_PORT').OMNI_DEV_API_PORT) || 8000) },
   },
   build: {
     // Rapier ships its physics engine as inline WASM (~2 MB, no dependencies): keep it in its own
@@ -22,4 +25,4 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.ts'],
   },
-});
+}));

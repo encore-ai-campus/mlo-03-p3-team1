@@ -55,7 +55,8 @@ export interface CenterLink {
 
 export type KeyValueStore = Pick<Storage, 'getItem' | 'setItem'>;
 
-export const NETWORK_KEY = 'vw.network.v1';
+/** v2: boxes hold products of the stock ledger (v1 held the bundled sample products). */
+export const NETWORK_KEY = 'vw.network.v2';
 const KEEP_COMPLETED = 30;
 
 interface Saved {

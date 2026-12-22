@@ -1,11 +1,11 @@
-/** Keeps a center's stock and work queues between visits (connected mode only). */
+/** Keeps a center's work queues between visits (connected mode only). Its stock comes from the ledger (liveStock.ts). */
 import type { LocalWms, LocalWmsState } from '../mock/localWms';
 import type { KeyValueStore, Transfer } from './link';
 
 const FIELDS = ['inventory', 'asns', 'asnReceived', 'orders', 'orderStatus', 'putawayQueue', 'packQueue', 'shipQueue', 'counters', 'shippedByDock'] as const;
 type SavedCenter = Pick<LocalWmsState, (typeof FIELDS)[number]>;
 
-export const centerKey = (centerId: string) => `vw.center.v1.${centerId}`;
+export const centerKey = (centerId: string) => `vw.center.v2.${centerId}`;
 
 export function saveCenter(storage: KeyValueStore, centerId: string, wms: LocalWms): void {
   const state = wms.getState();

@@ -9,7 +9,10 @@ import { useGameStore } from './state/gameStore';
 
 let booting: Promise<void> | null = null;
 
-/** Loads the bundled seed data and the 3D models, then starts the NPC / player work. */
+/**
+ * Loads the 3D models and the stock, then starts the NPC / player work. Free play uses the bundled seed
+ * data; a center uses the stock ledger, so its sample products and stock are left out.
+ */
 export function bootstrap(): Promise<void> {
   if (!booting) booting = run();
   return booting;
@@ -18,7 +21,7 @@ export function bootstrap(): Promise<void> {
 async function run(): Promise<void> {
   const kit = loadKit();
   const dataset = loadSeedDataset();
-  localWms.getState().load(dataset, { connected: config.center !== null });
+  localWms.getState().load(config.center ? { ...dataset, products: [], inventory: [] } : dataset, { connected: config.center !== null });
   if (!(await startCenter())) {
     useGameStore.getState().block(`${config.center?.name}는 이미 다른 탭에서 운영 중이에요. 그 탭을 닫고 새로고침하세요.`);
     return;

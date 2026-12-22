@@ -9,7 +9,7 @@ import type { Rect } from '../game/world/geometry';
 import type { InteractableKind } from '../game/world/layout';
 
 export type Phase = 'loading' | 'ready' | 'playing';
-export type PdaTab = 'transfer' | 'home' | 'tasks' | 'inbound' | 'putaway' | 'inventory' | 'picking' | 'inspection' | 'packing' | 'shipping' | 'history';
+export type PdaTab = 'transfer' | 'stock' | 'movements' | 'home' | 'tasks' | 'inbound' | 'putaway' | 'inventory' | 'picking' | 'inspection' | 'packing' | 'shipping' | 'history';
 export type ToastTone = 'info' | 'success' | 'warn';
 
 export interface Toast {

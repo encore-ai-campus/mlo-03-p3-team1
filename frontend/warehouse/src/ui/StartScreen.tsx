@@ -1,6 +1,9 @@
+import { useStore } from 'zustand';
+import { connection } from '../center';
 import { config } from '../config';
 import { input, lockPointer } from '../game/core/input';
 import { CenterPicker } from './center/CenterViews';
+import { LedgerLogin } from './center/LedgerLogin';
 import { useGameStore } from '../state/gameStore';
 
 /** Title screen shown over the (already running) 3D world. */
@@ -8,6 +11,7 @@ export function StartScreen() {
   const phase = useGameStore((s) => s.phase);
   const blocked = useGameStore((s) => s.blocked);
   const setPhase = useGameStore((s) => s.setPhase);
+  const needsKeys = useStore(connection, (s) => s.status === 'waiting');
   if (phase === 'playing') return null;
   const ready = phase === 'ready';
 
@@ -43,15 +47,16 @@ export function StartScreen() {
             <strong>오늘의 현장</strong>
             <ul>
               <li>120m × 90m 물류센터 · 8개 구역</li>
-              <li>보관 로케이션 400개 · 상품 30종</li>
+              <li>보관 로케이션 400개 · {config.center ? '실제 재고 상위 30종 진열' : '상품 30종'}</li>
               <li>NPC 동료 {config.npcCount}명이 입고→적치→피킹→포장→출고 수행</li>
             </ul>
           </div>
         </div>
         <CenterPicker />
+        {config.center && !blocked && <LedgerLogin />}
         {blocked && <p className="start-blocked">{blocked}</p>}
         <button className="start-button" disabled={!ready} onClick={start}>
-          {ready ? (config.center ? `${config.center.name}로 출근하기` : '출근하기') : blocked ? '시작할 수 없어요' : '물류센터 준비 중…'}
+          {ready ? (config.center ? `${config.center.name}로 출근하기` : '출근하기') : blocked ? '시작할 수 없어요' : needsKeys ? '재고를 먼저 연결하세요' : '물류센터 준비 중…'}
         </button>
       </div>
     </div>
