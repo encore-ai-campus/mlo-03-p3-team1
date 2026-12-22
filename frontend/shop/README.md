@@ -24,6 +24,8 @@ npm run preview
 
 ## 배포
 
+`main`에 머지할 때 운영에 배포하려면 PR에 `🖥️ Frontend`, `🛍️ Shop`과 색상 라벨(`🔵 Blue`, `🟢 Green`)을 함께 붙입니다. 색상 라벨이 없으면 Jenkins가 쇼핑몰 배포를 건너뜁니다. 자세한 조건은 [Jenkins 배포 문서](../../infra/jenkins/frontend/README.md)를 참고합니다.
+
 화면·API 기준 명세는 [루트 README](../../README.md#2-6-화면-명세)에서 관리합니다. 호출 계약을 바꾸면 같은 PR에서 함께 수정합니다.
 
 SPA 경로는 Nginx에서 `try_files $uri $uri/ /index.html`로 처리하고 `/api/`는 기존 API 라우팅을 사용합니다. 브라우저에 포함되는 상대 API 경로와 세션 계약은 바꾸지 않습니다.
