@@ -1,0 +1,81 @@
+type,keyword
+basic,라운드랩
+basic,라운드랩 독도
+basic,토리든
+basic,토리든 세럼
+basic,아누아
+basic,메디힐
+basic,메디힐 패드
+basic,닥터지
+basic,닥터지 크림
+basic,에스트라
+basic,에스트라 크림
+basic,롬앤
+basic,롬앤 틴트
+basic,클리오
+basic,클리오 쿠션
+basic,페리페라
+basic,넘버즈인
+basic,바이오던스
+basic,달바
+basic,달바 미스트
+basic,아벤느
+basic,라로슈포제
+basic,구달
+basic,구달 세럼
+basic,웰라쥬
+basic,브링그린
+basic,마녀공장
+basic,미쟝센
+basic,려 샴푸
+basic,일리윤
+basic,CNP
+basic,이니스프리
+basic,수분 크림
+basic,비타민 세럼
+basic,선크림
+basic,선스틱
+basic,마스크팩
+basic,립밤
+basic,쿠션
+basic,틴트
+basic,마스카라
+basic,아이라이너
+basic,샴푸
+basic,트리트먼트
+basic,바디로션
+basic,핸드크림
+basic,향수
+basic,토너
+basic,토너패드
+basic,클렌징폼
+basic,클렌징 오일
+basic,클렌징 워터
+basic,앰플
+basic,헤어 에센스
+basic,네일
+category_flag,더모코스메틱 쿠폰
+category_flag,스킨케어 쿠폰
+category_flag,선케어 증정
+category_flag,메이크업 쿠폰
+category_flag,클렌징 오늘드림
+category_flag,마스크팩 증정
+category_flag,헤어케어 쿠폰
+category_flag,바디케어 오늘드림
+category_flag,스킨케어 세럼 쿠폰
+category_flag,더모코스메틱 크림 오늘드림
+category_flag,네일 쿠폰
+category_flag,뷰티소품 오늘드림
+category_flag,향수 쿠폰
+category_flag,메이크업 쿠션 증정
+many_results,클렌징
+many_results,크림
+many_results,세럼
+many_results,마스크팩
+many_results,앰플
+many_results,네일
+many_results,향수
+many_results,토너
+no_result,locust-no-result-test
+no_result,없는상품검색어
+no_result,존재하지않는브랜드 크림
