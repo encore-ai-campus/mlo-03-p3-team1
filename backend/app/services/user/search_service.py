@@ -1,9 +1,6 @@
-import json
-from functools import cache
-from pathlib import Path
-
 from ...common.search import split_keywords
 from ...repositories.catalog_repository import search_product_ids
+from ...repositories.store_stock_repository import read_stock_by_product, read_stores
 
 
 FAQ = (
@@ -19,9 +16,20 @@ def normalize(value):
     return value.strip().lower().replace(" ", "")
 
 
-@cache
-def stores():
-    return json.loads(Path(__file__).with_name("store_search.json").read_text(encoding="utf-8"))
+# 쇼핑몰 화면의 매장 권역 이름. warehouse.region_id 1(수도권)은 주소로 서울·인천·경기를 나눈다.
+REGIONS = {2: "강원", 3: "전라", 4: "경상", 5: "충청", 6: "제주"}
+
+
+def store_location(region_id, address):
+    """DB 매장의 화면 권역과 경기 지역의 시 이름. 프론트 store_stock.js의 storeLocation과 같은 규칙이다."""
+    if region_id != 1:
+        return REGIONS.get(region_id, ""), ""
+    province, city = ((address or "").split() + ["", ""])[:2]
+    if province.startswith("서울"):
+        return "서울", ""
+    if province.startswith("인천"):
+        return "인천", ""
+    return "경기", city
 
 
 def products(engine, query, include_categories, pagination, sort, category_id, brand):
@@ -33,22 +41,23 @@ def products(engine, query, include_categories, pagination, sort, category_id, b
         return search_product_ids(connection, keywords, include_categories, pagination, sort, category_id, brand)
 
 
-def simulated_quantity(product_id, store_id):
-    seed = ((product_id * 2654435761) ^ (store_id * 1597334677)) & 0xFFFFFFFF
-    return (seed ^ (seed >> 16)) % 31
-
-
-def store_ids(query, region="", city="", stock_product_id=None):
+def store_ids(engine, query, region="", city="", stock_product_id=None):
+    """DB 오프라인 매장 중 검색어(매장 코드·이름·주소·권역·시)와 권역·시 조건에 맞는 매장 ID.
+    stock_product_id가 있으면 그 상품의 매장 재고가 많은 순, 같으면 매장 ID 순이다."""
     keyword = normalize(query)
-    ids = [
-        int(code[3:])
-        for code, name, store_region, store_city in stores()
-        if (not region or region == store_region)
-        and (not city or city == store_city)
-        and any(keyword in normalize(value) for value in (code, name, store_region, store_city))
-    ]
+    with engine.begin() as connection:
+        rows = read_stores(connection)
+        stock = read_stock_by_product(connection, stock_product_id) if stock_product_id is not None else {}
+    ids = []
+    for row in rows:
+        store_region, store_city = store_location(row["region_id"], row["address"])
+        if (not region or region == store_region) and (not city or city == store_city) and any(
+            keyword in normalize(value or "")
+            for value in (row["code"], row["name"], row["address"], store_region, store_city)
+        ):
+            ids.append(row["code"])
     if stock_product_id is not None:
-        ids.sort(key=lambda store_id: (-simulated_quantity(stock_product_id, store_id), store_id))
+        ids.sort(key=lambda code: (-stock.get(code, 0), code))
     return ids
 
 

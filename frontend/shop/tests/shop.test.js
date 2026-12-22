@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compileScript, parse } from 'vue/compiler-sfc'
-import { categories, products, byId, storeList, storeRegions, gyeonggiCities, quantity, nearestStores, installCatalog, rememberProducts, buyLimit, fetchStock, createStockTracker } from '../src/services/catalog.js'
+import { categories, products, byId, storeList, stores, storeRegions, gyeonggiCities, regionalStores as catalogRegions, installStores, closestStores, nearestStores, installCatalog, rememberProducts, buyLimit, fetchStock, createStockTracker } from '../src/services/catalog.js'
 import {orderStatus, koreaDay} from '../src/services/account.js'
 import {storeDisplayName} from '../src/services/store_stock.js'
 
@@ -23,33 +23,39 @@ test('매장 표시 이름에서 주소와 일치하는 건물번호 표기만 �
   assert.equal(storeDisplayName({name: '올리브영 상계2동 · 65', address: null}), '올리브영 상계2동 · 65')
 })
 
-test('매장 1,360곳은 서로 다른 ST 코드로 조회하고 수량은 새로 조회해도 같다',()=>{
-  assert.equal(storeList.length,1360)
-  assert.equal(new Set(storeList.map(b=>b.i)).size,1360)
-  assert.equal(storeList[0].code,'ST-01')
-  for(const {i,code} of storeList){
-    assert.ok(code.startsWith('ST-'))
-    const n=quantity(96,i)
-    assert.ok(Number.isInteger(n) && n>=0 && n<=30)
-    assert.equal(quantity(96,i),n)
-  }
-})
+// DB 매장 목록 API(/api/v1/user/store-stock/stores) 응답과 같은 모양. 좌표는 DECIMAL이라 문자열로 온다.
+const STORE_ROWS = [
+  {code: 'ST-MA02', name: '올리브영 상계2동 · 65', region_id: 1, address: '서울특별시 노원구 상계로 65', lat: '37.6543', lon: '127.0608'},
+  {code: 'ST-MA01', name: '올리브영 화곡역점', region_id: 1, address: '서울특별시 강서구 화곡로 149', lat: '37.5413', lon: '126.8403'},
+  {code: 'ST-MA03', name: '올리브영 수원역점', region_id: 1, address: '경기도 수원시 팔달구 덕영대로 924', lat: '37.2659', lon: '127.0001'},
+  {code: 'ST-MA04', name: '올리브영 정자역점', region_id: 1, address: '경기도 성남시 분당구 성남대로331번길 7', lat: '37.3670', lon: '127.1080'},
+  {code: 'ST-MA05', name: '올리브영 부평역점', region_id: 1, address: '인천광역시 부평구 광장로 16', lat: '37.4895', lon: '126.7245'},
+  {code: 'ST-MA06', name: '올리브영 서면점', region_id: 4, address: '부산광역시 부산진구 중앙대로 692', lat: '35.1577', lon: '129.0596'},
+  {code: 'ST-MA07', name: '올리브영 제주시청점', region_id: 6, address: '제주특별자치도 제주시 중앙로 1', lat: '33.4996', lon: '126.5312'},
+]
 
-test('모든 매장은 8개 지역에 속하고 대표 매장은 올바른 지역에서 조회된다', () => {
-  assert.equal(storeRegions.length, 8)
-  assert.deepEqual(new Set(storeList.map(b => b.region)), new Set(storeRegions))
-  assert.deepEqual(storeList.slice(0, 4).map(b => b.region), ['서울', '전라', '강원', '제주'])
-  assert.ok(storeList.filter(b => b.name.startsWith('인천 ')).every(b => b.region === '인천' && !b.city))
-  assert.ok(gyeonggiCities.includes('수원시'))
-  assert.ok(storeList.filter(b => b.region === '경기').every(b => gyeonggiCities.includes(b.city)))
+test('DB 매장 목록으로 매장 ID·이름·권역·경기 시 목록을 만든다', () => {
+  installStores(STORE_ROWS)
+  assert.deepEqual(storeList.map(b => b.i), ['ST-MA01', 'ST-MA02', 'ST-MA03', 'ST-MA04', 'ST-MA05', 'ST-MA06', 'ST-MA07'])
+  assert.equal(stores['ST-MA02'], '올리브영 상계2동')  // 주소와 같은 건물번호 표기는 뗀다
+  assert.deepEqual(storeList.map(b => b.region), ['서울', '서울', '경기', '경기', '인천', '경상', '제주'])
+  assert.deepEqual([...gyeonggiCities], ['성남시', '수원시'])
+  assert.equal(typeof storeList[0].lat, 'number')
+  assert.deepEqual(Object.keys(catalogRegions), storeRegions)
+  assert.deepEqual(catalogRegions['경기'].map(b => b.i), ['ST-MA03', 'ST-MA04'])
+  assert.deepEqual(catalogRegions['강원'], [])
+  // 다시 받으면 이전 목록을 모두 바꾼다.
+  installStores(STORE_ROWS.slice(0, 1))
+  assert.deepEqual(Object.keys(stores), ['ST-MA02'])
+  installStores(STORE_ROWS)
 })
 
 test('가까운 매장 추천은 품절 매장을 제외하고 직선거리순으로 최대 세 곳을 반환한다', () => {
-  const origin = storeList[0]
-  assert.equal(quantity(16, origin.i), 0)
-  const nearby = nearestStores(origin, 16)
-  assert.equal(nearby.length, 3)
-  assert.ok(nearby.every(b => b.i !== origin.i && b.stock === quantity(16, b.i) && b.stock > 0))
+  installStores(STORE_ROWS)
+  const origin = storeList.find(b => b.i === 'ST-MA01')
+  const stock = {'ST-MA01': 0, 'ST-MA02': 3, 'ST-MA05': 2, 'ST-MA06': 9}
+  const nearby = closestStores(origin, storeList, b => stock[b.i] ?? 0)
+  assert.deepEqual(nearby.map(b => b.i), ['ST-MA05', 'ST-MA02', 'ST-MA06'])
   assert.ok(nearby[0].distance <= nearby[1].distance && nearby[1].distance <= nearby[2].distance)
   const closest = nearestStores(origin)[0]
   assert.equal(closest.i, origin.i)
@@ -128,13 +134,14 @@ test('주문번호는 한국 시각과 ID를 유지하며 긴 제목은 20자로
   assert.equal(shortTitle('크림',1),'크림')
 })
 
-test('8개 권역에 모든 매장이 한 번씩만 포함된다',()=>{
+test('8개 권역에 모든 매장이 한 번씩만 포함되고 가까운 매장 ID를 돌려준다',()=>{
+  installStores(STORE_ROWS)
   const areas=Object.values(regionalStores)
   assert.deepEqual(Object.keys(regionalStores),['서울','인천','경기','강원','충청','전라','경상','제주'])
   assert.ok(regionalStores['경기'].every(store=>store.city.endsWith('시')))
-  assert.equal(areas.flat().length,1360)
-  assert.equal(new Set(areas.flat().map(s=>s.i)).size,1360)
-  assert.equal(nearest(37.53752,127.07915),1)
+  assert.equal(areas.flat().length,STORE_ROWS.length)
+  assert.equal(new Set(areas.flat().map(s=>s.i)).size,STORE_ROWS.length)
+  assert.equal(nearest(37.5408,126.8380),'ST-MA01')
   assert.equal(nearest(0,0),null)
 })
 

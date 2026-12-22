@@ -1,6 +1,3 @@
-import json
-from pathlib import Path
-
 import pytest
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.pool import StaticPool
@@ -56,12 +53,19 @@ def catalog_engine():
             title TEXT, body TEXT, answer TEXT, answered_at TEXT, is_public INTEGER NOT NULL DEFAULT 0)"""))
         conn.execute(text("CREATE TABLE wishlists (product_id INTEGER)"))
         # 온라인 재고는 물류센터 재고 합계다. 매장(ST-1) 재고는 온라인 재고에 들어가지 않는다.
-        conn.execute(text("CREATE TABLE warehouse (warehouse_id TEXT PRIMARY KEY, facility_type TEXT)"))
+        conn.execute(text("""CREATE TABLE warehouse (warehouse_id TEXT PRIMARY KEY, name TEXT, facility_type TEXT,
+            region_id INTEGER, address TEXT, latitude REAL, longitude REAL)"""))
         conn.execute(text("""INSERT INTO warehouse VALUES
-            ('DC-1', '중앙 물류센터'), ('RC-1', '지역 물류센터'), ('ST-1', '오프라인 매장')"""))
+            ('DC-1', '중앙', '중앙 물류센터', 1, '경기도 이천시', 37.2, 127.4),
+            ('RC-1', '지역', '지역 물류센터', 1, '경기도 용인시', 37.2, 127.1),
+            ('ST-1', '올리브영 강남점', '오프라인 매장', 1, '서울특별시 강남구 강남대로 1', 37.5, 127.0),
+            ('ST-2', '올리브영 수원역점', '오프라인 매장', 1, '경기도 수원시 팔달구 덕영대로 1', 37.26, 127.0),
+            ('ST-3', '올리브영 영통점', '오프라인 매장', 1, '경기도 수원시 영통구 봉영로 1', 37.25, 127.07),
+            ('ST-4', '올리브영 수원 인계점', '오프라인 매장', 1, '경기도 수원시 팔달구 효원로 1', 37.26, 127.03),
+            ('ST-5', '올리브영 부산서면점', '오프라인 매장', 4, '부산광역시 부산진구 중앙대로 1', 35.15, 129.05)"""))
         conn.execute(text("CREATE TABLE warehouse_stock (warehouse_id TEXT, product_id INTEGER, quantity INTEGER)"))
         conn.execute(text("""INSERT INTO warehouse_stock VALUES
-            ('DC-1', 1, 4), ('RC-1', 1, 3), ('ST-1', 1, 50), ('ST-1', 2, 9)"""))
+            ('DC-1', 1, 4), ('RC-1', 1, 3), ('ST-1', 1, 50), ('ST-1', 2, 9), ('ST-3', 1, 2), ('ST-4', 1, 7)"""))
         conn.execute(text("""INSERT INTO product_categories VALUES
             (100, NULL, '스킨케어'), (103, 100, '크림'), (1100, NULL, '더모 코스메틱'), (1101, 1100, '바디케어')"""))
         conn.execute(text("""INSERT INTO products VALUES
@@ -126,19 +130,17 @@ def test_product_search_returns_current_product_info(client, catalog_engine):
     assert client.get("/api/v1/user/search/products", params={"q": "피지오겔"}).json()["data"]["items"][0]["stock"] == 0
 
 
-def test_store_search_pages_are_consistent_with_shopping_store_codes(client):
-    stores = search_service.stores()
-    network = Path(__file__).resolve().parents[3] / "frontend/admin/src/network/network.json"
-    places = json.loads(network.read_text(encoding="utf-8"))["places"]
-    assert {(code, name) for code, name, _, _ in stores} == {
-        (code, name) for _, code, name, *_ in places if code.startswith("ST-")
-    }
-    params = {"q": "수 원", "region": "경기", "city": "수원시", "page_size": 2, "stock_product_id": 16}
+def test_store_search_uses_database_stores_and_real_store_stock(client, catalog_engine):
+    params = {"q": "수 원", "region": "경기", "city": "수원시", "page_size": 2, "stock_product_id": 1}
     first = client.get("/api/v1/user/search/stores", params=params).json()["data"]
     second = client.get("/api/v1/user/search/stores", params={**params, "page": 2}).json()["data"]
-    ids = first["items"] + second["items"]
-    assert first["total"] > len(ids) == len(set(ids)) == 4
-    assert ids == sorted(ids, key=lambda store_id: (-search_service.simulated_quantity(16, store_id), store_id))
+    # 주소의 "수원시"로 찾고, 상품 1의 매장 재고가 많은 순(ST-4 7개, ST-3 2개, ST-2 0개)으로 나눠 보낸다.
+    assert (first["total"], first["items"], second["items"]) == (3, ["ST-4", "ST-3"], ["ST-2"])
+    find = lambda **query: client.get("/api/v1/user/search/stores", params=query).json()["data"]["items"]
+    assert find(q="강남", region="서울") == ["ST-1"]
+    assert find(q="서면", region="경상") == ["ST-5"]
+    assert find(q="물류") == []          # 물류센터는 매장 검색에 나오지 않는다
+    assert find(q="st-") == ["ST-1", "ST-2", "ST-3", "ST-4", "ST-5"]
     assert client.get("/api/v1/user/search/faq", params={"q": "배 송 비"}).json()["data"][0][0] == "배송비는 얼마인가요?"
 
 

@@ -27,7 +27,7 @@ CREATE TABLE user_addresses (
 CREATE TABLE user_favorite_stores (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     user_id BIGINT UNSIGNED NOT NULL,
-    store_id INT UNSIGNED NOT NULL, PRIMARY KEY(user_id, store_id),
+    store_id VARCHAR(32) NOT NULL, PRIMARY KEY(user_id, store_id),
     FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -101,7 +101,7 @@ CREATE TABLE restock_alerts (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     user_id BIGINT UNSIGNED NOT NULL,
     product_id BIGINT UNSIGNED NOT NULL,
-    store_id INT UNSIGNED NOT NULL, PRIMARY KEY(user_id,product_id,store_id),
+    store_id VARCHAR(32) NOT NULL, PRIMARY KEY(user_id,product_id,store_id),
     FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE CASCADE,
     FOREIGN KEY(product_id) REFERENCES products(product_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -1,32 +1,44 @@
-import network from '../data/store_locations.json' with {type:'json'}
+import { reactive, ref } from 'vue'
+import { storeDisplayName, storeLocation } from './store_stock.js'
 
 export const storeRegions = ['서울', '인천', '경기', '강원', '충청', '전라', '경상', '제주']
-const networkRegions = {2:'강원', 3:'전라', 4:'경상', 5:'충청', 6:'제주'}
 
-function storeRegion(area, code, name) {
-  if (area !== 1) return networkRegions[area]
-  if (name.startsWith('서울 ') || code === 'ST-01') return '서울'
-  return name.startsWith('인천 ') ? '인천' : '경기'
+// 쇼핑몰 매장은 DB 오프라인 매장(warehouse)이다. /api/v1/user/store-stock/stores로 한 번 받아 아래 값을 채운다.
+// 매장 ID(i)는 DB 거점 ID(warehouse_id, 예: ST-MA0101...)이고, 관심·선호 매장과 재입고 알림이 같은 ID를 쓴다.
+export const storeList = reactive([])
+export const stores = reactive({})
+export const gyeonggiCities = reactive([])
+export const regionalStores = reactive(Object.fromEntries(storeRegions.map(region => [region, []])))
+export const storesReady = ref(false)
+
+export function installStores(rows) {
+  const list = rows.map(row => ({
+    ...row, ...storeLocation(row), i: row.code, name: storeDisplayName(row),
+    lat: Number(row.lat), lon: Number(row.lon),  // API는 DECIMAL 좌표를 문자열로 보낸다.
+  })).sort((a, b) => a.code.localeCompare(b.code, 'en'))
+  storeList.splice(0, storeList.length, ...list)
+  for (const id of Object.keys(stores)) delete stores[id]
+  for (const store of list) stores[store.i] = store.name
+  gyeonggiCities.splice(0, gyeonggiCities.length,
+    ...[...new Set(list.filter(store => store.city).map(store => store.city))].sort((a, b) => a.localeCompare(b, 'ko')))
+  for (const region of storeRegions) regionalStores[region] = list.filter(store => store.region === region)
+  storesReady.value = true
 }
 
-export const storeList = network.places
-  .filter(([, code]) => code.startsWith('ST-'))
-  .map(([area, code, name, lon, lat]) => {
-    const region = storeRegion(area, code, name)
-    return {
-      i: Number(code.slice(3)), name, code, lat, lon, region,
-      city: region === '경기' ? name.split(' ')[0] + '시' : '',
-    }
-  })
-  .sort((a, b) => a.i - b.i)
-export const gyeonggiCities = [...new Set(storeList.filter(store => store.city).map(store => store.city))]
-  .sort((a, b) => a.localeCompare(b, 'ko'))
-export const stations = Object.fromEntries(storeList.map(({i, name, lat, lon}) => [i, [name, lat, lon]]))
-export const stores = Object.fromEntries(storeList.map(({i, name}) => [i, name]))
-export function quantity(productId, storeId) {
-  // 상품과 매장 코드로 고정된 모의 수량을 계산한다. 실제 재고 원장은 변경하지 않는다.
-  const seed = Math.imul(productId, 2654435761) ^ Math.imul(storeId, 1597334677)
-  return ((seed ^ (seed >>> 16)) >>> 0) % 31
+let storeRequest = null
+// 매장 목록을 한 번만 받는다. 실패하면 다음 호출 때 다시 요청한다.
+export function loadStores() {
+  storeRequest ??= fetch('/api/v1/user/store-stock/stores', {cache: 'no-store', signal: AbortSignal.timeout(15000)})
+    .then(response => {
+      if (!response.ok) throw new Error('매장 목록을 불러오지 못했습니다.')
+      return response.json()
+    })
+    .then(result => installStores(result.data))
+    .catch(error => {
+      storeRequest = null
+      throw error
+    })
+  return storeRequest
 }
 
 // 만족도(0~100%)를 5점 만점 별점으로 바꾼다. 값이 없으면 null이라 화면에서 숨긴다.
@@ -98,9 +110,8 @@ export function createStockTracker() {
   }
 }
 
-export function nearestStores({lat, lon}, productId) {
-  return closestStores({lat, lon}, storeList, store =>
-    productId === undefined ? null : quantity(productId, store.i))
+export function nearestStores({lat, lon}) {
+  return closestStores({lat, lon}, storeList)
 }
 
 export function closestStores({lat, lon}, branches, getStock = () => null) {
