@@ -107,10 +107,6 @@ async function detailStats(id){
 }
 // 상품 상세를 열 때 받은 최신 재고가 있으면 그 값으로 구매 가능 수량을 정한다.
 const stockLimit=p=>buyLimit(Number.isInteger(stocks.value[p.id])?{stock:stocks.value[p.id]}:p)
-const stockText=p=>{
-  const s=Number.isInteger(stocks.value[p.id])?stocks.value[p.id]:p.stock
-  return Number.isInteger(s)?(s?'온라인 재고 '+s.toLocaleString('ko-KR')+'개':'온라인 품절'):''
-}
 function stockToast(p){
   toast(stockLimit(p)?'재고가 '+stockLimit(p)+'개 남아 더 주문할 수 없어요.':'품절된 상품이에요.')
 }
@@ -826,7 +822,6 @@ watch(stockView,view=>{
           <div v-if="benefitBadges(current).length" class="benefitBadges">
             <span v-for="badge in benefitBadges(current)" :key="badge">{{ badge }}</span>
           </div>
-          <p v-if="stockText(current)" class="onlineStock" :class="{out:!stockLimit(current)}">{{ stockText(current) }}</p>
           <button class="row branch" @click="show('매장 재고 찾기')">
             {{ stores[store] || '매장 선택' }} ·
             {{ myStoreLabel }} <Icon name="next" />
