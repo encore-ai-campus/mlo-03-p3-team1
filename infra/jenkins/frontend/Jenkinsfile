@@ -177,7 +177,7 @@ def verifyTarget() {
     publishTo(env.DEST, 'set -e; nginx -t; systemctl is-active --quiet nginx')
     sh '''
         set -eu
-        cd frontend/dist
+        cd frontend/shop/dist
         python3 - <<'VERIFY'
 import os, subprocess
 from pathlib import Path
@@ -307,30 +307,24 @@ LABELS
                 sh '''
                     set -eu
                     . infra/jenkins/frontend/node_runtime.sh
-                    cd frontend
+                    # 쇼핑몰(frontend/shop)과 관리자(frontend/admin)는 독립 앱이라 각자 설치·빌드한다.
+                    # 결과는 frontend/shop/dist(www)와 frontend/admin/dist(admin 호스트)다.
+                    cd frontend/shop
                     npm ci
                     node --test tests/storefront_startup.test.js
-                    npm run build:admin
-                    # DNS, TLS 및 두 가상 호스트를 준비한 뒤에만 분리 빌드를 사용한다.
-                    case "${OMNI_SPLIT_FRONTEND:-false}" in
-                        true)
-                            npm run build:user
-                            mv dist_user dist
-                            ;;
-                        false) npm run build ;;
-                        *) echo "Invalid OMNI_SPLIT_FRONTEND" >&2; exit 1 ;;
-                    esac
+                    (cd ../admin && npm ci && npm run build)
+                    npm run build
                     test -s dist/index.html
                     test ! -L dist
                     test -z "$(find dist ! -type f ! -type d -print -quit)"
                     echo "<!-- omni $RELEASE -->" >> dist/index.html
-                    test ! -e ../omni-upload
-                    cp -R dist ../omni-upload
-                    find ../omni-upload -name .gitkeep -type f -delete
-                    mv ../omni-upload/index.html "../omni-upload/omni-$RELEASE.html"
+                    test ! -e ../../omni-upload
+                    cp -R dist ../../omni-upload
+                    find ../../omni-upload -name .gitkeep -type f -delete
+                    mv ../../omni-upload/index.html "../../omni-upload/omni-$RELEASE.html"
                 '''
                 script {
-                    env.HTML_HASH = sh(script: 'sha256sum frontend/dist/index.html | cut -d " " -f1', returnStdout: true).trim()
+                    env.HTML_HASH = sh(script: 'sha256sum frontend/shop/dist/index.html | cut -d " " -f1', returnStdout: true).trim()
                     if (!(env.RELEASE ==~ /[0-9a-f]{40}-[0-9]+/) || !(env.HTML_HASH ==~ /[0-9a-f]{64}/)) { error('Invalid release') }
                 }
             }
@@ -342,7 +336,7 @@ LABELS
                     ha('inspect','none')
                     def admin = load 'infra/jenkins/frontend/admin/deploy.groovy'
                     admin.publish()
-                    sh 'bash infra/jenkins/frontend/check_admin.sh frontend/dist_admin/index.html'
+                    sh 'bash infra/jenkins/frontend/check_admin.sh frontend/admin/dist/index.html'
                 }
             }
         }
@@ -439,7 +433,7 @@ OMNI_DEPLOY
                         }
                         if (!live && completed.size() == 0) {
                             stage("Switch to ${color} with rollback") {
-                                sh 'bash infra/jenkins/frontend/check_admin.sh frontend/dist_admin/index.html'
+                                sh 'bash infra/jenkins/frontend/check_admin.sh frontend/admin/dist/index.html'
                                 ha('switch',env.TARGET_IP)
                                 echo "Verified HTTPS www.omni.o-r.kr -> ${env.DEST} ${env.RELEASE}"
                             }

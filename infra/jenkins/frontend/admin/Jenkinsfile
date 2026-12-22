@@ -56,9 +56,9 @@ pipeline {
                 sh '''
                     set -eu
                     . infra/jenkins/frontend/node_runtime.sh
-                    cd frontend
+                    cd frontend/admin
                     npm ci
-                    npm run build:admin
+                    npm run build
                 '''
             }
         }

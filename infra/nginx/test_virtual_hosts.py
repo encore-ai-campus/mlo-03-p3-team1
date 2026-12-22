@@ -23,15 +23,15 @@ class VirtualHosts(unittest.TestCase):
                 render(root, "keep")
 
     def test_artifacts(self):
-        user = FRONTEND / "dist_user"
-        admin = FRONTEND / "dist_admin"
+        user = FRONTEND / "shop" / "dist"
+        admin = FRONTEND / "admin" / "dist"
         self.assertTrue((user / "shop").is_dir())
         self.assertFalse((admin / "shop").exists())
         for prefix in ("AdminLayout", "NetworkPage", "AnalyticsPage"):
             self.assertTrue(list(admin.glob(f"assets/{prefix}-*.js")))
             self.assertFalse(list(user.glob(f"assets/{prefix}-*.js")))
-        self.assertTrue(list(user.glob("assets/BeautyShop-*.js")))
-        self.assertFalse(list(admin.glob("assets/BeautyShop-*.js")))
+        self.assertTrue(list(user.glob("assets/StoreFront-*.js")))
+        self.assertFalse(list(admin.glob("assets/StoreFront-*.js")))
 
     def test_nginx(self):
         for legacy in ("keep", "redirect", "block"):
@@ -45,8 +45,8 @@ class VirtualHosts(unittest.TestCase):
             port = listener.getsockname()[1]
         (temp / "logs").mkdir()
         (temp / "temp").mkdir()
-        user = FRONTEND / "dist_user"
-        admin = FRONTEND / "dist_admin"
+        user = FRONTEND / "shop" / "dist"
+        admin = FRONTEND / "admin" / "dist"
         site = render("/test/admin", legacy)
         site = site.replace("listen 80", f"listen 127.0.0.1:{port}")
         site = site.replace("/var/www/html", f'"{user.as_posix()}"')
