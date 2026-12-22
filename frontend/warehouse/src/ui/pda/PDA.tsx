@@ -9,11 +9,18 @@ import { SLOT_BY_CODE } from '../../game/world/racks';
 import { localWms } from '../../mock/localWms';
 import { useGameStore, type PdaTab } from '../../state/gameStore';
 import { TransferDesk } from '../center/CenterViews';
+import { CenterStock, MovementLog } from '../center/StockViews';
 import { WORK_STARTS, WorkSteps } from '../work/WorkPanel';
 
 const MENU: { id: PdaTab; label: string; icon: string }[] = [
   { id: 'home', label: '홈', icon: '🏠' },
-  ...(config.center ? [{ id: 'transfer' as const, label: '입고·출고', icon: '🗺️' }] : []),
+  ...(config.center
+    ? [
+        { id: 'transfer' as const, label: '입고·출고', icon: '🗺️' },
+        { id: 'stock' as const, label: '센터 재고', icon: '🏬' },
+        { id: 'movements' as const, label: '입출고 이력', icon: '🧾' },
+      ]
+    : []),
   { id: 'tasks', label: '작업 지시', icon: '📋' },
   { id: 'inbound', label: '입고', icon: '🚚' },
   { id: 'putaway', label: '적치', icon: '📦' },
@@ -233,7 +240,7 @@ function History() {
   );
 }
 
-/** F: handheld PDA overlay (PRD §7). Reads business data; does not change it. */
+/** F: handheld PDA overlay (PRD §7). Only the center's 입고·출고 tab changes business data. */
 export function PDA() {
   const open = useGameStore((s) => s.pdaOpen);
   const tab = useGameStore((s) => s.pdaTab);
@@ -266,6 +273,8 @@ export function PDA() {
       <div className="pda-body">
         {tab === 'home' && <Home />}
         {tab === 'transfer' && <TransferDesk />}
+        {tab === 'stock' && <CenterStock />}
+        {tab === 'movements' && <MovementLog />}
         {tab === 'tasks' && <Tasks />}
         {tab === 'inventory' && <Inventory />}
         {tab === 'inbound' && <Inbound />}

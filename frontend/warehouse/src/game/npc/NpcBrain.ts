@@ -8,6 +8,9 @@ export const NPC_WALK_SPEED = 1.9;
 export const NPC_RADIUS = 0.3;
 /** Arrival tolerance when the exact destination is occupied by another agent. */
 const ARRIVE_CROWDED = 1.8;
+/** Blocked this long by colleagues, an NPC squeezes past them for a moment: crowds in narrow aisles never lock up. */
+const SQUEEZE_AFTER = 3;
+const SQUEEZE_SECONDS = 2;
 
 export interface BrainContext {
   nav: PathFinder;
@@ -50,6 +53,7 @@ export class NpcBrain {
   private saidExcuseMe = false;
   private errorRetries = 0;
   private lastReplan = -Infinity;
+  private squeezeUntil = -Infinity;
 
   constructor(
     readonly profile: NpcProfile,
@@ -329,8 +333,10 @@ export class NpcBrain {
     let speedScale = 1;
     let lateral = 0;
     let blockedByPlayer = false;
+    // The player is never walked through.
+    const agents = this.clock < this.squeezeUntil ? ctx.agents.filter((a) => a.id === 'player') : ctx.agents;
 
-    for (const a of ctx.agents) {
+    for (const a of agents) {
       if (a.id === this.profile.code) continue;
       const ox = a.x - this.pos.x;
       const oz = a.z - this.pos.z;
@@ -380,7 +386,7 @@ export class NpcBrain {
     }
 
     // Hard constraint: never walk into another body (kinematic capsules do not push each other).
-    for (const a of ctx.agents) {
+    for (const a of agents) {
       if (a.id === this.profile.code) continue;
       const before = Math.hypot(a.x - this.pos.x, a.z - this.pos.z);
       const after = Math.hypot(a.x - nx, a.z - nz);
@@ -414,6 +420,7 @@ export class NpcBrain {
         this.say('잠시만요, 지나갈게요!', 2.5);
         this.saidExcuseMe = true;
       }
+      if (this.blockedTime > SQUEEZE_AFTER && this.blockedTime - dt <= SQUEEZE_AFTER) this.squeezeUntil = this.clock + SQUEEZE_SECONDS;
       if (this.blockedTime > 4 && this.blockedTime - dt <= 4) this.sidestep(dirX, dirZ, ctx);
       if (this.blockedTime > 10) this.enterError('통로가 막혀 있어요');
     } else {

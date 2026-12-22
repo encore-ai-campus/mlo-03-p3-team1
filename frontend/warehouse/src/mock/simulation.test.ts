@@ -77,9 +77,9 @@ describe('local warehouse simulation (5 NPCs)', () => {
     expect(s.counters.putawayCartons).toBeLessThanOrEqual(s.counters.receivedCartons + 4); // 4 cartons pre-staged at load
   });
 
-  it('keeps 30 NPCs (PRD §15) moving without anyone getting stuck forever', () => {
-    const sim = setup(30, 11);
-    expect(sim.manager.brains).toHaveLength(30);
+  it.each([30, 41])('keeps %i NPCs moving without anyone getting stuck forever', (count) => {
+    const sim = setup(count, 11);
+    expect(sim.manager.brains).toHaveLength(count);
     sim.advance(400);
     // Shared spots (cart pickup, dock pallets, PACK-IN) must not deadlock the crew: everyone gets work done.
     const idle = sim.manager.brains.filter((b) => b.completed === 0).map((b) => b.profile.code);

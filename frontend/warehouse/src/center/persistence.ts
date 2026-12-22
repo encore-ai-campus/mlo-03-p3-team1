@@ -1,11 +1,33 @@
-/** Keeps a center's stock and work queues between visits (connected mode only). */
+/** Keeps a center's work queues between visits (connected mode only). Its stock comes from the ledger (liveStock.ts). */
 import type { LocalWms, LocalWmsState } from '../mock/localWms';
 import type { KeyValueStore, Transfer } from './link';
+import type { UnconfirmedRequest } from './liveStock';
 
 const FIELDS = ['inventory', 'asns', 'asnReceived', 'orders', 'orderStatus', 'putawayQueue', 'packQueue', 'shipQueue', 'counters', 'shippedByDock'] as const;
 type SavedCenter = Pick<LocalWmsState, (typeof FIELDS)[number]>;
 
-export const centerKey = (centerId: string) => `vw.center.v1.${centerId}`;
+export const centerKey = (centerId: string) => `vw.center.v2.${centerId}`;
+
+/** Kept when the trucks are reset: the ledger may hold these requests all the same. */
+const unconfirmedKey = (centerId: string) => `vw.unconfirmed.v1.${centerId}`;
+
+export function saveUnconfirmed(storage: KeyValueStore, centerId: string, requests: UnconfirmedRequest[]): void {
+  try {
+    storage.setItem(unconfirmedKey(centerId), JSON.stringify(requests));
+  } catch (err) {
+    console.warn('[center] could not save the unconfirmed requests', err); // still shown until a reload
+  }
+}
+
+/** The movements have to be read again before one can be confirmed. */
+export function loadUnconfirmed(storage: KeyValueStore, centerId: string): UnconfirmedRequest[] {
+  try {
+    const saved = JSON.parse(storage.getItem(unconfirmedKey(centerId)) ?? '[]') as UnconfirmedRequest[];
+    return saved.filter((r) => Number.isFinite(r.id) && Number.isFinite(r.line.boxes)).map((r) => ({ ...r, checkable: false }));
+  } catch {
+    return [];
+  }
+}
 
 export function saveCenter(storage: KeyValueStore, centerId: string, wms: LocalWms): void {
   const state = wms.getState();

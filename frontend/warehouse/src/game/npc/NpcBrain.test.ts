@@ -110,6 +110,29 @@ describe('NpcBrain', () => {
     expect(tasks.reported.length).toBe(1);
   });
 
+  it('squeezes past colleagues who block the way, but never through the player', () => {
+    const home = { x: 0, z: (MAIN_AISLE.minZ + MAIN_AISLE.maxZ) / 2 };
+    const goal = { x: home.x - 8, z: home.z };
+    // A closed row of bodies across the path.
+    const row = (id: string, priority: number): AgentView[] => Array.from({ length: 41 }, (_, i) => ({ id, x: home.x - 3, z: home.z + (i - 20) * 0.5, radius: 0.35, priority }));
+    const walk = (agents: AgentView[]) => {
+      const tasks = new FakeTasks();
+      tasks.plans.push(makePlan(tasks, goal));
+      const ctx: BrainContext = { nav: getNavGrid(), tasks, agents, random: () => 0.99 };
+      const brain = new NpcBrain({ ...profile, home }, 5);
+      let nearest = Infinity;
+      for (let t = 0; t < 20; t += 0.05) {
+        brain.tick(0.05, ctx);
+        for (const a of agents) nearest = Math.min(nearest, Math.hypot(brain.pos.x - a.x, brain.pos.z - a.z));
+      }
+      return { done: tasks.reported.length, nearest };
+    };
+    expect(walk(row('NPC-X', 0)).done).toBe(1);
+    const player = walk(row('player', -1));
+    expect(player.done).toBe(0);
+    expect(player.nearest).toBeGreaterThanOrEqual(0.65);
+  });
+
   it('pauses and answers when the player talks to it', () => {
     const tasks = new FakeTasks();
     const ctx: BrainContext = { nav: getNavGrid(), tasks, agents: [], random: () => 0.99 };
