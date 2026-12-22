@@ -55,8 +55,13 @@ def catalog_engine():
             inquiry_id INTEGER PRIMARY KEY, created_at TEXT, user_id INTEGER, product_id INTEGER, category TEXT,
             title TEXT, body TEXT, answer TEXT, answered_at TEXT, is_public INTEGER NOT NULL DEFAULT 0)"""))
         conn.execute(text("CREATE TABLE wishlists (product_id INTEGER)"))
-        conn.execute(text("CREATE TABLE product_stock (product_id INTEGER PRIMARY KEY, quantity INTEGER)"))
-        conn.execute(text("INSERT INTO product_stock VALUES (1, 7), (2, 0)"))
+        # 온라인 재고는 물류센터 재고 합계다. 매장(ST-1) 재고는 온라인 재고에 들어가지 않는다.
+        conn.execute(text("CREATE TABLE warehouse (warehouse_id TEXT PRIMARY KEY, facility_type TEXT)"))
+        conn.execute(text("""INSERT INTO warehouse VALUES
+            ('DC-1', '중앙 물류센터'), ('RC-1', '지역 물류센터'), ('ST-1', '오프라인 매장')"""))
+        conn.execute(text("CREATE TABLE warehouse_stock (warehouse_id TEXT, product_id INTEGER, quantity INTEGER)"))
+        conn.execute(text("""INSERT INTO warehouse_stock VALUES
+            ('DC-1', 1, 4), ('RC-1', 1, 3), ('ST-1', 1, 50), ('ST-1', 2, 9)"""))
         conn.execute(text("""INSERT INTO product_categories VALUES
             (100, NULL, '스킨케어'), (103, 100, '크림'), (1100, NULL, '더모 코스메틱'), (1101, 1100, '바디케어')"""))
         conn.execute(text("""INSERT INTO products VALUES
@@ -114,10 +119,10 @@ def test_product_search_returns_current_product_info(client, catalog_engine):
     # 검색 이후 DB가 바뀌면 다음 검색은 바뀐 값을 그대로 돌려준다.
     with catalog_engine.begin() as conn:
         conn.execute(text("UPDATE products SET sale_price = 12000, product_name = '독도 크림 리뉴얼' WHERE product_id = 1"))
-        conn.execute(text("UPDATE product_stock SET quantity = 6 WHERE product_id = 1"))
+        conn.execute(text("UPDATE warehouse_stock SET quantity = 2 WHERE warehouse_id = 'RC-1' AND product_id = 1"))
     item = client.get("/api/v1/user/search/products", params={"q": "라운드랩"}).json()["data"]["items"][0]
     assert (item["price"], item["name"], item["stock"]) == (12000, "독도 크림 리뉴얼", 6)
-    # 재고 행이 없는 상품은 품절(0)로 보낸다.
+    # 센터 재고가 없는 상품은 품절(0)로 보낸다.
     assert client.get("/api/v1/user/search/products", params={"q": "피지오겔"}).json()["data"]["items"][0]["stock"] == 0
 
 
@@ -240,10 +245,11 @@ def test_stock_is_cast_to_integer_for_mariadb():
 def test_product_stock_returns_current_stock_for_requested_ids(client, catalog_engine):
     response = client.get("/api/v1/user/products/stock", params={"ids": "1,2,3,999,1"})
     assert response.status_code == 200
-    # 재고 행이 없는 상품(3)은 0, 없는 상품(999)은 빠진다. JSON 키는 문자열이다.
+    # 매장 재고만 있는 상품(2)과 재고 행이 없는 상품(3)은 0, 없는 상품(999)은 빠진다. JSON 키는 문자열이다.
     assert response.json()["data"] == {"1": 7, "2": 0, "3": 0}
     with catalog_engine.begin() as conn:
-        conn.execute(text("UPDATE product_stock SET quantity = 2 WHERE product_id = 1"))
+        conn.execute(text("UPDATE warehouse_stock SET quantity = 0 WHERE warehouse_id = 'DC-1' AND product_id = 1"))
+        conn.execute(text("UPDATE warehouse_stock SET quantity = 2 WHERE warehouse_id = 'RC-1' AND product_id = 1"))
     assert client.get("/api/v1/user/products/stock", params={"ids": "1"}).json()["data"] == {"1": 2}
 
 
