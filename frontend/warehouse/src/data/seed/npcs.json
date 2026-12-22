@@ -1,7 +1,7 @@
 [
   {
     "npc_code": "NPC-001",
-    "name": "김민수",
+    "name": "심준보",
     "job": "RECEIVING",
     "movement_speed": 1.0,
     "work_speed": 1.0,
@@ -11,7 +11,7 @@
   },
   {
     "npc_code": "NPC-002",
-    "name": "이서연",
+    "name": "고은빈",
     "job": "PUTAWAY",
     "movement_speed": 1.3,
     "work_speed": 0.8,
@@ -21,7 +21,7 @@
   },
   {
     "npc_code": "NPC-003",
-    "name": "박준호",
+    "name": "노진산",
     "job": "PICKING",
     "movement_speed": 0.8,
     "work_speed": 1.2,
@@ -31,7 +31,7 @@
   },
   {
     "npc_code": "NPC-004",
-    "name": "최유나",
+    "name": "박완규",
     "job": "PACKING",
     "movement_speed": 1.0,
     "work_speed": 1.1,
@@ -41,7 +41,7 @@
   },
   {
     "npc_code": "NPC-005",
-    "name": "정우진",
+    "name": "오정민",
     "job": "SHIPPING",
     "movement_speed": 1.15,
     "work_speed": 0.95,
@@ -51,7 +51,7 @@
   },
   {
     "npc_code": "NPC-006",
-    "name": "강하늘",
+    "name": "이하영",
     "job": "RECEIVING",
     "movement_speed": 0.8,
     "work_speed": 1.12,
@@ -61,7 +61,7 @@
   },
   {
     "npc_code": "NPC-007",
-    "name": "윤지아",
+    "name": "김한울",
     "job": "RECEIVING",
     "movement_speed": 0.85,
     "work_speed": 1.13,
@@ -71,7 +71,7 @@
   },
   {
     "npc_code": "NPC-008",
-    "name": "장태현",
+    "name": "목원주",
     "job": "RECEIVING",
     "movement_speed": 0.97,
     "work_speed": 1.15,
@@ -81,7 +81,7 @@
   },
   {
     "npc_code": "NPC-009",
-    "name": "임소율",
+    "name": "이세훈",
     "job": "FORKLIFT",
     "movement_speed": 1.24,
     "work_speed": 1.04,
@@ -91,7 +91,7 @@
   },
   {
     "npc_code": "NPC-010",
-    "name": "한도윤",
+    "name": "이자연",
     "job": "FORKLIFT",
     "movement_speed": 1.08,
     "work_speed": 1.0,
@@ -101,7 +101,7 @@
   },
   {
     "npc_code": "NPC-011",
-    "name": "오지민",
+    "name": "전희정",
     "job": "PUTAWAY",
     "movement_speed": 0.87,
     "work_speed": 1.14,
@@ -111,7 +111,7 @@
   },
   {
     "npc_code": "NPC-012",
-    "name": "서다은",
+    "name": "정상효",
     "job": "PUTAWAY",
     "movement_speed": 0.99,
     "work_speed": 1.05,
@@ -121,7 +121,7 @@
   },
   {
     "npc_code": "NPC-013",
-    "name": "신현우",
+    "name": "조경호",
     "job": "PUTAWAY",
     "movement_speed": 0.97,
     "work_speed": 1.05,
@@ -131,7 +131,7 @@
   },
   {
     "npc_code": "NPC-014",
-    "name": "권나연",
+    "name": "진세은",
     "job": "PICKING",
     "movement_speed": 1.28,
     "work_speed": 1.18,
@@ -141,7 +141,7 @@
   },
   {
     "npc_code": "NPC-015",
-    "name": "황재석",
+    "name": "손예진",
     "job": "PICKING",
     "movement_speed": 1.04,
     "work_speed": 1.14,
@@ -151,7 +151,7 @@
   },
   {
     "npc_code": "NPC-016",
-    "name": "안수빈",
+    "name": "김수현",
     "job": "PICKING",
     "movement_speed": 1.05,
     "work_speed": 1.15,
@@ -161,7 +161,7 @@
   },
   {
     "npc_code": "NPC-017",
-    "name": "송민재",
+    "name": "강동원",
     "job": "PICKING",
     "movement_speed": 1.17,
     "work_speed": 1.17,
@@ -171,7 +171,7 @@
   },
   {
     "npc_code": "NPC-018",
-    "name": "류하린",
+    "name": "신정환",
     "job": "PICKING",
     "movement_speed": 1.1,
     "work_speed": 1.11,
@@ -181,7 +181,7 @@
   },
   {
     "npc_code": "NPC-019",
-    "name": "전성훈",
+    "name": "김도훈",
     "job": "PICKING",
     "movement_speed": 0.81,
     "work_speed": 1.12,
@@ -191,7 +191,7 @@
   },
   {
     "npc_code": "NPC-020",
-    "name": "홍예린",
+    "name": "최영재",
     "job": "PICKING",
     "movement_speed": 1.15,
     "work_speed": 0.82,
@@ -201,7 +201,7 @@
   },
   {
     "npc_code": "NPC-021",
-    "name": "고은채",
+    "name": "한쩐",
     "job": "PICKING",
     "movement_speed": 1.06,
     "work_speed": 1.08,
@@ -211,7 +211,7 @@
   },
   {
     "npc_code": "NPC-022",
-    "name": "문시우",
+    "name": "한지훈",
     "job": "PICKING",
     "movement_speed": 1.22,
     "work_speed": 0.84,
@@ -221,7 +221,7 @@
   },
   {
     "npc_code": "NPC-023",
-    "name": "양지호",
+    "name": "이경민",
     "job": "PACKING",
     "movement_speed": 1.12,
     "work_speed": 1.07,
@@ -231,7 +231,7 @@
   },
   {
     "npc_code": "NPC-024",
-    "name": "배수아",
+    "name": "유진",
     "job": "PACKING",
     "movement_speed": 1.09,
     "work_speed": 0.92,
@@ -241,7 +241,7 @@
   },
   {
     "npc_code": "NPC-025",
-    "name": "조현서",
+    "name": "바다",
     "job": "PACKING",
     "movement_speed": 1.27,
     "work_speed": 0.98,
@@ -251,7 +251,7 @@
   },
   {
     "npc_code": "NPC-026",
-    "name": "백승민",
+    "name": "슈",
     "job": "PACKING",
     "movement_speed": 1.07,
     "work_speed": 1.2,
@@ -261,7 +261,7 @@
   },
   {
     "npc_code": "NPC-027",
-    "name": "허윤아",
+    "name": "이효리",
     "job": "PACKING",
     "movement_speed": 1.19,
     "work_speed": 0.98,
@@ -271,7 +271,7 @@
   },
   {
     "npc_code": "NPC-028",
-    "name": "남궁찬",
+    "name": "옥주현",
     "job": "SHIPPING",
     "movement_speed": 1.08,
     "work_speed": 1.06,
@@ -281,7 +281,7 @@
   },
   {
     "npc_code": "NPC-029",
-    "name": "유채원",
+    "name": "이진",
     "job": "SHIPPING",
     "movement_speed": 0.97,
     "work_speed": 0.86,
@@ -291,7 +291,7 @@
   },
   {
     "npc_code": "NPC-030",
-    "name": "노태양",
+    "name": "성유리",
     "job": "MANAGER",
     "movement_speed": 1.2,
     "work_speed": 0.83,
