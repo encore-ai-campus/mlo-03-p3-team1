@@ -109,6 +109,32 @@ git push -u origin feature/product-api
 
 이후 GitHub에서 Pull Request를 생성하고 리뷰를 거쳐 main에 병합한다. 커밋 전 실제 비밀번호나 인증서 개인키, `.env` 파일이 포함되지 않았는지 확인한다.
 
+### PR 라벨
+
+PR에는 변경 내용에 맞는 작업 영역 라벨을 모두 지정한다. 배포 라벨(`🔵 Blue`, `🟢 Green`)은 Jenkins 자동 배포 대상을 정하므로 배포할 때만 붙인다.
+
+| 라벨 | 대상 |
+|---|---|
+| `⚙️ Backend` | FastAPI 백엔드 개발 |
+| `🖥️ Frontend` | Vue 프론트엔드 개발 (쇼핑몰·관리자 공통) |
+| `🛍️ Shop` | 고객 쇼핑몰 (`frontend/shop`) |
+| `🛠️ Admin` | 관리자 사이트 (`frontend/admin`) |
+| `🗄️ Database` | MariaDB, ERD, SQL |
+| `🏗️ Infra` | 서버 및 인프라 구성 |
+| `📊 Metadata` | 데이터 명세 및 관리 |
+| `🔄 Pipeline` | 데이터 수집 및 처리 |
+| `📝 Meetings` | 회의록 및 의사결정 |
+| `📦 Common` | 프로젝트 공통 작업 |
+| `🔵 Blue` | 무중단 배포의 Blue 환경 |
+| `🟢 Green` | 무중단 배포의 Green 환경 |
+
+- 프론트엔드 PR은 `🖥️ Frontend`에 바뀐 앱의 라벨(`🛍️ Shop`, `🛠️ Admin`)을 함께 붙인다. 두 앱을 모두 바꾸면 둘 다 붙인다.
+- `🛍️ Shop`·`🛠️ Admin`은 작업 영역 구분용이며 배포 대상을 바꾸지 않는다. 프론트엔드 자동 배포는 지금처럼 `🖥️ Frontend`와 `🔵 Blue`/`🟢 Green` 조합으로 판단한다([프론트엔드 Jenkins 배포](../infra/jenkins/frontend/README.md)).
+
+| 날짜 | 변경 |
+|---|---|
+| 2026-12-22 | 프론트엔드 독립 앱 분리(#110)에 맞춰 `🛍️ Shop`, `🛠️ Admin` 라벨 추가 |
+
 ## 6. 잘못된 커밋 메시지 예시
 
 | 잘못된 예시 | 올바른 예시 |

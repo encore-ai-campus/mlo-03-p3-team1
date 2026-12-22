@@ -460,6 +460,7 @@ npm run dev
 | Vue 컴포넌트 | PascalCase | `ProductList.vue` |
 | 환경변수 | SCREAMING_SNAKE_CASE, 값은 `.env`에만 저장 | `DB_HOST` |
 | 병합 | PR과 코드 리뷰를 거쳐 병합 | |
+| PR 라벨 | 작업 영역 라벨을 모두 지정, 프론트엔드는 `🛍️ Shop`·`🛠️ Admin`으로 앱 구분 ([목록](docs/git_convention.md#pr-라벨)) | `🖥️ Frontend` + `🛍️ Shop` |
 
 ---
 
