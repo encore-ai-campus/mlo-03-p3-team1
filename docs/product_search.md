@@ -9,22 +9,33 @@
 
 | 파라미터 | 기본값 | 설명 |
 | --- | --- | --- |
-| `q` | (필수) | 검색어, 최대 150자 |
+| `q` | (필수) | 검색어, 최대 150자. 빈 값이나 공백만 보내면 빈 결과 반환 |
 | `include_categories` | `true` | `true`면 분류명과 혜택 표시도 검색, `false`면 브랜드·상품명만 검색 |
-| `sort` | `rank` | `rank`(진열 순위), `low`/`high`(판매가), `sale`(할인율), `new`(최신), `id` |
-| `category_id` | 없음 | 대분류 또는 소분류 ID로 결과 제한 |
+| `sort` | `rank` | `rank`(진열 순위), `low`/`high`(판매가), `sale`(할인율), `new`(상품 ID 내림차순), `id`(상품 ID 오름차순) |
+| `category_id` | 없음 | 지정한 분류와 바로 아래 분류로 결과 제한. 대표 분류와 추가 진열 분류 모두 확인 |
 | `brand` | 없음 | 브랜드명이 정확히 같은 상품으로 결과 제한 |
 | `page`, `page_size` | `1`, `40` | 페이지네이션 (`page_size` 최대 100) |
 
-응답: `{"items": [상품 정보...], "total": 전체 건수, "page": 1, "page_size": 40}`
-
-상품 정보는 첫 화면 카탈로그(`GET /api/v1/user/products`)의 상품과 같은 필드에 진열 분류를 더한 모양입니다.
+응답의 `data`에 상품 목록(`items`), 필터를 적용한 전체 건수(`total`), 페이지 정보가 들어갑니다. 상품에는 첫 화면 카탈로그와 같은 가격·혜택·온라인 재고(`stock`)·평점 비율(`rating`) 등의 필드가 있고, 진열 분류는 `links`에 담깁니다.
 
 ```json
-{"id": 1, "category": 103, "brand": "라운드랩", "name": "독도 수분 크림 80ml",
- "list": 20000, "price": 15000, "reviews": 12, "likes": 1,
- "image": "https://...", "flags": "쿠폰,증정",
- "links": [{"category": 103, "position": 1}, {"category": 1101, "position": 2}]}
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": 1, "category": 103, "brand": "라운드랩", "name": "독도 수분 크림 80ml",
+        "list": 20000, "price": 15000, "reviews": 12, "likes": 1,
+        "image": "https://...", "flags": "쿠폰,증정", "stock": 18, "rating": 96,
+        "links": [{"category": 103, "position": 1}, {"category": 1101, "position": 2}]
+      }
+    ],
+    "total": 1,
+    "page": 1,
+    "page_size": 40
+  },
+  "message": null
+}
 ```
 
 화면은 `rememberProducts()`(`frontend/src/stores/services/catalog.js`)로 응답을 화면용 상품 객체로 바꿔 그대로 표시합니다.
@@ -32,8 +43,8 @@
 
 ## 검색 규칙
 
-- 검색어를 띄어쓰기로 나눈 단어가 **모두** 일치하는 상품을 찾습니다(AND). 앞에서부터 최대 10단어만 씁니다.
-- 단어마다 아래 항목 중 어디서 일치해도 됩니다.
+- 검색어를 공백 기준으로 나누고 소문자로 바꿉니다. 예를 들어 `LANEIGE 수분 크림`은 `laneige`, `수분`, `크림` 세 단어로 검색합니다. 11개 이상 입력하면 처음 10개를 사용합니다.
+- 각 단어는 아래 항목 중 한 곳에 **포함**되면 일치합니다(`LIKE '%단어%'`). **모든 단어가** 일치해야 하며(AND), 단어마다 일치하는 항목은 달라도 됩니다.
 
 | 검색 항목 | 컬럼 | `include_categories=false` |
 | --- | --- | --- |
@@ -41,33 +52,119 @@
 | 진열 분류 (대분류 + 소분류, 이어 붙여 비교) | 대표 분류와 `product_category_links`의 추가 분류 | 제외 |
 | 혜택 표시 (쿠폰·증정·오늘드림 등) | `products.flags` | 제외 |
 
-- 대소문자와 띄어쓰기는 무시합니다. `%`, `_`, `!`는 일반 문자로 검색합니다.
-- 예시
-  - `크림 수분` → 상품명에 "수분"과 "크림"이 모두 있는 상품
-  - `라운드랩 독도`, `라운드랩독도` → 브랜드 "라운드랩"의 "독도 ..." 상품
-  - `더모코스메틱 쿠폰` → 더모 코스메틱 분류이면서 쿠폰 혜택이 있는 상품
+- 비교할 필드의 영문은 소문자로 바꾸고 스페이스를 제거합니다. `%`, `_`, `!`는 일반 문자로 검색합니다. `include_categories=false`여도 `category_id`와 `brand` 필터는 적용됩니다.
+- `라운드 독도`는 브랜드명 `라운드랩`에 `라운드`, 상품명 `1025 독도 토너`에 `독도`가 포함되어 일치할 수 있습니다.
+- `더모코스메틱 쿠폰`은 `더모코스메틱`이 분류명에, `쿠폰`이 혜택 표시에 포함된 상품도 찾습니다.
 
 ## 화면별 사용
 
 | 화면 | 파라미터 |
 | --- | --- |
-| 쇼핑몰 상품 검색 | `include_categories=true`, 선택한 정렬·분류·브랜드 |
-| 매장 재고 찾기 상품 검색 | `sort=id`, 선택한 분류 |
+| 쇼핑몰 상품 검색 | 기본값 `include_categories=true`, 선택한 정렬·분류·브랜드 |
+| 매장 재고 찾기 상품 검색 | 기본값 `include_categories=true`, `sort=id`, 선택한 분류 |
 | 상품 Q&A 상품 선택 | `include_categories=false`, `sort=id` |
+
+## MariaDB 검색 조건과 조회 순서
+
+아래는 **한 단어**에 대해 실제 코드가 추가하는 조건이다. `:pattern0`에는 예를 들어 `%더모코스메틱%`가 들어간다.
+
+```sql
+(
+    LOWER(REPLACE(CONCAT_WS('', p.brand_name, p.product_name), ' ', ''))
+        LIKE :pattern0 ESCAPE '!'
+    OR (
+        :include_categories
+        AND LOWER(REPLACE(COALESCE(p.flags, ''), ' ', '')) LIKE :pattern0 ESCAPE '!'
+    )
+    OR (
+        :include_categories
+        AND EXISTS (
+            SELECT 1
+            FROM product_categories c
+            LEFT JOIN product_categories parent ON parent.category_id = c.parent_id
+            WHERE (
+                c.category_id = p.category_id
+                OR EXISTS (
+                    SELECT 1
+                    FROM product_category_links l
+                    WHERE l.product_id = p.product_id
+                      AND l.category_id = c.category_id
+                )
+            )
+            AND LOWER(REPLACE(CONCAT_WS('', parent.category_name, c.category_name), ' ', ''))
+                LIKE :pattern0 ESCAPE '!'
+        )
+    )
+)
+```
+
+검색 조건은 단어마다 반복해서 만들고, 여러 단어의 조건을 `AND`로 연결합니다.
+
+| 순서 | 조회 | 실제 동작 |
+| --- | --- | --- |
+| 1 | 검색 결과 전체 건수 | 검색어와 선택 필터를 적용한 `SELECT COUNT(*)` |
+| 2 | 현재 페이지의 상품 ID | 같은 조건을 적용한 `SELECT p.product_id`에 정렬과 `LIMIT / OFFSET` 적용 |
+| 3 | 현재 페이지의 상품 정보 | `WHERE product_id IN (...)`으로 가격·이미지·혜택을 불러오고, 온라인 재고 및 리뷰·찜 집계를 합침 |
+| 4 | 현재 페이지의 진열 분류 | `product_category_links`에서 상품별 분류 ID와 진열 순서를 조회해 `links`에 추가 |
+
+페이지에 상품이 있으면 **SQL 4개**, 검색 결과가 없거나 범위를 벗어난 페이지면 **SQL 2개**를 실행합니다. 상세 정보를 합친 뒤 응답의 상품 순서는 2번 조회 순서를 유지합니다. 기본은 1페이지 40개이며 요청당 최대 100개입니다.
+
+기본 정렬 `rank`는 상품이 등록된 진열 분류의 `MIN(display_rank)`를 사용하고, 값이 없으면 `99999`로 처리합니다. 가격순은 판매가, 할인율순은 정가와 판매가를 사용합니다. 최신순은 상품 ID 내림차순이며 같은 정렬 조건의 항목은 상품 ID 오름차순으로 정리합니다.
+
+## 운영 API 확인 결과
+
+같은 검색어에서 `include_categories`만 바꿔 응답의 `data.total`을 비교했습니다. 상품 카탈로그나 혜택 표시가 갱신되면 건수는 달라질 수 있습니다.
+
+| 검색어 | 상품명·브랜드·분류·혜택 검색 | 상품명·브랜드 검색 |
+| --- | ---: | ---: |
+| 더모코스메틱 | 239 | 0 |
+| 쿠폰 | 667 | 0 |
+| 라운드랩 독도 | 12 | 12 |
+| 클렌징 워터 | 54 | 20 |
+| 클렌징 | 341 | 205 |
+
+`클렌징` 검색 결과에서 상품명에 `화장솜`이 들어간 경우는 8건이었습니다. 여기에는 클렌징용 화장솜과 화장솜을 증정하는 클렌저 기획 상품이 함께 있었습니다.
+
+## Locust 부하 테스트 시나리오
+
+상품 검색 API를 대상으로 테스트 환경에서 실행하고, 화면이 실제 사용하는 정렬과 페이지 크기를 유지합니다. Locust에서는 요청 표시 이름을 유형별로 고정해 각각의 RPS, p95, p99, 실패율을 비교합니다.
+
+| 유형 | 요청 예시 | 확인할 항목 |
+| --- | --- | --- |
+| 단일 상품 검색 | `q=라운드랩&include_categories=false` | 브랜드·상품명 부분 문자열 검색 |
+| 분류·혜택 포함 | `q=더모코스메틱%20쿠폰&include_categories=true` | 단어별 조건과 카테고리 조회 비용 |
+| 페이지·정렬 | `q=클렌징&page=2&sort=low` | 정렬과 페이지 이동에 따른 지연 |
+| 결과 없음 | `q=locust-no-result-test` | HTTP 200, `items=[]`, `total=0` |
+
+검색어 조건은 `LOWER(REPLACE(...))`와 앞에 `%`가 붙는 `LIKE`를 사용합니다. 브랜드와 카테고리에 일반 인덱스가 있어도, 이 부분 문자열 조건을 인덱스 범위 검색으로 처리할 수 있다고 가정하기 어렵습니다. 반면 정확한 브랜드 필터나 카테고리 연결 조회에 인덱스가 사용될 수 있습니다. 병목이 의심되면 테스트 DB에서 `COUNT(*)`, 상품 ID 정렬, 상품 정보 집계 쿼리의 실행 계획과 시간을 각각 확인합니다. [인덱스 정의](../backend/sql/modules/product_catalog.sql)
+
+## 함께 쓰는 상품 제안
+
+아래는 향후 기능 제안입니다. 기존 검색 결과 순서를 유지하고, 별도의 **함께 쓰는 상품** 영역에 추천을 표시하는 방식입니다.
+
+| 검색어 | 함께 보여줄 상품 |
+| --- | --- |
+| 클렌징 워터, 립앤아이 리무버 | 화장솜 |
+| 닦아 쓰는 토너 | 화장솜 |
+| 쿠션 | 교체용 퍼프 |
+| 메이크업 브러시 | 브러시 클렌저 |
+| 네일 리무버 | 네일 제거용 패드 |
+| 샴푸 | 트리트먼트 |
+
+- `클렌징` 검색은 폼·오일·워터 등 여러 제품을 포함하므로, 화장솜은 추천 영역에 소수만 보여주거나 생략할 수 있습니다.
+- `클렌징 워터` 검색에서는 추천 영역의 첫 번째에 화장솜을 보여줄 수 있습니다.
 
 ## 주문 검색
 
 `GET /api/v1/user/auth/orders/search` (로그인 필요)
 
-- `keyword`가 주문 ID와 정확히 같거나, 띄어쓰기로 나눈 단어가 **모두** 아래 중 하나와 일치하는 주문을 찾습니다(AND, 최대 10단어).
-  - 주문번호(`YYYYMMDDHHMMSS-000123`)
+- `keyword`가 내부 숫자 주문 ID와 정확히 같거나, 띄어쓰기로 나눈 단어가 **모두** 아래 항목 중 한 곳에 포함되는 주문을 찾습니다(AND, 최대 10단어).
+  - 화면에 표시하는 주문번호(`YYYYMMDDHHMMSS-000123`)
   - 주문 상품의 브랜드 + 상품명 (이어 붙여 비교, 대소문자·띄어쓰기 무시)
 - 기간(`start`, `end`), 상태(`status`), 클레임(`claims`) 조건과 페이지네이션은 그대로입니다.
 - 주문마다 `products`에 주문 상품의 최신 상품 정보(위 상품 정보와 같은 모양)를 담습니다. 상품 테이블에 없는 상품은 빠지고 `items`(상품 ID → 수량)에만 남습니다.
 
 ## 참고
-
-- `LIKE '%...%'` 검색이라 인덱스를 쓰지 않습니다. 상품 수가 크게 늘면 FULLTEXT 인덱스 도입을 검토합니다(DB 구조 변경이므로 승인 후 진행).
-- 구현: `backend/app/services/user/search_service.py`, `backend/app/repositories/catalog_repository.py`, `backend/app/repositories/member_repository.py`(주문 검색)
+- 구현은 [상품 검색 서비스](../backend/app/services/user/search_service.py), [상품 조회 쿼리](../backend/app/repositories/catalog_repository.py), [주문 검색 쿼리](../backend/app/repositories/member_repository.py)에 있습니다.
 - 첫 화면에서 상품 전체를 받는 구조(카테고리 목록, 장바구니, 찜, 최근 본 상품 등)는 그대로입니다.
-- 테스트: `backend/tests/user/test_products.py`
+- [상품 API 테스트](../backend/tests/user/test_products.py)
