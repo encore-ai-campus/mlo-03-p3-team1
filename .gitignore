@@ -83,6 +83,9 @@ web_modules/
 .env.production.local
 .env.local
 
+# Elasticsearch CA certificate for the local test connection
+/backend/http_ca.crt
+
 # parcel-bundler cache (https://parceljs.org/)
 .cache
 .parcel-cache
