@@ -886,7 +886,7 @@ watch(stockView,view=>{
           <template v-if="byStore">
             <p v-if="!inventoryStore">재고를 확인할 매장을 선택해 주세요.</p>
             <template v-else>
-            <h3>{{inventoryStore.name}} · {{categories[stockGroup]?.name || '전체'}} · {{stockItems.length}}개 상품</h3>
+            <h3>{{inventoryStore.name}}</h3>
             <div ref="stockRows" class="stockRows" tabindex="0" aria-label="전체 상품 재고">
             <button
               class="row store inventory"

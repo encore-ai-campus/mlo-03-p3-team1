@@ -9,7 +9,7 @@
     "build:user": "vite build --mode user",
     "build:admin": "vite build --mode admin",
     "preview": "vite preview",
-    "test": "npm run build && node --test tests/deploy.test.js tests/admin.test.js tests/analytics_dashboard.test.js tests/shop.test.js",
+    "test": "npm run build && node --test tests/deploy.test.js tests/admin.test.js tests/analytics_dashboard.test.js tests/shop.test.js tests/storefront_startup.test.js",
     "test:deploy:blue": "node --test tests/deploy_blue.test.js"
   },
   "dependencies": {

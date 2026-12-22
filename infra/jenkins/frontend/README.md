@@ -62,7 +62,7 @@ PR마다 따로 판단하므로 다른 PR의 라벨이 섞이지 않습니다. �
 3. **Select frontend PR labels**: 직전 성공 빌드 이후 `main`에 들어온 커밋(first-parent, 최대 20개)마다 GitHub API `GET /repos/{저장소}/commits/{커밋}/pulls`를 인증 없이 호출해, 머지된 PR의 라벨로 배포 대상을 정합니다.
 4. **Vue build**
    - Node.js 20.19+, 22.12+, 24+ 중 하나를 찾습니다. 없으면 Node 22.24.0을 내려받아 SHA-256을 확인한 뒤 사용합니다.
-   - `npm ci` 후 `npm run build:admin`과 쇼핑몰 빌드(`npm run build:user` 또는 `npm run build`)를 실행합니다.
+   - `npm ci` 후 쇼핑몰 홈의 초기화와 렌더링을 테스트합니다. 이 테스트가 통과하면 `npm run build:admin`과 쇼핑몰 빌드(`npm run build:user` 또는 `npm run build`)를 실행합니다.
    - `dist/index.html` 끝에 `<!-- omni <릴리스> -->`를 붙이고, 이 파일의 SHA-256을 `HTML_HASH`로 기록합니다.
    - 업로드할 때는 `index.html`을 `omni-<릴리스>.html`이라는 이름으로 보냅니다.
 5. **Deploy admin** 단계에서 대기 서버와 활성 서버에 차례로 `dist_admin`을 배포합니다. 두 서버와 `https://admin.omni.o-r.kr/`의 HTML을 이번 빌드의 릴리스 표시가 들어간 HTML과 비교합니다. 실패 시 쇼핑몰 배포와 트래픽 전환을 중단합니다. 이미 성공한 관리자 배포는 유지되므로 실패 원인을 해결한 뒤 다시 실행해 버전을 맞춥니다.
