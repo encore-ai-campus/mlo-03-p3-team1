@@ -1,0 +1,253 @@
+{
+  "$comment": "Single source of truth for the warehouse grid shared by frontend (3D/nav) and backend (locations seed). Units: meters. Floor is y=0, north is -z. The building follows the 5 m modules of the low-poly kit (참고/): 60 x 55 m, walls 5 m + a 3 m window band.",
+  "warehouse": {
+    "code": "VW-01",
+    "name": "Virtual Warehouse 1센터",
+    "width": 60,
+    "depth": 55,
+    "height": 8
+  },
+  "zones": [
+    {
+      "id": "RECEIVING",
+      "code": "A",
+      "name": "입고 구역",
+      "nameEn": "Receiving",
+      "rect": {
+        "minX": -30,
+        "maxX": -21,
+        "minZ": -27.5,
+        "maxZ": 12.5
+      },
+      "color": "#DCEBFA",
+      "accent": "#245C9C"
+    },
+    {
+      "id": "INSPECTION",
+      "code": "B",
+      "name": "검수 구역",
+      "nameEn": "Inspection",
+      "rect": {
+        "minX": -21,
+        "maxX": -14,
+        "minZ": -27.5,
+        "maxZ": 12.5
+      },
+      "color": "#DFF1E2",
+      "accent": "#287442"
+    },
+    {
+      "id": "STORAGE",
+      "code": "C",
+      "name": "보관 구역",
+      "nameEn": "Storage",
+      "rect": {
+        "minX": -14,
+        "maxX": 4,
+        "minZ": -27.5,
+        "maxZ": 12.5
+      },
+      "color": "#E5F0DF",
+      "accent": "#386B32"
+    },
+    {
+      "id": "PICKING",
+      "code": "D",
+      "name": "피킹 구역",
+      "nameEn": "Picking",
+      "rect": {
+        "minX": 4,
+        "maxX": 17,
+        "minZ": -27.5,
+        "maxZ": -8
+      },
+      "color": "#FFF0D9",
+      "accent": "#9B6719"
+    },
+    {
+      "id": "PACKING",
+      "code": "E",
+      "name": "포장 구역",
+      "nameEn": "Packing",
+      "rect": {
+        "minX": 4,
+        "maxX": 17,
+        "minZ": -8,
+        "maxZ": 12.5
+      },
+      "color": "#EAE2FA",
+      "accent": "#68449B"
+    },
+    {
+      "id": "SHIPPING",
+      "code": "F",
+      "name": "출고 구역",
+      "nameEn": "Shipping",
+      "rect": {
+        "minX": 17,
+        "maxX": 30,
+        "minZ": -27.5,
+        "maxZ": 12.5
+      },
+      "color": "#FCE4E4",
+      "accent": "#A33E3E"
+    },
+    {
+      "id": "OFFICE",
+      "code": "G",
+      "name": "사무실",
+      "nameEn": "Office",
+      "rect": {
+        "minX": -30,
+        "maxX": -9,
+        "minZ": 17.5,
+        "maxZ": 27.5
+      },
+      "color": "#E8EDF4",
+      "accent": "#3F5873"
+    },
+    {
+      "id": "REST",
+      "code": "H",
+      "name": "휴게실",
+      "nameEn": "Rest Area",
+      "rect": {
+        "minX": -9,
+        "maxX": 9,
+        "minZ": 17.5,
+        "maxZ": 27.5
+      },
+      "color": "#F6EEDD",
+      "accent": "#8A6A2E"
+    },
+    {
+      "id": "LOBBY",
+      "code": "L",
+      "name": "직원 출입구",
+      "nameEn": "Lobby",
+      "rect": {
+        "minX": 9,
+        "maxX": 30,
+        "minZ": 17.5,
+        "maxZ": 27.5
+      },
+      "color": "#EEF0F2",
+      "accent": "#4B5563"
+    }
+  ],
+  "mainAisle": {
+    "minZ": 12.5,
+    "maxZ": 17.5
+  },
+  "storage": {
+    "zone": "STORAGE",
+    "rackPrefix": "A",
+    "racksPerRow": 5,
+    "rowCenterZ": [
+      -17.5,
+      -6.5
+    ],
+    "firstRackX": -11,
+    "rackSpacingX": 3.5,
+    "rackDepth": 1.15,
+    "baysPerRack": 4,
+    "bayWidth": 1.75,
+    "levels": 5,
+    "levelHeight": 1.35,
+    "locationCapacity": 120,
+    "firstLevelY": 0.3
+  },
+  "picking": {
+    "zone": "PICKING",
+    "shelfPrefix": "P",
+    "shelvesPerRow": 3,
+    "rowCenterZ": [
+      -23,
+      -14.5
+    ],
+    "firstShelfX": 6.5,
+    "shelfSpacingX": 4.0,
+    "shelfDepth": 0.8,
+    "baysPerShelf": 4,
+    "bayWidth": 1.5,
+    "levels": 3,
+    "levelHeight": 0.62,
+    "locationCapacity": 40,
+    "firstLevelY": 0.15
+  },
+  "docks": {
+    "doorWidth": 3.5,
+    "doorHeight": 4.1,
+    "items": [
+      {
+        "id": "IN-01",
+        "zone": "RECEIVING",
+        "side": "west",
+        "z": -20
+      },
+      {
+        "id": "IN-02",
+        "zone": "RECEIVING",
+        "side": "west",
+        "z": -10
+      },
+      {
+        "id": "IN-03",
+        "zone": "RECEIVING",
+        "side": "west",
+        "z": 0
+      },
+      {
+        "id": "OUT-01",
+        "zone": "SHIPPING",
+        "side": "east",
+        "z": -20
+      },
+      {
+        "id": "OUT-02",
+        "zone": "SHIPPING",
+        "side": "east",
+        "z": -10
+      },
+      {
+        "id": "OUT-03",
+        "zone": "SHIPPING",
+        "side": "east",
+        "z": 0
+      }
+    ]
+  },
+  "staging": {
+    "$comment": "Virtual locations for goods between stations: received cartons waiting for putaway (stage pallets) and picked totes waiting for packing (PACK-IN). Parcels wait at their OUT dock location.",
+    "items": [
+      {
+        "code": "STG-PUTAWAY",
+        "zone": "INSPECTION",
+        "x": -16.2,
+        "z": 5
+      },
+      {
+        "code": "STG-PACKIN",
+        "zone": "PACKING",
+        "x": 5.2,
+        "z": -1
+      }
+    ]
+  },
+  "conveyorTransitSeconds": {
+    "$comment": "Conveyor travel time = route length / conveyor speed (frontend/src/game/world/conveyors.ts; checked by conveyors.test.ts). The WMS makes a carton / parcel available when it reaches the end.",
+    "inbound": 4.0,
+    "OUT-01": 23.8,
+    "OUT-02": 18.8,
+    "OUT-03": 13.8
+  },
+  "employeeDoor": {
+    "x": 22.5,
+    "width": 1.1
+  },
+  "spawn": {
+    "x": 22.5,
+    "z": 25,
+    "rotationY": 3.14159
+  }
+}

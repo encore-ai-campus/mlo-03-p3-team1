@@ -1,0 +1,103 @@
+[
+  {
+    "asn_number": "ASN-20261218-001",
+    "supplier_code": "SUP-001",
+    "dock": "IN-01",
+    "status": "ASN_CREATED",
+    "expected_at": "2026-12-18T09:00:00Z",
+    "items": [
+      {
+        "sku": "SUN-2005",
+        "expected_quantity": 100
+      },
+      {
+        "sku": "CLN-3005",
+        "expected_quantity": 60
+      }
+    ]
+  },
+  {
+    "asn_number": "ASN-20261218-002",
+    "supplier_code": "SUP-002",
+    "dock": "IN-02",
+    "status": "ASN_CREATED",
+    "expected_at": "2026-12-18T10:00:00Z",
+    "items": [
+      {
+        "sku": "SUN-2003",
+        "expected_quantity": 20
+      },
+      {
+        "sku": "BDY-6002",
+        "expected_quantity": 58
+      },
+      {
+        "sku": "HAI-5005",
+        "expected_quantity": 101
+      },
+      {
+        "sku": "CLN-3003",
+        "expected_quantity": 20
+      }
+    ]
+  },
+  {
+    "asn_number": "ASN-20261218-003",
+    "supplier_code": "SUP-003",
+    "dock": "IN-03",
+    "status": "ASN_CREATED",
+    "expected_at": "2026-12-18T11:00:00Z",
+    "items": [
+      {
+        "sku": "MKP-4003",
+        "expected_quantity": 21
+      },
+      {
+        "sku": "CLN-3001",
+        "expected_quantity": 31
+      },
+      {
+        "sku": "COS-1004",
+        "expected_quantity": 126
+      }
+    ]
+  },
+  {
+    "asn_number": "ASN-20261218-004",
+    "supplier_code": "SUP-004",
+    "dock": "IN-01",
+    "status": "ASN_CREATED",
+    "expected_at": "2026-12-18T12:00:00Z",
+    "items": [
+      {
+        "sku": "COS-1005",
+        "expected_quantity": 28
+      },
+      {
+        "sku": "MKP-4002",
+        "expected_quantity": 178
+      },
+      {
+        "sku": "HAI-5004",
+        "expected_quantity": 23
+      }
+    ]
+  },
+  {
+    "asn_number": "ASN-20261218-005",
+    "supplier_code": "SUP-001",
+    "dock": "IN-02",
+    "status": "ASN_CREATED",
+    "expected_at": "2026-12-18T13:00:00Z",
+    "items": [
+      {
+        "sku": "HAI-5001",
+        "expected_quantity": 169
+      },
+      {
+        "sku": "COS-1004",
+        "expected_quantity": 65
+      }
+    ]
+  }
+]
