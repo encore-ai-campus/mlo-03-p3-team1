@@ -14,7 +14,7 @@ import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
 import { useSearch } from '../services/search'
 import { products, byId, stores, storeList as branches, storeRegions, quantity, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, ratingScore, benefitBadges, fetchStock, createStockTracker } from '../services/catalog'
-import { storeLocation, useStockRequest } from '../services/store_stock'
+import { storeDisplayName, storeLocation, useStockRequest } from '../services/store_stock'
 import '../styles/shop.css'
 import '../styles/play.css'
 import '../styles/experience.css'
@@ -249,7 +249,9 @@ const payMethods = ['카드', '계좌이체', '간편결제']
 const payMethod = ref('카드')
 const isStockPage = computed(() => panel.value === '매장 재고 찾기')
 const inventory = useStockRequest(() => isStockPage.value ? 'stores' : '')
-const inventoryBranches = computed(() => (inventory.data.value ?? []).map(b => ({...b, ...storeLocation(b)})))
+const inventoryBranches = computed(() => (inventory.data.value ?? []).map(b => ({
+  ...b, ...storeLocation(b), displayName: storeDisplayName(b),
+})))
 const inventoryRegions = computed(() => storeRegions.filter(name => inventoryBranches.value.some(b => b.region === name)))
 const gyeonggiCities = computed(() => [...new Set(inventoryBranches.value.filter(b => b.city).map(b => b.city))]
   .sort((a, b) => a.localeCompare(b, 'ko')))
@@ -854,7 +856,7 @@ watch(stockView,view=>{
               <option v-if="selectedBranch === ''" value="" disabled>
                 {{ storeList.length ? '매장을 선택해 주세요' : '검색 결과가 없어요' }}
               </option>
-              <option v-for="{name,code} in storeList" :key="code" :value="code">{{name}} · {{code}}</option>
+              <option v-for="{displayName,code} in storeList" :key="code" :value="code">{{displayName}} ({{code}})</option>
             </select></label>
             <label>카테고리<select aria-label="재고 카테고리" v-model="stockGroup"><option :value="-1">전체 카테고리</option><option v-for="(c,i) in categories" :key="c.name" :value="i">{{c.name}}</option></select></label>
           </div>
@@ -863,7 +865,7 @@ watch(stockView,view=>{
             선택한 매장의 재고를 불러오지 못했어요. <button class="acBtn" @click="storeStock.retry">다시 시도</button>
           </p>
           <details v-if="inventoryStore" ref="rankBox" class="rankBox">
-            <summary>{{inventoryStore.name}} 인기 상품 <strong>TOP 6</strong><Icon name="next"/></summary>
+            <summary>{{inventoryStore.displayName}} 인기 상품 <strong>TOP 6</strong><Icon name="next"/></summary>
             <div class="rankRows">
               <button class="row store inventory" v-for="(p,i) in rankedItems" :key="p.id" @click="selectRank(p)">
                 <b>{{i+1}}</b><span class="pack" :style="p.photo"></span>
@@ -886,7 +888,7 @@ watch(stockView,view=>{
           <template v-if="byStore">
             <p v-if="!inventoryStore">재고를 확인할 매장을 선택해 주세요.</p>
             <template v-else>
-            <h3>{{inventoryStore.name}}</h3>
+            <h3>{{inventoryStore.displayName}}</h3>
             <div ref="stockRows" class="stockRows" tabindex="0" aria-label="전체 상품 재고">
             <button
               class="row store inventory"
@@ -935,7 +937,7 @@ watch(stockView,view=>{
                     :class="{ chosen: inventoryCode === b.code }"
                     @click="inventoryCode = b.code"
                   >
-                    <span>{{ b.name }} {{ inventoryCode === b.code ? '✓' : '' }}</span
+                    <span>{{ b.displayName }} {{ inventoryCode === b.code ? '✓' : '' }}</span
                     ><b>{{ stockLabel(productStock.data.value, b.code) }}</b>
                   </button>
                   <button class="acBtn stockMore" v-if="limit<stockStores.length" @click="limit+=40">매장 더 보기</button>
@@ -947,7 +949,7 @@ watch(stockView,view=>{
           <section v-if="inventoryStore" class="storeMap">
             <h3>위치</h3>
             <a :href="'https://www.google.com/maps/search/?api=1&query='+coordinates" target="_blank" rel="noopener">Google 지도에서 열기 ↗</a>
-            <iframe class="mapHost" :key="inventoryCode" :title="inventoryStore.name+' 주변 Google 지도'"
+            <iframe class="mapHost" :key="inventoryCode" :title="inventoryStore.displayName+' 주변 Google 지도'"
               :src="'https://www.google.com/maps?q='+coordinates+'&hl=ko&z=16&output=embed'"
               allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
 
@@ -967,11 +969,11 @@ watch(stockView,view=>{
               <ul v-if="nearbyStores.length">
                 <li v-for="b in nearbyStores" :key="b.code" class="row">
                   <div>
-                    <strong>{{ b.name }}</strong>
+                    <strong>{{ b.displayName }}</strong>
                     <small>{{ formatDistance.format(b.distance) }} km<span v-if="b.stock !== null"> · 재고 {{ b.stock }}개</span></small>
                   </div>
                   <a :href="'https://www.google.com/maps/dir/?api=1&destination='+b.lat+','+b.lon"
-                    target="_blank" rel="noopener" :aria-label="b.name+' 길찾기'">길찾기 ↗</a>
+                    target="_blank" rel="noopener" :aria-label="b.displayName+' 길찾기'">길찾기 ↗</a>
                 </li>
               </ul>
               <p v-else role="status">이 상품의 재고를 보유한 매장이 없어요.</p>

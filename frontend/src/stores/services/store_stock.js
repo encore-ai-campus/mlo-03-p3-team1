@@ -2,6 +2,12 @@ import { ref, watch } from 'vue'
 
 const regions = {2: '강원', 3: '전라', 4: '경상', 5: '충청', 6: '제주'}
 
+export function storeDisplayName({name, address}) {
+  const suffix = name.match(/ · (\d+(?:-\d+)?)$/)
+  const buildingNumber = address?.trim().split(/\s+/).at(-1)
+  return suffix && suffix[1] === buildingNumber ? name.slice(0, suffix.index) : name
+}
+
 export function storeLocation({region_id, address}) {
   if (region_id !== 1) return {region: regions[region_id], city: ''}
   const [province, city = ''] = (address || '').split(/\s+/)

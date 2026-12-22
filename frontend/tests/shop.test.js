@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { compileScript, parse } from 'vue/compiler-sfc'
 import { categories, products, byId, storeList, storeRegions, gyeonggiCities, quantity, nearestStores, installCatalog, rememberProducts, buyLimit, fetchStock, createStockTracker } from '../src/stores/services/catalog.js'
 import {orderStatus, koreaDay} from '../src/stores/services/account.js'
+import {storeDisplayName} from '../src/stores/services/store_stock.js'
 
 test('쇼핑몰 초기 화면에 필요한 메뉴와 상품 필터 상태가 선언되어 있다', () => {
   const source = readFileSync(new URL('../src/stores/views/BeautyShop.vue', import.meta.url), 'utf8')
@@ -12,6 +13,14 @@ test('쇼핑몰 초기 화면에 필요한 메뉴와 상품 필터 상태가 선
   for (const name of ['menuOpen', 'hasTool', 'selectedBrands', 'expandedBrands', 'topVisible']) {
     assert.ok(Object.hasOwn(bindings, name), `${name} 선언이 필요합니다.`)
   }
+})
+
+test('매장 표시 이름에서 주소와 일치하는 건물번호 표기만 제거한다', () => {
+  assert.equal(storeDisplayName({name: '올리브영 상계2동 · 65', address: '서울특별시 노원구 상계로 65'}), '올리브영 상계2동')
+  assert.equal(storeDisplayName({name: '올리브영 천곡동 · 113-4', address: '강원특별자치도 동해시 한섬로 113-4'}), '올리브영 천곡동')
+  assert.equal(storeDisplayName({name: '올리브영 화곡역점', address: '서울특별시 강서구 화곡로 65'}), '올리브영 화곡역점')
+  assert.equal(storeDisplayName({name: '올리브영 상계2동 · 65', address: '서울특별시 노원구 상계로 165'}), '올리브영 상계2동 · 65')
+  assert.equal(storeDisplayName({name: '올리브영 상계2동 · 65', address: null}), '올리브영 상계2동 · 65')
 })
 
 test('매장 1,360곳은 서로 다른 ST 코드로 조회하고 수량은 새로 조회해도 같다',()=>{
