@@ -3,14 +3,14 @@ def publish() {
     if (!(env.RELEASE ==~ /[0-9a-f]{40}-[0-9]+/)) { error('Invalid admin release') }
     sh '''
         set -eu
-        cd frontend/dist_admin
+        cd frontend/admin/dist
         test -s index.html
         test ! -e shop
         test -z "$(find . ! -type f ! -type d -print -quit)"
         echo "<!-- omni-admin $RELEASE -->" >> index.html
         sha256sum index.html assets/* > manifest.sha256
     '''
-    def digest = sh(script: 'sha256sum frontend/dist_admin/manifest.sha256 | cut -d " " -f1', returnStdout: true).trim()
+    def digest = sh(script: 'sha256sum frontend/admin/dist/manifest.sha256 | cut -d " " -f1', returnStdout: true).trim()
     if (!(digest ==~ /[0-9a-f]{64}/)) { error('Invalid admin manifest') }
 
     def inactive = readInactiveColor()
@@ -26,7 +26,7 @@ def publish() {
         echo "Publishing admin ${env.RELEASE} to ${color}"
         sshPublisher(failOnError: true, continueOnError: false, publishers: [
             sshPublisherDesc(configName: "mlo-01-nginx-${color}", transfers: [
-                sshTransfer(sourceFiles: 'frontend/dist_admin/**', removePrefix: 'frontend/dist_admin',
+                sshTransfer(sourceFiles: 'frontend/admin/dist/**', removePrefix: 'frontend/admin/dist',
                     remoteDirectory: "omni-admin-${env.RELEASE}", execCommand: command,
                     execTimeout: 300000, usePty: false, flatten: false, cleanRemote: false)
             ])

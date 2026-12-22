@@ -31,13 +31,21 @@ def simulate(String labels, String standby, String failure = '', boolean manual 
         if (cmd == 'git rev-parse HEAD') return 'a'*40
         if (cmd.contains('def select(prs)')) return labels
         if (cmd.contains('npm ci')) {
-            assert cmd.contains('npm run build:admin')
+            // 독립 앱 구조: 관리자는 frontend/admin, 쇼핑몰은 frontend/shop에서 각자 빌드한다.
+            assert cmd.contains('cd frontend/admin') || cmd.contains('cd ../admin && npm ci && npm run build')
+            assert !cmd.contains('build:admin') && !cmd.contains('build:user')
+            if (!manual) {
+                assert cmd.contains('cd frontend/shop') && cmd.contains('cp -R dist ../../omni-upload')
+            }
             record('build')
+        }
+        if (cmd.startsWith('sha256sum frontend/')) {
+            assert cmd.startsWith(manual || cmd.contains('manifest') ? 'sha256sum frontend/admin/dist/' : 'sha256sum frontend/shop/dist/')
         }
         if (cmd.startsWith('sha256sum ')) return 'b'*64
         if (cmd.contains('inactive_color.py')) return standby
         if (cmd.contains('check_admin.sh')) {
-            assert cmd.endsWith(' frontend/dist_admin/index.html')
+            assert cmd.endsWith(' frontend/admin/dist/index.html')
             record('verify')
         }
     }
@@ -47,8 +55,8 @@ def simulate(String labels, String standby, String failure = '', boolean manual 
         def target = args.publishers.first()
         def transfer = target.transfers.first()
         def color = target.configName.tokenize('-').last()
-        if (transfer.sourceFiles == 'frontend/dist_admin/**') {
-            assert transfer.removePrefix == 'frontend/dist_admin'
+        if (transfer.sourceFiles == 'frontend/admin/dist/**') {
+            assert transfer.removePrefix == 'frontend/admin/dist'
             assert transfer.remoteDirectory == "omni-admin-${vars.env.RELEASE}"
             assert transfer.execCommand.contains("bash -s -- 192.168.0.")
             assert args.failOnError && !args.continueOnError

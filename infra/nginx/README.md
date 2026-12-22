@@ -19,12 +19,8 @@ HAProxy가 HTTP를 HTTPS로 리다이렉트하고 TLS를 종료한다. HTTP로 �
 저장소 루트에서 실행한다. 운영 설정을 바꾸지 않는다.
 
 ```sh
-cd frontend
-npm ci
-npm run build:user
-npm run build:admin
-npm test
-cd ..
+(cd frontend/shop && npm ci && npm test)
+(cd frontend/admin && npm ci && npm test)
 python3 infra/jenkins/frontend/test_labels.py
 bash infra/jenkins/frontend/admin/test_publish.sh
 python3 infra/nginx/test_virtual_hosts.py -v
@@ -32,9 +28,9 @@ python3 infra/nginx/test_virtual_hosts.py -v
 
 마지막 테스트는 로컬 Nginx 바이너리가 필요하다. PATH에 없다면 `NGINX_BIN`으로 실행 파일을 지정한다. 임시 디렉터리와 OS가 배정하는 루프백 포트로 실제 두 Host 헤더를 검사한다. 운영 설정과 서비스는 건드리지 않는다.
 
-- `frontend/dist_user/`에는 사용자 쇼핑몰, `frontend/dist_admin/`에는 관리자 앱만 포함된다. 두 앱 모두 최상위 `/assets/`를 각자 사용한다.
+- `frontend/shop/dist/`에는 사용자 쇼핑몰, `frontend/admin/dist/`에는 관리자 앱만 포함된다. 두 앱 모두 최상위 `/assets/`를 각자 사용한다.
 - 관리자 도메인의 `/`와 `/admin`은 Vue가 `/admin/network`로 연결한다. `/admin/analytics`와 거점 쿼리도 유지한다.
-- 기본 `npm run dev`와 `npm run build`는 기존 통합 모드이며 인증서 준비 전 기존 www의 관리자 경로를 보존한다.
+- 2026-12-22 #110부터 쇼핑몰과 관리자는 독립 앱이라 통합 빌드가 없다. www에는 쇼핑몰만 배포되므로 www의 `/admin` 경로는 아래 `--legacy redirect`나 `block`으로 처리한다.
 
 ## 2. 인증서 발급 전 Nginx 준비
 
@@ -169,12 +165,12 @@ curl --noproxy '*' -fsS https://admin.omni.o-r.kr/admin/analytics | grep 'omni-a
 미등록 API 경로는 FastAPI의 JSON 404 응답을 기대한다. SPA HTML이 오면 HAProxy의 API 분기부터 확인한다. 인증서 검증을 끄지 않는다. 브라우저에서 두 도메인의 루트와 관리자 하위 경로 새로고침, 기존 회원가입 API 연결을 검사한다. 관리자 앱은 현재 공개 시뮬레이션이다. 실데이터에는 서버 측 관리자 권한 검증이 필요하다.
 
 1. 관리자 HTTPS 확인 후 두 Nginx에 2절을 다시 적용한다. 기존 링크를 유지할 때는 `--legacy redirect`를 선택한다. www의 `/admin`과 하위 경로를 쿼리까지 보존해 관리자로 302 이동한다. 기존 경로를 막기로 했다면 `--legacy block`으로 404를 반환한다.
-2. Jenkins의 기존 프론트엔드 작업에 환경변수 `OMNI_SPLIT_FRONTEND=true`를 설정한다. 기존 Frontend + Blue/Green PR 배포 절차는 그대로다. 최초 분리 전환은 두 색상의 사용자 빌드를 모두 갱신한다. 분리 모드에서 사용자 배포 전과 대기 서버 전환 직전에 관리자 두 서버와 HTTPS의 HTML 일치 여부를 검사한다.
-3. Frontend와 Blue 또는 Green 라벨이 함께 있는 PR을 병합하면 기존 프론트엔드 작업이 `dist_admin`을 두 서버에 먼저 배포한다. 두 서버와 관리자 HTTPS의 HTML이 이번 빌드와 일치하면 선택한 색상의 사용자 루트에 배포한다. 관리자 자동 배포는 `OMNI_SPLIT_FRONTEND` 설정과 관계없이 실행된다. 3절의 관리자 전용 수동 작업은 최초 준비나 별도 복구에 사용한다. 기존 통합 빌드의 해시 자산은 롤백 유효 기간을 고려해 별도로 관리한다.
+2. 프론트엔드 작업은 항상 분리 빌드(`frontend/shop/dist`)를 www에 배포한다. 예전 `OMNI_SPLIT_FRONTEND` 환경변수는 더 쓰지 않는다. 사용자 배포 전과 대기 서버 전환 직전에 관리자 두 서버와 HTTPS의 HTML 일치 여부를 검사한다.
+3. Frontend와 Blue 또는 Green 라벨이 함께 있는 PR을 병합하면 기존 프론트엔드 작업이 `frontend/admin/dist`를 두 서버에 먼저 배포한다. 두 서버와 관리자 HTTPS의 HTML이 이번 빌드와 일치하면 선택한 색상의 사용자 루트에 배포한다. 3절의 관리자 전용 수동 작업은 최초 준비나 별도 복구에 사용한다. 기존 통합 빌드의 해시 자산은 롤백 유효 기간을 고려해 별도로 관리한다.
 
 ## 복구
 
-사용자 통합 빌드 복구가 필요하면 기존 Jenkins의 `OMNI_SPLIT_FRONTEND`를 해제하고 두 색상에 통합 빌드를 다시 배포한 뒤 www의 `/admin` 리다이렉트를 해제한다. Nginx 원복은 각 호스트별 2절의 최초 백업을 사용한다. 인증서 원복은 관리자 리다이렉트와 DNS 상태를 함께 확인한 뒤 4절에서 저장한 백업을 사용한다.
+통합 빌드는 #110 이후 없다. 쇼핑몰을 되돌릴 때는 배포 스크립트가 남긴 각 서버의 백업이나 이전 커밋의 분리 빌드를 다시 배포한다. Nginx 원복은 각 호스트별 2절의 최초 백업을 사용한다. 인증서 원복은 관리자 리다이렉트와 DNS 상태를 함께 확인한 뒤 4절에서 저장한 백업을 사용한다.
 
 ```bash
 # 각 Nginx에서 해당 서버의 최초 백업 경로로 실행
