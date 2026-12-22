@@ -7,6 +7,7 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 - 서비스 주소: `www.omni.o-r.kr`
 - 팀명 : **OMNI (옴니)**
 
+
 ### 현재 진행 상태 (2026-12-22 기준)
 
 | 영역 | 상태 | 내용 |
@@ -18,6 +19,7 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 | Pipeline | ⏳ 예정 | 데이터 수집·가공 자동화 |
 | CI/CD | 🚧 진행 중 | GitHub·Jenkins 연계 및 Blue-Green 배포 환경 구성 |
 | 협업 | ✅ 완료 | Git 컨벤션, 회의록 템플릿, GitHub → Discord 알림 |
+
 
 ## 목차
 
@@ -116,6 +118,7 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 | ES-01 | `192.168.0.130:9200` | Elasticsearch 검색 데이터 색인 및 검색 처리 |
 | common | `192.168.0.251:8080` | Jenkins 빌드·배포 자동화 및 배포 관리 |
 
+
 **동작 흐름**
 
 1. 사용자가 브라우저에서 `www.omni.o-r.kr`로 접속합니다.
@@ -145,7 +148,7 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 | Database | MariaDB | 주문·결제·재고 데이터의 정합성 및 트랜잭션 관리 |
 | Frontend | Vue 3, Vue Router 4, Vite | 쇼핑몰 및 관리자 화면 구현 |
 | 3D Simulation | React, Three.js | 가상 물류센터 시뮬레이션 |
-| Search Engine | Elasticsearch | 상품 검색 및 검색용 색인 관리 |
+| Search Engine | Elasticsearch | 상품 검색 및 검색용 색인 관리 
 | Security | SSL/TLS (HTTPS) | 외부 통신 암호화 |
 | CI/CD | GitHub, Jenkins | 소스코드 관리 및 빌드·배포 자동화 |
 | Deployment | Blue-Green | 무중단 배포 |
