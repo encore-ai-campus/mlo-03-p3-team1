@@ -1,0 +1,47 @@
+{
+  "description": "Location centers (meters, 3D world space) that the frontend racks.ts and backend app/layout.py must both produce. Checked by frontend/src/game/world/layout.test.ts and backend/tests/test_layout.py.",
+  "locations": [
+    {
+      "code": "A01-01-01",
+      "x": -11.0,
+      "y": 0.975,
+      "z": -20.125
+    },
+    {
+      "code": "A01-05-04",
+      "x": -11.0,
+      "y": 6.375,
+      "z": -14.875
+    },
+    {
+      "code": "A05-03-02",
+      "x": 3.0,
+      "y": 3.675,
+      "z": -18.375
+    },
+    {
+      "code": "A06-01-01",
+      "x": -11.0,
+      "y": 0.975,
+      "z": -9.125
+    },
+    {
+      "code": "A10-05-04",
+      "x": 3.0,
+      "y": 6.375,
+      "z": -3.875
+    },
+    {
+      "code": "P01-01-01",
+      "x": 6.5,
+      "y": 0.46,
+      "z": -25.25
+    },
+    {
+      "code": "P06-03-04",
+      "x": 14.5,
+      "y": 1.7,
+      "z": -12.25
+    }
+  ]
+}

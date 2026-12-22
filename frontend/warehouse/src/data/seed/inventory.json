@@ -1,0 +1,1212 @@
+[
+  {
+    "location_code": "A01-01-01",
+    "sku": "MKP-4005",
+    "quantity": 80
+  },
+  {
+    "location_code": "A01-01-02",
+    "sku": "SUN-2002",
+    "quantity": 60
+  },
+  {
+    "location_code": "A01-01-03",
+    "sku": "BDY-6002",
+    "quantity": 95
+  },
+  {
+    "location_code": "A01-01-04",
+    "sku": "HAI-5003",
+    "quantity": 80
+  },
+  {
+    "location_code": "A01-02-01",
+    "sku": "SUN-2003",
+    "quantity": 8
+  },
+  {
+    "location_code": "A01-02-02",
+    "sku": "MKP-4003",
+    "quantity": 24
+  },
+  {
+    "location_code": "A01-03-01",
+    "sku": "COS-1002",
+    "quantity": 86
+  },
+  {
+    "location_code": "A01-03-02",
+    "sku": "CLN-3003",
+    "quantity": 78
+  },
+  {
+    "location_code": "A01-03-03",
+    "sku": "MKP-4002",
+    "quantity": 32
+  },
+  {
+    "location_code": "A01-03-04",
+    "sku": "BDY-6005",
+    "quantity": 104
+  },
+  {
+    "location_code": "A01-04-01",
+    "sku": "COS-1003",
+    "quantity": 36
+  },
+  {
+    "location_code": "A01-04-02",
+    "sku": "COS-1002",
+    "quantity": 38
+  },
+  {
+    "location_code": "A01-04-03",
+    "sku": "BDY-6005",
+    "quantity": 80
+  },
+  {
+    "location_code": "A01-04-04",
+    "sku": "HAI-5004",
+    "quantity": 13
+  },
+  {
+    "location_code": "A01-05-01",
+    "sku": "MKP-4002",
+    "quantity": 90
+  },
+  {
+    "location_code": "A01-05-02",
+    "sku": "CLN-3002",
+    "quantity": 94
+  },
+  {
+    "location_code": "A01-05-03",
+    "sku": "SUN-2004",
+    "quantity": 18
+  },
+  {
+    "location_code": "A01-05-04",
+    "sku": "HAI-5001",
+    "quantity": 32
+  },
+  {
+    "location_code": "A02-01-01",
+    "sku": "CLN-3004",
+    "quantity": 40
+  },
+  {
+    "location_code": "A02-01-02",
+    "sku": "COS-1004",
+    "quantity": 93
+  },
+  {
+    "location_code": "A02-01-03",
+    "sku": "SUN-2004",
+    "quantity": 84
+  },
+  {
+    "location_code": "A02-01-04",
+    "sku": "BDY-6005",
+    "quantity": 27
+  },
+  {
+    "location_code": "A02-02-02",
+    "sku": "MKP-4005",
+    "quantity": 8
+  },
+  {
+    "location_code": "A02-02-03",
+    "sku": "CLN-3004",
+    "quantity": 45
+  },
+  {
+    "location_code": "A02-02-04",
+    "sku": "CLN-3002",
+    "quantity": 54
+  },
+  {
+    "location_code": "A02-03-01",
+    "sku": "SUN-2003",
+    "quantity": 13
+  },
+  {
+    "location_code": "A02-03-02",
+    "sku": "MKP-4005",
+    "quantity": 15
+  },
+  {
+    "location_code": "A02-03-03",
+    "sku": "BDY-6005",
+    "quantity": 29
+  },
+  {
+    "location_code": "A02-03-04",
+    "sku": "HAI-5003",
+    "quantity": 104
+  },
+  {
+    "location_code": "A02-04-01",
+    "sku": "SUN-2002",
+    "quantity": 91
+  },
+  {
+    "location_code": "A02-04-04",
+    "sku": "SUN-2002",
+    "quantity": 91
+  },
+  {
+    "location_code": "A02-05-01",
+    "sku": "BDY-6003",
+    "quantity": 69
+  },
+  {
+    "location_code": "A02-05-02",
+    "sku": "MKP-4002",
+    "quantity": 85
+  },
+  {
+    "location_code": "A02-05-04",
+    "sku": "HAI-5001",
+    "quantity": 71
+  },
+  {
+    "location_code": "A03-01-01",
+    "sku": "MKP-4001",
+    "quantity": 8
+  },
+  {
+    "location_code": "A03-01-02",
+    "sku": "CLN-3004",
+    "quantity": 54
+  },
+  {
+    "location_code": "A03-01-04",
+    "sku": "SUN-2002",
+    "quantity": 72
+  },
+  {
+    "location_code": "A03-02-01",
+    "sku": "BDY-6001",
+    "quantity": 30
+  },
+  {
+    "location_code": "A03-02-02",
+    "sku": "SUN-2003",
+    "quantity": 44
+  },
+  {
+    "location_code": "A03-02-03",
+    "sku": "BDY-6001",
+    "quantity": 10
+  },
+  {
+    "location_code": "A03-03-01",
+    "sku": "MKP-4004",
+    "quantity": 33
+  },
+  {
+    "location_code": "A03-03-03",
+    "sku": "SUN-2004",
+    "quantity": 12
+  },
+  {
+    "location_code": "A03-03-04",
+    "sku": "BDY-6004",
+    "quantity": 13
+  },
+  {
+    "location_code": "A03-04-01",
+    "sku": "COS-1004",
+    "quantity": 95
+  },
+  {
+    "location_code": "A03-04-02",
+    "sku": "CLN-3004",
+    "quantity": 72
+  },
+  {
+    "location_code": "A03-04-03",
+    "sku": "BDY-6005",
+    "quantity": 25
+  },
+  {
+    "location_code": "A03-05-01",
+    "sku": "CLN-3005",
+    "quantity": 50
+  },
+  {
+    "location_code": "A03-05-02",
+    "sku": "MKP-4001",
+    "quantity": 56
+  },
+  {
+    "location_code": "A03-05-03",
+    "sku": "CLN-3005",
+    "quantity": 12
+  },
+  {
+    "location_code": "A03-05-04",
+    "sku": "BDY-6005",
+    "quantity": 49
+  },
+  {
+    "location_code": "A04-01-02",
+    "sku": "BDY-6005",
+    "quantity": 25
+  },
+  {
+    "location_code": "A04-01-03",
+    "sku": "CLN-3004",
+    "quantity": 31
+  },
+  {
+    "location_code": "A04-01-04",
+    "sku": "COS-1002",
+    "quantity": 11
+  },
+  {
+    "location_code": "A04-02-01",
+    "sku": "BDY-6001",
+    "quantity": 63
+  },
+  {
+    "location_code": "A04-02-02",
+    "sku": "COS-1001",
+    "quantity": 17
+  },
+  {
+    "location_code": "A04-02-03",
+    "sku": "HAI-5003",
+    "quantity": 70
+  },
+  {
+    "location_code": "A04-02-04",
+    "sku": "CLN-3005",
+    "quantity": 72
+  },
+  {
+    "location_code": "A04-03-02",
+    "sku": "CLN-3004",
+    "quantity": 74
+  },
+  {
+    "location_code": "A04-03-03",
+    "sku": "BDY-6001",
+    "quantity": 95
+  },
+  {
+    "location_code": "A04-03-04",
+    "sku": "CLN-3005",
+    "quantity": 49
+  },
+  {
+    "location_code": "A04-04-01",
+    "sku": "SUN-2001",
+    "quantity": 61
+  },
+  {
+    "location_code": "A04-04-02",
+    "sku": "SUN-2005",
+    "quantity": 52
+  },
+  {
+    "location_code": "A04-04-04",
+    "sku": "COS-1003",
+    "quantity": 14
+  },
+  {
+    "location_code": "A04-05-01",
+    "sku": "COS-1001",
+    "quantity": 83
+  },
+  {
+    "location_code": "A04-05-02",
+    "sku": "BDY-6004",
+    "quantity": 39
+  },
+  {
+    "location_code": "A04-05-03",
+    "sku": "SUN-2002",
+    "quantity": 35
+  },
+  {
+    "location_code": "A04-05-04",
+    "sku": "CLN-3002",
+    "quantity": 44
+  },
+  {
+    "location_code": "A05-01-03",
+    "sku": "HAI-5005",
+    "quantity": 8
+  },
+  {
+    "location_code": "A05-01-04",
+    "sku": "CLN-3003",
+    "quantity": 45
+  },
+  {
+    "location_code": "A05-02-01",
+    "sku": "BDY-6004",
+    "quantity": 54
+  },
+  {
+    "location_code": "A05-02-02",
+    "sku": "HAI-5001",
+    "quantity": 36
+  },
+  {
+    "location_code": "A05-02-03",
+    "sku": "SUN-2001",
+    "quantity": 63
+  },
+  {
+    "location_code": "A05-02-04",
+    "sku": "MKP-4002",
+    "quantity": 65
+  },
+  {
+    "location_code": "A05-03-01",
+    "sku": "COS-1003",
+    "quantity": 82
+  },
+  {
+    "location_code": "A05-03-02",
+    "sku": "BDY-6003",
+    "quantity": 22
+  },
+  {
+    "location_code": "A05-03-03",
+    "sku": "SUN-2005",
+    "quantity": 101
+  },
+  {
+    "location_code": "A05-03-04",
+    "sku": "BDY-6001",
+    "quantity": 104
+  },
+  {
+    "location_code": "A05-04-01",
+    "sku": "CLN-3001",
+    "quantity": 96
+  },
+  {
+    "location_code": "A05-04-03",
+    "sku": "SUN-2001",
+    "quantity": 52
+  },
+  {
+    "location_code": "A05-04-04",
+    "sku": "HAI-5004",
+    "quantity": 102
+  },
+  {
+    "location_code": "A05-05-01",
+    "sku": "COS-1004",
+    "quantity": 42
+  },
+  {
+    "location_code": "A05-05-02",
+    "sku": "CLN-3004",
+    "quantity": 83
+  },
+  {
+    "location_code": "A05-05-03",
+    "sku": "SUN-2005",
+    "quantity": 45
+  },
+  {
+    "location_code": "A05-05-04",
+    "sku": "HAI-5001",
+    "quantity": 13
+  },
+  {
+    "location_code": "A06-01-01",
+    "sku": "SUN-2003",
+    "quantity": 48
+  },
+  {
+    "location_code": "A06-01-02",
+    "sku": "CLN-3004",
+    "quantity": 17
+  },
+  {
+    "location_code": "A06-01-03",
+    "sku": "CLN-3004",
+    "quantity": 43
+  },
+  {
+    "location_code": "A06-01-04",
+    "sku": "CLN-3002",
+    "quantity": 22
+  },
+  {
+    "location_code": "A06-02-01",
+    "sku": "CLN-3004",
+    "quantity": 8
+  },
+  {
+    "location_code": "A06-02-02",
+    "sku": "HAI-5004",
+    "quantity": 67
+  },
+  {
+    "location_code": "A06-03-03",
+    "sku": "HAI-5003",
+    "quantity": 100
+  },
+  {
+    "location_code": "A06-03-04",
+    "sku": "MKP-4003",
+    "quantity": 23
+  },
+  {
+    "location_code": "A06-04-01",
+    "sku": "BDY-6003",
+    "quantity": 101
+  },
+  {
+    "location_code": "A06-04-03",
+    "sku": "COS-1004",
+    "quantity": 8
+  },
+  {
+    "location_code": "A06-04-04",
+    "sku": "HAI-5004",
+    "quantity": 47
+  },
+  {
+    "location_code": "A06-05-01",
+    "sku": "COS-1004",
+    "quantity": 89
+  },
+  {
+    "location_code": "A06-05-02",
+    "sku": "COS-1003",
+    "quantity": 59
+  },
+  {
+    "location_code": "A06-05-03",
+    "sku": "COS-1004",
+    "quantity": 10
+  },
+  {
+    "location_code": "A06-05-04",
+    "sku": "COS-1001",
+    "quantity": 55
+  },
+  {
+    "location_code": "A07-01-01",
+    "sku": "SUN-2002",
+    "quantity": 9
+  },
+  {
+    "location_code": "A07-01-02",
+    "sku": "SUN-2005",
+    "quantity": 18
+  },
+  {
+    "location_code": "A07-01-03",
+    "sku": "MKP-4004",
+    "quantity": 28
+  },
+  {
+    "location_code": "A07-01-04",
+    "sku": "BDY-6003",
+    "quantity": 73
+  },
+  {
+    "location_code": "A07-02-01",
+    "sku": "MKP-4005",
+    "quantity": 54
+  },
+  {
+    "location_code": "A07-02-02",
+    "sku": "SUN-2001",
+    "quantity": 59
+  },
+  {
+    "location_code": "A07-02-03",
+    "sku": "COS-1001",
+    "quantity": 56
+  },
+  {
+    "location_code": "A07-02-04",
+    "sku": "CLN-3001",
+    "quantity": 91
+  },
+  {
+    "location_code": "A07-03-01",
+    "sku": "COS-1005",
+    "quantity": 47
+  },
+  {
+    "location_code": "A07-03-02",
+    "sku": "COS-1005",
+    "quantity": 10
+  },
+  {
+    "location_code": "A07-03-03",
+    "sku": "MKP-4005",
+    "quantity": 100
+  },
+  {
+    "location_code": "A07-03-04",
+    "sku": "BDY-6002",
+    "quantity": 62
+  },
+  {
+    "location_code": "A07-04-01",
+    "sku": "BDY-6002",
+    "quantity": 33
+  },
+  {
+    "location_code": "A07-04-03",
+    "sku": "COS-1004",
+    "quantity": 85
+  },
+  {
+    "location_code": "A07-04-04",
+    "sku": "CLN-3004",
+    "quantity": 28
+  },
+  {
+    "location_code": "A07-05-01",
+    "sku": "COS-1004",
+    "quantity": 8
+  },
+  {
+    "location_code": "A07-05-02",
+    "sku": "CLN-3005",
+    "quantity": 27
+  },
+  {
+    "location_code": "A07-05-03",
+    "sku": "HAI-5002",
+    "quantity": 55
+  },
+  {
+    "location_code": "A07-05-04",
+    "sku": "BDY-6001",
+    "quantity": 90
+  },
+  {
+    "location_code": "A08-01-01",
+    "sku": "COS-1001",
+    "quantity": 104
+  },
+  {
+    "location_code": "A08-01-02",
+    "sku": "MKP-4002",
+    "quantity": 8
+  },
+  {
+    "location_code": "A08-01-03",
+    "sku": "SUN-2001",
+    "quantity": 71
+  },
+  {
+    "location_code": "A08-01-04",
+    "sku": "SUN-2001",
+    "quantity": 94
+  },
+  {
+    "location_code": "A08-02-01",
+    "sku": "HAI-5004",
+    "quantity": 63
+  },
+  {
+    "location_code": "A08-02-02",
+    "sku": "BDY-6002",
+    "quantity": 8
+  },
+  {
+    "location_code": "A08-02-03",
+    "sku": "SUN-2003",
+    "quantity": 12
+  },
+  {
+    "location_code": "A08-02-04",
+    "sku": "BDY-6001",
+    "quantity": 30
+  },
+  {
+    "location_code": "A08-03-01",
+    "sku": "MKP-4005",
+    "quantity": 86
+  },
+  {
+    "location_code": "A08-03-02",
+    "sku": "SUN-2003",
+    "quantity": 14
+  },
+  {
+    "location_code": "A08-03-03",
+    "sku": "MKP-4005",
+    "quantity": 88
+  },
+  {
+    "location_code": "A08-03-04",
+    "sku": "CLN-3004",
+    "quantity": 61
+  },
+  {
+    "location_code": "A08-04-02",
+    "sku": "HAI-5001",
+    "quantity": 71
+  },
+  {
+    "location_code": "A08-04-03",
+    "sku": "BDY-6001",
+    "quantity": 53
+  },
+  {
+    "location_code": "A08-04-04",
+    "sku": "CLN-3002",
+    "quantity": 8
+  },
+  {
+    "location_code": "A08-05-01",
+    "sku": "SUN-2003",
+    "quantity": 8
+  },
+  {
+    "location_code": "A08-05-03",
+    "sku": "HAI-5001",
+    "quantity": 78
+  },
+  {
+    "location_code": "A08-05-04",
+    "sku": "BDY-6001",
+    "quantity": 22
+  },
+  {
+    "location_code": "A09-01-01",
+    "sku": "CLN-3004",
+    "quantity": 85
+  },
+  {
+    "location_code": "A09-01-02",
+    "sku": "MKP-4003",
+    "quantity": 103
+  },
+  {
+    "location_code": "A09-01-03",
+    "sku": "BDY-6001",
+    "quantity": 45
+  },
+  {
+    "location_code": "A09-01-04",
+    "sku": "BDY-6005",
+    "quantity": 73
+  },
+  {
+    "location_code": "A09-02-01",
+    "sku": "COS-1003",
+    "quantity": 14
+  },
+  {
+    "location_code": "A09-02-02",
+    "sku": "MKP-4001",
+    "quantity": 59
+  },
+  {
+    "location_code": "A09-02-03",
+    "sku": "SUN-2001",
+    "quantity": 8
+  },
+  {
+    "location_code": "A09-02-04",
+    "sku": "HAI-5005",
+    "quantity": 63
+  },
+  {
+    "location_code": "A09-03-02",
+    "sku": "MKP-4004",
+    "quantity": 101
+  },
+  {
+    "location_code": "A09-03-03",
+    "sku": "COS-1001",
+    "quantity": 8
+  },
+  {
+    "location_code": "A09-04-01",
+    "sku": "BDY-6003",
+    "quantity": 67
+  },
+  {
+    "location_code": "A09-04-02",
+    "sku": "MKP-4005",
+    "quantity": 8
+  },
+  {
+    "location_code": "A09-04-03",
+    "sku": "MKP-4001",
+    "quantity": 83
+  },
+  {
+    "location_code": "A09-04-04",
+    "sku": "SUN-2001",
+    "quantity": 46
+  },
+  {
+    "location_code": "A09-05-01",
+    "sku": "COS-1003",
+    "quantity": 42
+  },
+  {
+    "location_code": "A09-05-02",
+    "sku": "HAI-5005",
+    "quantity": 18
+  },
+  {
+    "location_code": "A09-05-03",
+    "sku": "COS-1005",
+    "quantity": 16
+  },
+  {
+    "location_code": "A09-05-04",
+    "sku": "HAI-5005",
+    "quantity": 8
+  },
+  {
+    "location_code": "A10-01-01",
+    "sku": "BDY-6002",
+    "quantity": 49
+  },
+  {
+    "location_code": "A10-01-02",
+    "sku": "HAI-5004",
+    "quantity": 43
+  },
+  {
+    "location_code": "A10-01-04",
+    "sku": "HAI-5004",
+    "quantity": 101
+  },
+  {
+    "location_code": "A10-02-03",
+    "sku": "CLN-3003",
+    "quantity": 28
+  },
+  {
+    "location_code": "A10-02-04",
+    "sku": "BDY-6004",
+    "quantity": 89
+  },
+  {
+    "location_code": "A10-03-01",
+    "sku": "COS-1002",
+    "quantity": 76
+  },
+  {
+    "location_code": "A10-03-02",
+    "sku": "SUN-2005",
+    "quantity": 36
+  },
+  {
+    "location_code": "A10-03-04",
+    "sku": "MKP-4005",
+    "quantity": 100
+  },
+  {
+    "location_code": "A10-04-01",
+    "sku": "BDY-6003",
+    "quantity": 76
+  },
+  {
+    "location_code": "A10-04-02",
+    "sku": "CLN-3004",
+    "quantity": 50
+  },
+  {
+    "location_code": "A10-04-03",
+    "sku": "COS-1001",
+    "quantity": 56
+  },
+  {
+    "location_code": "A10-04-04",
+    "sku": "MKP-4003",
+    "quantity": 47
+  },
+  {
+    "location_code": "A10-05-01",
+    "sku": "MKP-4004",
+    "quantity": 32
+  },
+  {
+    "location_code": "A10-05-02",
+    "sku": "SUN-2004",
+    "quantity": 97
+  },
+  {
+    "location_code": "A10-05-03",
+    "sku": "SUN-2002",
+    "quantity": 48
+  },
+  {
+    "location_code": "A10-05-04",
+    "sku": "BDY-6005",
+    "quantity": 66
+  },
+  {
+    "location_code": "P01-01-01",
+    "sku": "MKP-4005",
+    "quantity": 30
+  },
+  {
+    "location_code": "P01-01-02",
+    "sku": "COS-1004",
+    "quantity": 26
+  },
+  {
+    "location_code": "P01-01-03",
+    "sku": "CLN-3004",
+    "quantity": 8
+  },
+  {
+    "location_code": "P01-01-04",
+    "sku": "CLN-3005",
+    "quantity": 21
+  },
+  {
+    "location_code": "P01-02-01",
+    "sku": "SUN-2003",
+    "quantity": 10
+  },
+  {
+    "location_code": "P01-02-02",
+    "sku": "COS-1002",
+    "quantity": 8
+  },
+  {
+    "location_code": "P01-02-03",
+    "sku": "CLN-3003",
+    "quantity": 24
+  },
+  {
+    "location_code": "P01-02-04",
+    "sku": "COS-1004",
+    "quantity": 27
+  },
+  {
+    "location_code": "P01-03-01",
+    "sku": "SUN-2002",
+    "quantity": 16
+  },
+  {
+    "location_code": "P01-03-02",
+    "sku": "HAI-5003",
+    "quantity": 10
+  },
+  {
+    "location_code": "P01-03-03",
+    "sku": "COS-1002",
+    "quantity": 30
+  },
+  {
+    "location_code": "P01-03-04",
+    "sku": "COS-1002",
+    "quantity": 8
+  },
+  {
+    "location_code": "P02-01-01",
+    "sku": "CLN-3002",
+    "quantity": 19
+  },
+  {
+    "location_code": "P02-01-02",
+    "sku": "MKP-4002",
+    "quantity": 8
+  },
+  {
+    "location_code": "P02-01-03",
+    "sku": "HAI-5002",
+    "quantity": 8
+  },
+  {
+    "location_code": "P02-01-04",
+    "sku": "BDY-6003",
+    "quantity": 15
+  },
+  {
+    "location_code": "P02-02-01",
+    "sku": "HAI-5001",
+    "quantity": 29
+  },
+  {
+    "location_code": "P02-02-02",
+    "sku": "HAI-5004",
+    "quantity": 13
+  },
+  {
+    "location_code": "P02-02-03",
+    "sku": "HAI-5005",
+    "quantity": 9
+  },
+  {
+    "location_code": "P02-02-04",
+    "sku": "MKP-4003",
+    "quantity": 29
+  },
+  {
+    "location_code": "P02-03-01",
+    "sku": "CLN-3004",
+    "quantity": 8
+  },
+  {
+    "location_code": "P02-03-02",
+    "sku": "BDY-6005",
+    "quantity": 14
+  },
+  {
+    "location_code": "P02-03-03",
+    "sku": "CLN-3001",
+    "quantity": 22
+  },
+  {
+    "location_code": "P02-03-04",
+    "sku": "SUN-2005",
+    "quantity": 8
+  },
+  {
+    "location_code": "P03-01-01",
+    "sku": "SUN-2005",
+    "quantity": 32
+  },
+  {
+    "location_code": "P03-01-02",
+    "sku": "MKP-4003",
+    "quantity": 30
+  },
+  {
+    "location_code": "P03-01-03",
+    "sku": "COS-1003",
+    "quantity": 16
+  },
+  {
+    "location_code": "P03-01-04",
+    "sku": "COS-1001",
+    "quantity": 8
+  },
+  {
+    "location_code": "P03-02-01",
+    "sku": "CLN-3002",
+    "quantity": 10
+  },
+  {
+    "location_code": "P03-02-02",
+    "sku": "SUN-2003",
+    "quantity": 12
+  },
+  {
+    "location_code": "P03-02-03",
+    "sku": "CLN-3005",
+    "quantity": 8
+  },
+  {
+    "location_code": "P03-02-04",
+    "sku": "MKP-4002",
+    "quantity": 15
+  },
+  {
+    "location_code": "P03-03-01",
+    "sku": "COS-1005",
+    "quantity": 14
+  },
+  {
+    "location_code": "P03-03-02",
+    "sku": "MKP-4004",
+    "quantity": 22
+  },
+  {
+    "location_code": "P03-03-03",
+    "sku": "SUN-2001",
+    "quantity": 10
+  },
+  {
+    "location_code": "P03-03-04",
+    "sku": "SUN-2003",
+    "quantity": 31
+  },
+  {
+    "location_code": "P04-01-01",
+    "sku": "CLN-3002",
+    "quantity": 8
+  },
+  {
+    "location_code": "P04-01-02",
+    "sku": "MKP-4001",
+    "quantity": 22
+  },
+  {
+    "location_code": "P04-01-03",
+    "sku": "HAI-5003",
+    "quantity": 8
+  },
+  {
+    "location_code": "P04-01-04",
+    "sku": "BDY-6001",
+    "quantity": 8
+  },
+  {
+    "location_code": "P04-02-01",
+    "sku": "COS-1003",
+    "quantity": 8
+  },
+  {
+    "location_code": "P04-02-02",
+    "sku": "SUN-2001",
+    "quantity": 23
+  },
+  {
+    "location_code": "P04-02-03",
+    "sku": "SUN-2004",
+    "quantity": 10
+  },
+  {
+    "location_code": "P04-02-04",
+    "sku": "BDY-6004",
+    "quantity": 8
+  },
+  {
+    "location_code": "P04-03-01",
+    "sku": "HAI-5005",
+    "quantity": 25
+  },
+  {
+    "location_code": "P04-03-02",
+    "sku": "CLN-3001",
+    "quantity": 8
+  },
+  {
+    "location_code": "P04-03-03",
+    "sku": "BDY-6002",
+    "quantity": 10
+  },
+  {
+    "location_code": "P04-03-04",
+    "sku": "MKP-4005",
+    "quantity": 8
+  },
+  {
+    "location_code": "P05-01-01",
+    "sku": "SUN-2001",
+    "quantity": 29
+  },
+  {
+    "location_code": "P05-01-02",
+    "sku": "CLN-3003",
+    "quantity": 22
+  },
+  {
+    "location_code": "P05-01-03",
+    "sku": "MKP-4004",
+    "quantity": 9
+  },
+  {
+    "location_code": "P05-01-04",
+    "sku": "COS-1001",
+    "quantity": 8
+  },
+  {
+    "location_code": "P05-02-01",
+    "sku": "MKP-4001",
+    "quantity": 11
+  },
+  {
+    "location_code": "P05-02-02",
+    "sku": "HAI-5004",
+    "quantity": 30
+  },
+  {
+    "location_code": "P05-02-03",
+    "sku": "HAI-5001",
+    "quantity": 9
+  },
+  {
+    "location_code": "P05-02-04",
+    "sku": "COS-1001",
+    "quantity": 28
+  },
+  {
+    "location_code": "P05-03-01",
+    "sku": "COS-1005",
+    "quantity": 8
+  },
+  {
+    "location_code": "P05-03-02",
+    "sku": "SUN-2002",
+    "quantity": 8
+  },
+  {
+    "location_code": "P05-03-03",
+    "sku": "COS-1005",
+    "quantity": 24
+  },
+  {
+    "location_code": "P05-03-04",
+    "sku": "BDY-6005",
+    "quantity": 8
+  },
+  {
+    "location_code": "P06-01-01",
+    "sku": "HAI-5002",
+    "quantity": 16
+  },
+  {
+    "location_code": "P06-01-02",
+    "sku": "BDY-6001",
+    "quantity": 27
+  },
+  {
+    "location_code": "P06-01-03",
+    "sku": "SUN-2004",
+    "quantity": 31
+  },
+  {
+    "location_code": "P06-01-04",
+    "sku": "COS-1003",
+    "quantity": 18
+  },
+  {
+    "location_code": "P06-02-01",
+    "sku": "COS-1004",
+    "quantity": 16
+  },
+  {
+    "location_code": "P06-02-02",
+    "sku": "BDY-6003",
+    "quantity": 31
+  },
+  {
+    "location_code": "P06-02-03",
+    "sku": "BDY-6004",
+    "quantity": 30
+  },
+  {
+    "location_code": "P06-02-04",
+    "sku": "SUN-2004",
+    "quantity": 25
+  },
+  {
+    "location_code": "P06-03-01",
+    "sku": "CLN-3001",
+    "quantity": 8
+  },
+  {
+    "location_code": "P06-03-02",
+    "sku": "SUN-2002",
+    "quantity": 14
+  },
+  {
+    "location_code": "P06-03-03",
+    "sku": "BDY-6002",
+    "quantity": 16
+  },
+  {
+    "location_code": "P06-03-04",
+    "sku": "SUN-2005",
+    "quantity": 20
+  }
+]

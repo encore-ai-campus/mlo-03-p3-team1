@@ -168,9 +168,12 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 │   │   ├── src/                # views, components, services, router, styles, data
 │   │   ├── public/             # 고객 이미지
 │   │   └── tests/              # 고객 기능·렌더링·배포 응답 테스트
-│   └── admin/                  # 관리자 Vue 앱·package.json·lockfile·설정·README
-│       ├── src/                # network, analytics, orders, inquiries, shared, router
-│       └── tests/              # 관리자 기능·분석·배포 응답 테스트
+│   ├── admin/                  # 관리자 Vue 앱·package.json·lockfile·설정·README
+│   │   ├── src/                # network, analytics, orders, inquiries, shared, router
+│   │   └── tests/              # 관리자 기능·분석·배포 응답 테스트
+│   └── warehouse/              # 3D 가상 물류센터 React 앱·package.json·lockfile·설정
+│       ├── src/                # game, warehouse, center, wms, mock, ui (테스트 포함)
+│       └── public/kit/         # 3D 모델(GLB)
 ├── pipeline/                   # 데이터 수집부터 가공까지 자동화 코드
 ├── infra/                      # 서비스 실행과 배포에 필요한 인프라 설정
 ├── metadata/                   # 데이터 출처, 구조, 항목별 의미
@@ -269,6 +272,13 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | 지도 연동 관제 | `/admin/analytics/monitor` | `MonitorPage` | 미연동 (`/analytics/*` 연동 예정) |
 | 운영 계획 | `/admin/analytics/plan` | `PlanPage` | 없음 (화면 내 계산) |
 | 서버 번호 확인 | `/server` | `ServerNumber` | 백엔드 호출 없음 (정적 파일 `/server_number.txt`) |
+
+**가상 물류센터** — 독립 진입점 `frontend/warehouse/src/main.tsx`(React·Three.js), 라우터 없이 쿼리로 구분합니다. (`frontend/warehouse/src/`)
+
+| 화면 | 경로 | 컴포넌트 | 호출 API |
+| --- | --- | --- | --- |
+| 가상 물류센터 (자유 플레이) | `/` | `App`, `StartScreen`, `GameCanvas`, `HUD`, `PDA`, `StatusBoard` | 미연동 (번들 시드 데이터 사용) |
+| 가상 물류센터 (센터 운영) | `/?center={DC-01~DC-05}` | 자유 플레이와 동일, `CenterViews` | 미연동 (센터 간 이동은 브라우저 `localStorage`로 공유) |
 
 ### 2-7 API 명세
 
@@ -439,6 +449,8 @@ npm run dev
 ```
 
 고객 사이트는 `http://localhost:5173/`입니다. 관리자는 별도 터미널에서 `frontend/admin`으로 이동하여 같은 명령을 실행하면 `http://localhost:5174/admin/network`에서 확인할 수 있습니다. 각 앱의 `npm test`와 `npm run build`가 해당 앱만 검증·빌드하며 결과는 각 디렉터리의 `dist/`에 생성됩니다.
+
+가상 물류센터는 `frontend/warehouse`에서 같은 명령으로 실행합니다. 기본 포트가 고객 사이트와 같은 5173이므로 함께 실행할 때는 `npm run dev -- --port 5175`처럼 포트를 지정합니다. 현재 Jenkins 배포 대상은 아닙니다.
 
 자세한 구성은 [고객 README](frontend/shop/README.md), [관리자 README](frontend/admin/README.md)를 참고합니다.
 
