@@ -307,7 +307,7 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | GET | `/products/{pid}/stats` | | 상품 리뷰·찜·재고 수 조회 | `pid` | `reviews`, `reviews_capped`(수집 리뷰 수가 999에서 잘렸으면 `true`), `likes`, `stock` (상품이 없으면 `null`) |
 | GET | `/products/{pid}/reviews` | | 상품 회원 리뷰 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `average`, `items` |
 | GET | `/products/{pid}/questions` | | 공개 상품 Q&A 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `items` |
-| GET | `/search/products` | | 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` |
+| GET | `/search/products` | | 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` (default MariaDB; optional ES with current MariaDB stock; ES errors 503, result window over 10,000 returns 400) |
 | GET | `/search/stores` | | DB 오프라인 매장 검색 (코드·이름·주소·권역·시, `stock_product_id`가 있으면 그 상품 매장 재고 많은 순) | `q`, `region`, `city`, `stock_product_id`, `page`, `page_size` | `items`(매장 ID `ST-…`), `total`, `page`, `page_size` |
 | GET | `/search/faq` | | 자주 묻는 질문 검색 | `q` | 질문·답변 목록 |
 | GET | `/store-stock/stores` | | 쇼핑몰 매장 목록 (관심·선호 매장 선택과 재고 조회 공통) | - | 매장 목록 |

@@ -1,5 +1,8 @@
+import os
+
 from ...common.search import split_keywords
-from ...repositories.catalog_repository import search_product_ids
+from ...repositories.catalog_repository import search_product_ids, read_stock
+from ...repositories.elasticsearch_product_repository import search_products as es_products, SearchUnavailable
 from ...repositories.store_stock_repository import read_stock_by_product, read_stores
 
 
@@ -37,6 +40,17 @@ def products(engine, query, include_categories, pagination, sort, category_id, b
     keywords = split_keywords(query)
     if not keywords:
         return pagination.result([], 0)
+    provider = os.getenv("PRODUCT_SEARCH_BACKEND", "mariadb").lower()
+    if provider == "elasticsearch":
+        items, total = es_products(query, include_categories, pagination, sort, category_id, brand)
+        if items:
+            with engine.begin() as connection:
+                stocks = read_stock(connection, [item["id"] for item in items])
+            for item in items:
+                item["stock"] = stocks.get(item["id"], 0)
+        return pagination.result(items, total)
+    if provider != "mariadb":
+        raise SearchUnavailable("Invalid product search backend setting.")
     with engine.begin() as connection:
         return search_product_ids(connection, keywords, include_categories, pagination, sort, category_id, brand)
 

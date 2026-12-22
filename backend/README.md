@@ -160,3 +160,9 @@ python -m pytest
 DB 연동 시 PyMySQL과 SQLAlchemy Core를 사용합니다. 서비스가 `engine.begin()`으로
 트랜잭션을 열고 같은 연결을 각 Repository에 전달합니다.
 
+
+## 상품 검색 API의 Elasticsearch 연결
+
+`GET /api/v1/user/search/products`의 기본 검색은 MariaDB입니다. `PRODUCT_SEARCH_BACKEND=mariadb` 또는 변수 미설정이면 기존 경로를 사용합니다. 검색 API의 ES 구현을 검증할 때만 `PRODUCT_SEARCH_BACKEND=elasticsearch`를 설정합니다. ES 결과는 기존 `items` 상품 카드 형식으로 변환하고, 현재 페이지의 최신 온라인 재고를 MariaDB에서 읽습니다. 인덱스는 검색 요청 중 갱신하지 않습니다.
+
+ES 사용 시 `.env`에 `ELASTICSEARCH_URL`, `ELASTICSEARCH_USERNAME`, `ELASTICSEARCH_PASSWORD`, `ELASTICSEARCH_CA_CERT`, `ELASTICSEARCH_PRODUCT_INDEX`를 설정합니다. `ELASTICSEARCH_PRODUCT_INDEX`에는 상품 1건당 문서 하나가 색인된 검증된 인덱스 또는 조회 별칭의 이름을 지정합니다. 원본 자격증명과 CA 인증서는 Git에 넣지 않습니다. ES 오류·부분 응답·타임아웃은 503으로 표시합니다. `from + size`가 10,000을 넘으면 400입니다. 기존 MariaDB 결과와 ID·정렬·건수를 비교한 뒤에만 ES 설정을 활성화합니다.
