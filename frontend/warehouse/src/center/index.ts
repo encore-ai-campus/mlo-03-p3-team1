@@ -42,10 +42,10 @@ export async function submitKeys(keys: LedgerKeys): Promise<void> {
 }
 
 /** Resolves once the ledger answered; wrong keys can be corrected any number of times. */
-function openLedger(centerId: string, link: LocalCenterLink): Promise<LiveStock> {
+function openLedger(centerId: string, link: LocalCenterLink, storage: KeyValueStore): Promise<LiveStock> {
   return new Promise((resolve) => {
     connectWith = async (keys) => {
-      const stock = new LiveStock(centerId, new LedgerApi(keys), link, localWms);
+      const stock = new LiveStock(centerId, new LedgerApi(keys), link, localWms, storage);
       await stock.connect();
       resolve(stock);
     };
@@ -84,7 +84,7 @@ export async function startCenter(): Promise<boolean> {
   if (!(await claimTab(center.id))) return false;
   const storage = browserStore();
   const link = new LocalCenterLink(storage);
-  const stock = await openLedger(center.id, link);
+  const stock = await openLedger(center.id, link, storage);
   restoreCenter(storage, center.id, localWms, link.list(), Date.now() / 1000);
   stock.fillRacks();
   live = stock;

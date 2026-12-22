@@ -58,7 +58,7 @@ async function open(w: ReturnType<typeof world>, id: string, npcCount = 5) {
   const wms = createLocalWms(w.now, random);
   const dataset = loadSeedDataset();
   wms.getState().load({ ...dataset, products: [], inventory: [] }, { connected: true });
-  const live = new LiveStock(id, w.ledger.api(), w.link, wms, w.now);
+  const live = new LiveStock(id, w.ledger.api(), w.link, wms, w.storage, w.now);
   await live.connect();
   restoreCenter(w.storage, id, wms, w.link.list(), w.now());
   live.fillRacks();
@@ -181,6 +181,40 @@ describe('live stock', () => {
     expect(state().unconfirmed).toMatchObject([{ checkable: true }]);
     c.live.confirmChecked(id);
     expect(state().unconfirmed).toEqual([]);
+  });
+
+  it('keeps the warning over a reload, also one while the answer is awaited', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01', 0);
+    w.ledger.before = (call) => {
+      if (call === 'change') throw new LedgerError('재고 서버에 연결하지 못했어요.', true);
+    };
+    await c.live.requestInbound(c.ops, { sku: SKU, boxes: 1 });
+    w.ledger.before = (call) => (call === 'change' ? new Promise<void>(() => {}) : undefined);
+    void c.live.requestOutbound(c.ops, 'DC-04', { sku: SKU, boxes: 2 }); // the page closes before the answer
+
+    const again = await open(w, 'DC-01', 0);
+    const state = () => again.live.store.getState();
+    expect(state().unconfirmed).toMatchObject([
+      { id: 1, to: null, line: { boxes: 1 }, checkable: false },
+      { id: 2, to: 'DC-04', line: { boxes: 2 }, checkable: false, message: expect.stringContaining('화면이 닫혔어요') },
+    ]);
+    expect((await open(w, 'DC-04', 0)).live.store.getState().unconfirmed).toEqual([]);
+    await again.live.loadMovements();
+    again.live.confirmChecked(1);
+    again.live.confirmChecked(2);
+    expect((await open(w, 'DC-01', 0)).live.store.getState().unconfirmed).toEqual([]);
+  });
+
+  it('leaves no warning after a clear answer, nor for damaged saved data', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01', 0);
+    transferOf(await c.live.requestInbound(c.ops, { sku: SKU, boxes: 1 }));
+    w.ledger.stockOf['DC-01'][SKU] = 0;
+    expect(await c.live.requestOutbound(c.ops, 'DC-04', { sku: SKU, boxes: 1 })).toEqual({ refusal: '재고가 부족해요.' });
+    expect((await open(w, 'DC-01', 0)).live.store.getState().unconfirmed).toEqual([]);
+    w.storage.setItem('vw.unconfirmed.v1.DC-01', '[null]');
+    expect((await open(w, 'DC-01', 0)).live.store.getState().unconfirmed).toEqual([]);
   });
 
   it('does not let movements read before a request confirm it', async () => {

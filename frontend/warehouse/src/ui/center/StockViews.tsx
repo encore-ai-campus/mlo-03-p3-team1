@@ -60,7 +60,7 @@ export function UnconfirmedRequests({ live, confirmable = false }: { live: LiveS
         ⚠ {r.to ? `출고 · ${placeName(r.to)}행` : '입고'} · {r.name} {r.line.boxes}박스({count(r.line.boxes * BOX_UNITS)}개)
       </strong>
       <div className="small warn-text">
-        {clockTime(r.at)} 등록 · {r.message}
+        {new Date(r.at * 1000).toLocaleString('ko-KR')} 등록 · {r.message}
       </div>
       {confirmable ? (
         <button className="pda-button" disabled={!r.checkable} onClick={() => live.confirmChecked(r.id)}>

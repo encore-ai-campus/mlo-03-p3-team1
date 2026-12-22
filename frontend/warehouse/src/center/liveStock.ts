@@ -9,7 +9,8 @@ import type { Product, ProductCategory } from '../domain/types';
 import type { LocalWms } from '../mock/localWms';
 import type { CenterOperations } from './CenterOperations';
 import { LedgerError, type CatalogItem, type LedgerApi, type LedgerItem, type Movement, type StockAfter } from './ledgerApi';
-import { BOX_UNITS, type CenterLink, type Transfer, type TransferLine } from './link';
+import { BOX_UNITS, type CenterLink, type KeyValueStore, type Transfer, type TransferLine } from './link';
+import { loadUnconfirmed, saveUnconfirmed } from './persistence';
 import { rackTargets, stockRacks } from './racking';
 
 export const SHOWN_PRODUCTS = 30;
@@ -56,15 +57,19 @@ export class LiveStock {
   /** Grows with every ledger change of this tab: a stock answer from before one is outdated. */
   private epoch = 0;
   private movementReads = 0;
-  private unconfirmedCount = 0;
+  /** The request on its way. Saved before it is sent: a reload must not lose sight of it. */
+  private pending: UnconfirmedRequest | null = null;
 
   constructor(
     readonly centerId: string,
     private readonly api: LedgerApi,
     private readonly link: CenterLink,
     private readonly wms: LocalWms,
+    private readonly storage: KeyValueStore,
     private readonly now: () => number = () => Date.now() / 1000,
-  ) {}
+  ) {
+    this.store.setState({ unconfirmed: loadUnconfirmed(storage, centerId) });
+  }
 
   /** First load; throws a LedgerError when a key is wrong or the server cannot be reached. */
   async connect(): Promise<void> {
@@ -122,6 +127,7 @@ export class LiveStock {
   /** The user compared the request with the movements. */
   confirmChecked(id: number): void {
     this.store.setState((s) => ({ unconfirmed: s.unconfirmed.filter((u) => u.id !== id || !u.checkable) }));
+    this.saveRequests();
   }
 
   /** Puts one more product on the racks. */
@@ -154,6 +160,18 @@ export class LiveStock {
     if (this.store.getState().busy) return { refusal: '앞선 등록을 처리하고 있어요.' };
     this.epoch += 1;
     this.store.setState({ busy: true });
+    const { unconfirmed } = this.store.getState();
+    const request: UnconfirmedRequest = {
+      id: Math.max(0, ...unconfirmed.map((u) => u.id)) + 1,
+      at: this.now(),
+      to,
+      name: this.describe(line.sku).name,
+      line,
+      message: '결과를 받기 전에 화면이 닫혔어요. 재고에 반영됐을 수 있으니 입출고 이력을 확인한 뒤 다시 등록하세요.',
+      checkable: false,
+    };
+    this.pending = request;
+    this.saveRequests();
     let result: RequestResult;
     try {
       const changes = await change();
@@ -164,12 +182,14 @@ export class LiveStock {
       this.store.setState({ items });
       result = sendTruck();
       // The ledger has changed all the same: registering again would change it twice.
-      if ('refusal' in result) result = this.keepUnconfirmed(to, line, `재고에는 반영됐지만 트럭을 만들지 못했어요. 다시 등록하지 말고 입출고 이력을 확인하세요. (${result.refusal})`);
+      if ('refusal' in result) result = this.keepUnconfirmed(request, `재고에는 반영됐지만 트럭을 만들지 못했어요. 다시 등록하지 말고 입출고 이력을 확인하세요. (${result.refusal})`);
       this.placeStock();
     } catch (err) {
       const unsure = !(err instanceof LedgerError) || err.uncertain;
-      result = unsure ? this.keepUnconfirmed(to, line, `${messageOf(err)} 재고에 반영됐을 수 있으니 입출고 이력을 확인한 뒤 다시 등록하세요.`) : { refusal: messageOf(err) };
+      result = unsure ? this.keepUnconfirmed(request, `${messageOf(err)} 재고에 반영됐을 수 있으니 입출고 이력을 확인한 뒤 다시 등록하세요.`) : { refusal: messageOf(err) };
     }
+    this.pending = null;
+    this.saveRequests();
     this.epoch += 1;
     this.store.setState({ busy: false });
     if ('refusal' in result) void this.sync();
@@ -177,10 +197,14 @@ export class LiveStock {
     return result;
   }
 
-  private keepUnconfirmed(to: string | null, line: TransferLine, message: string): RequestResult {
-    const request: UnconfirmedRequest = { id: (this.unconfirmedCount += 1), at: this.now(), to, name: this.describe(line.sku).name, line, message, checkable: false };
-    this.store.setState((s) => ({ unconfirmed: [...s.unconfirmed, request] }));
+  private keepUnconfirmed(request: UnconfirmedRequest, message: string): RequestResult {
+    this.store.setState((s) => ({ unconfirmed: [...s.unconfirmed, { ...request, message }] }));
     return { refusal: message, unconfirmed: true };
+  }
+
+  private saveRequests(): void {
+    const { unconfirmed } = this.store.getState();
+    saveUnconfirmed(this.storage, this.centerId, this.pending ? [...unconfirmed, this.pending] : unconfirmed);
   }
 
   private placeStock(): void {
