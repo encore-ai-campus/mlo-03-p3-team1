@@ -266,8 +266,13 @@ prev=os.environ.get('PREV_SHA')
 commits=[head]
 if prev and prev!=head:
     commits=subprocess.check_output(['git','rev-list','--first-parent','--max-count=20',prev+'..'+head],text=True).split()
+# 쇼핑몰: Frontend + Shop + Blue/Green -> 색상 서버에 배포
+# 관리자: Frontend + Admin -> 두 서버에 배포 (색상 라벨 불필요)
+# 앱 라벨이 없으면 예전처럼 Frontend + Blue/Green일 때 쇼핑몰과 관리자를 모두 배포한다.
+# 결과: skip 또는 <색상|none>|<admin|noadmin>|<PR 번호>
 def select(prs):
     colors=set()
+    admin=False
     numbers=set()
     for pr in prs:
         if not pr.get('merged_at') or pr['base']['ref']!='main':
@@ -275,11 +280,21 @@ def select(prs):
         labels={label['name'] for label in pr['labels']}
         if chr(0x1F5A5)+chr(0xFE0F)+' Frontend' not in labels:
             continue
-        for label,color in [(chr(0x1F535)+' Blue','blue'),(chr(0x1F7E2)+' Green','green')]:
-            if label in labels:
-                colors.add(color)
-                numbers.add(int(pr['number']))
-    return ','.join(sorted(colors))+'|'+','.join('#'+str(i) for i in sorted(numbers)) if colors else 'skip'
+        found={color for label,color in [(chr(0x1F535)+' Blue','blue'),(chr(0x1F7E2)+' Green','green')] if label in labels}
+        shop=chr(0x1F6CD)+chr(0xFE0F)+' Shop' in labels
+        wants_admin=chr(0x1F6E0)+chr(0xFE0F)+' Admin' in labels
+        if not shop and not wants_admin:
+            shop=wants_admin=bool(found)
+        if shop and found:
+            colors|=found
+            numbers.add(int(pr['number']))
+        if wants_admin:
+            admin=True
+            numbers.add(int(pr['number']))
+    if not colors and not admin:
+        return 'skip'
+    return '|'.join([','.join(sorted(colors)) or 'none', 'admin' if admin else 'noadmin',
+                     ','.join('#'+str(i) for i in sorted(numbers))])
 prs=[]
 for sha in commits:
     req=urllib.request.Request('https://api.github.com/repos/encore-ai-campus/mlo-03-p3-team1/commits/'+sha+'/pulls',headers={'Accept':'application/vnd.github+json','User-Agent':'jenkins-omni-frontend'})
@@ -290,13 +305,21 @@ LABELS
 ''').trim()
                     if (decision == 'skip') {
                         env.COLORS = 'skip'
-                        currentBuild.description = 'Frontend + Blue/Green 라벨 없음 · 배포 생략'
+                        env.OMNI_SHOP = 'false'
+                        env.OMNI_ADMIN = 'false'
+                        currentBuild.description = 'Frontend 배포 라벨 없음 · 배포 생략'
                         echo 'No matching merged PR. Skipping build and deployment.'
                     } else {
                         def parts = decision.tokenize('|')
+                        if (parts.size() != 3 || !(parts[1] in ['admin', 'noadmin'])) { error("Invalid label decision: ${decision}") }
                         env.COLORS = parts[0]
-                        env.OMNI_SOURCE = "PR ${parts[1]}"
-                        currentBuild.description = "${env.OMNI_SOURCE} · ${env.COLORS} 배포 예정"
+                        env.OMNI_SHOP = parts[0] == 'none' ? 'false' : 'true'
+                        env.OMNI_ADMIN = parts[1] == 'admin' ? 'true' : 'false'
+                        env.OMNI_SOURCE = "PR ${parts[2]}"
+                        def apps = []
+                        if (env.OMNI_SHOP == 'true') { apps << "쇼핑몰 ${env.COLORS}" }
+                        if (env.OMNI_ADMIN == 'true') { apps << '관리자' }
+                        currentBuild.description = "${env.OMNI_SOURCE} · ${apps.join(', ')} 배포 예정"
                     }
                 }
             }
@@ -307,30 +330,39 @@ LABELS
                 sh '''
                     set -eu
                     . infra/jenkins/frontend/node_runtime.sh
-                    # 쇼핑몰(frontend/shop)과 관리자(frontend/admin)는 독립 앱이라 각자 설치·빌드한다.
+                    # 쇼핑몰(frontend/shop)과 관리자(frontend/admin)는 독립 앱이라 라벨로 고른 앱만 설치·빌드한다.
                     # 결과는 frontend/shop/dist(www)와 frontend/admin/dist(admin 호스트)다.
-                    cd frontend/shop
-                    npm ci
-                    node --test tests/storefront_startup.test.js
-                    (cd ../admin && npm ci && npm run build)
-                    npm run build
-                    test -s dist/index.html
-                    test ! -L dist
-                    test -z "$(find dist ! -type f ! -type d -print -quit)"
-                    echo "<!-- omni $RELEASE -->" >> dist/index.html
-                    test ! -e ../../omni-upload
-                    cp -R dist ../../omni-upload
-                    find ../../omni-upload -name .gitkeep -type f -delete
-                    mv ../../omni-upload/index.html "../../omni-upload/omni-$RELEASE.html"
+                    if [ "$OMNI_SHOP" = true ]; then (
+                        cd frontend/shop
+                        npm ci
+                        node --test tests/storefront_startup.test.js
+                        npm run build
+                        test -s dist/index.html
+                        test ! -L dist
+                        test -z "$(find dist ! -type f ! -type d -print -quit)"
+                        echo "<!-- omni $RELEASE -->" >> dist/index.html
+                        test ! -e ../../omni-upload
+                        cp -R dist ../../omni-upload
+                        find ../../omni-upload -name .gitkeep -type f -delete
+                        mv ../../omni-upload/index.html "../../omni-upload/omni-$RELEASE.html"
+                    ); fi
+                    if [ "$OMNI_ADMIN" = true ]; then (
+                        cd frontend/admin
+                        npm ci
+                        npm run build
+                    ); fi
                 '''
                 script {
-                    env.HTML_HASH = sh(script: 'sha256sum frontend/shop/dist/index.html | cut -d " " -f1', returnStdout: true).trim()
-                    if (!(env.RELEASE ==~ /[0-9a-f]{40}-[0-9]+/) || !(env.HTML_HASH ==~ /[0-9a-f]{64}/)) { error('Invalid release') }
+                    if (!(env.RELEASE ==~ /[0-9a-f]{40}-[0-9]+/)) { error('Invalid release') }
+                    if (env.OMNI_SHOP == 'true') {
+                        env.HTML_HASH = sh(script: 'sha256sum frontend/shop/dist/index.html | cut -d " " -f1', returnStdout: true).trim()
+                        if (!(env.HTML_HASH ==~ /[0-9a-f]{64}/)) { error('Invalid release') }
+                    }
                 }
             }
         }
         stage('Deploy admin') {
-            when { expression { env.COLORS != 'skip' } }
+            when { expression { env.OMNI_ADMIN == 'true' } }
             steps {
                 script {
                     ha('inspect','none')
@@ -341,7 +373,7 @@ LABELS
             }
         }
         stage('Deploy labelled servers') {
-            when { expression { env.COLORS != 'skip' } }
+            when { expression { env.OMNI_SHOP == 'true' } }
             steps {
                 script {
                     ha('inspect','none')
@@ -433,7 +465,10 @@ OMNI_DEPLOY
                         }
                         if (!live && completed.size() == 0) {
                             stage("Switch to ${color} with rollback") {
-                                sh 'bash infra/jenkins/frontend/check_admin.sh frontend/admin/dist/index.html'
+                                // 이번 빌드에서 관리자도 배포했을 때만 관리자 버전을 다시 확인한다.
+                                if (env.OMNI_ADMIN == 'true') {
+                                    sh 'bash infra/jenkins/frontend/check_admin.sh frontend/admin/dist/index.html'
+                                }
                                 ha('switch',env.TARGET_IP)
                                 echo "Verified HTTPS www.omni.o-r.kr -> ${env.DEST} ${env.RELEASE}"
                             }

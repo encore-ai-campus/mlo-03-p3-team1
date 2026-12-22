@@ -109,13 +109,21 @@ def notify(String file, String result, boolean sendFails = false) {
 }
 
 assert simulate('skip','blue') == []
-assert simulate('green|#60','blue') == ['build','admin-blue','admin-green','verify','www-green']
-assert simulate('blue|#60','blue') == ['build','admin-blue','admin-green','verify','www-blue','verify','switch']
-assert simulate('blue,green|#60','green') == ['build','admin-green','admin-blue','verify','www-green','verify','switch','www-blue']
-assert simulate('blue|#60','blue','admin-blue') == ['build','admin-blue']
-assert simulate('blue|#60','blue','admin-green') == ['build','admin-blue','admin-green']
-assert simulate('blue|#60','blue','verify') == ['build','admin-blue','admin-green','verify']
-assert simulate('blue|#60','blue','recheck') == ['build','admin-blue','admin-green','verify','www-blue','verify']
-assert simulate('blue|#60','unknown','Unexpected HAProxy state') == ['build']
+// 앱 라벨 없음(예전 방식): 관리자 + 쇼핑몰
+assert simulate('green|admin|#60','blue') == ['build','admin-blue','admin-green','verify','www-green']
+assert simulate('blue|admin|#60','blue') == ['build','admin-blue','admin-green','verify','www-blue','verify','switch']
+assert simulate('blue,green|admin|#60','green') == ['build','admin-green','admin-blue','verify','www-green','verify','switch','www-blue']
+assert simulate('blue|admin|#60','blue','admin-blue') == ['build','admin-blue']
+assert simulate('blue|admin|#60','blue','admin-green') == ['build','admin-blue','admin-green']
+assert simulate('blue|admin|#60','blue','verify') == ['build','admin-blue','admin-green','verify']
+assert simulate('blue|admin|#60','blue','recheck') == ['build','admin-blue','admin-green','verify','www-blue','verify']
+assert simulate('blue|admin|#60','unknown','Unexpected HAProxy state') == ['build']
+// Shop만: 관리자 배포와 관리자 버전 확인 없이 쇼핑몰만
+assert simulate('blue|noadmin|#60','blue') == ['build','www-blue','switch']
+assert simulate('blue,green|noadmin|#60','green') == ['build','www-green','switch','www-blue']
+assert simulate('green|noadmin|#60','blue') == ['build','www-green']
+// Admin만: 쇼핑몰 배포·트래픽 전환 없음
+assert simulate('none|admin|#60','blue') == ['build','admin-blue','admin-green','verify']
+assert simulate('none|admin|#60','green') == ['build','admin-green','admin-blue','verify']
 assert simulate('','green','',true) == ['build','admin-green','admin-blue']
 println 'Pipeline simulations passed'
