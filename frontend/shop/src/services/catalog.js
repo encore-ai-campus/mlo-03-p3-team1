@@ -1,0 +1,193 @@
+import network from '../data/store_locations.json' with {type:'json'}
+
+export const storeRegions = ['서울', '인천', '경기', '강원', '충청', '전라', '경상', '제주']
+const networkRegions = {2:'강원', 3:'전라', 4:'경상', 5:'충청', 6:'제주'}
+
+function storeRegion(area, code, name) {
+  if (area !== 1) return networkRegions[area]
+  if (name.startsWith('서울 ') || code === 'ST-01') return '서울'
+  return name.startsWith('인천 ') ? '인천' : '경기'
+}
+
+export const storeList = network.places
+  .filter(([, code]) => code.startsWith('ST-'))
+  .map(([area, code, name, lon, lat]) => {
+    const region = storeRegion(area, code, name)
+    return {
+      i: Number(code.slice(3)), name, code, lat, lon, region,
+      city: region === '경기' ? name.split(' ')[0] + '시' : '',
+    }
+  })
+  .sort((a, b) => a.i - b.i)
+export const gyeonggiCities = [...new Set(storeList.filter(store => store.city).map(store => store.city))]
+  .sort((a, b) => a.localeCompare(b, 'ko'))
+export const stations = Object.fromEntries(storeList.map(({i, name, lat, lon}) => [i, [name, lat, lon]]))
+export const stores = Object.fromEntries(storeList.map(({i, name}) => [i, name]))
+export function quantity(productId, storeId) {
+  // 상품과 매장 코드로 고정된 모의 수량을 계산한다. 실제 재고 원장은 변경하지 않는다.
+  const seed = Math.imul(productId, 2654435761) ^ Math.imul(storeId, 1597334677)
+  return ((seed ^ (seed >>> 16)) >>> 0) % 31
+}
+
+// 만족도(0~100%)를 5점 만점 별점으로 바꾼다. 값이 없으면 null이라 화면에서 숨긴다.
+export function ratingScore(product) {
+  const pct = Number(product?.rating)
+  return product?.rating != null && Number.isFinite(pct) && pct > 0 ? Math.round(pct / 2) / 10 : null
+}
+
+// 상품 혜택 배지. 세일은 할인율로 이미 보이고, 오늘드림은 이 쇼핑몰에 없는 배송 서비스라 표시하지 않는다.
+const BENEFIT_BADGES = ['쿠폰', '증정']
+export function benefitBadges(product) {
+  const flags = (product?.flags || '').split(',').map(flag => flag.trim())
+  return BENEFIT_BADGES.filter(badge => flags.includes(badge))
+}
+
+// 온라인 재고(product_stock)로 한 번에 주문할 수 있는 최대 수량. 품절이면 0이다.
+// 배포 전환 중 이전 백엔드가 재고를 보내지 않으면 기존처럼 상품별 최대 20개까지 허용한다.
+export function buyLimit(product) {
+  return Number.isInteger(product?.stock) ? Math.min(20, Math.max(0, product.stock)) : 20
+}
+
+// 최신 온라인 재고 일괄 조회. API는 요청당 상품 100개까지 받으므로 100개씩 나눠 최대 3개 요청만 동시에 보낸다.
+const STOCK_BATCH = 100
+const STOCK_CONCURRENCY = 3
+
+async function fetchStockBatch(ids) {
+  try {
+    const response = await fetch('/api/v1/user/products/stock?ids=' + ids.join(','), {cache: 'no-store'})
+    if (!response.ok) return {}
+    const data = (await response.json()).data || {}
+    return Object.fromEntries(Object.entries(data).map(([id, stock]) => [Number(id), stock])
+      .filter(([, stock]) => Number.isInteger(stock)))
+  } catch {
+    return {}
+  }
+}
+
+// 상품 ID별 최신 재고를 받아 합친다. 실패한 묶음의 상품은 결과에서 빠지므로 화면은 기존 표시를 유지한다.
+export async function fetchStock(ids) {
+  const unique = [...new Set(ids.map(Number))].filter(id => Number.isInteger(id) && id > 0)
+  const batches = []
+  for (let i = 0; i < unique.length; i += STOCK_BATCH) batches.push(unique.slice(i, i + STOCK_BATCH))
+  const result = {}
+  let next = 0
+  async function worker() {
+    while (next < batches.length) Object.assign(result, await fetchStockBatch(batches[next++]))
+  }
+  await Promise.all(Array.from({length: Math.min(STOCK_CONCURRENCY, batches.length)}, worker))
+  return result
+}
+
+// 상품별 재고 요청 순번. 상세 조회와 일괄 조회가 함께 쓴다.
+// 응답은 그 상품의 가장 최근 요청에서 온 것일 때만 반영해, 늦게 도착한 이전 응답이 최신 재고를 덮어쓰지 않게 한다.
+export function createStockTracker() {
+  const latest = new Map()
+  let sequence = 0
+  return {
+    begin(ids) {
+      const ticket = {sequence: ++sequence, ids: new Set(ids.map(Number))}
+      for (const id of ticket.ids) latest.set(id, ticket.sequence)
+      return ticket
+    },
+    apply(target, ticket, results) {
+      for (const [key, stock] of Object.entries(results)) {
+        const id = Number(key)
+        if (ticket.ids.has(id) && latest.get(id) === ticket.sequence) target[id] = stock
+      }
+    },
+  }
+}
+
+export function nearestStores({lat, lon}, productId) {
+  return closestStores({lat, lon}, storeList, store =>
+    productId === undefined ? null : quantity(productId, store.i))
+}
+
+export function closestStores({lat, lon}, branches, getStock = () => null) {
+  const radians = Math.PI / 180
+  return branches.map(store => {
+    const stock = getStock(store)
+    const latHalf = Math.sin((store.lat - lat) * radians / 2)
+    const lonHalf = Math.sin((store.lon - lon) * radians / 2)
+    const arc = latHalf ** 2 + Math.cos(lat * radians) * Math.cos(store.lat * radians) * lonHalf ** 2
+    const distance = 6371 * 2 * Math.asin(Math.sqrt(Math.min(1, arc)))
+    return {...store, stock, distance}
+  }).filter(store => store.stock !== 0)
+    .sort((a, b) => a.distance - b.distance || a.code.localeCompare(b.code, 'en', {numeric: true}))
+    .slice(0, 3)
+}
+// 기능을 보완하기 전까지 잠시 닫아 둔 메뉴. 화면에서 숨기고, 예전 주소로 들어와도 열리지 않는다.
+// 다시 열려면 이 목록에서 이름만 빼면 된다. (목록 화면: 랭킹·신상품·세일, 추천: 뷰티 추천)
+export const pausedMenus = new Set(['랭킹', '신상품', '세일', '뷰티 추천'])
+
+// 홈 배너. 마지막 값이 닫힌 메뉴(세일)인 배너는 그 메뉴를 다시 열 때까지 보이지 않는다.
+export const campaigns = [
+  ['pink','엄니도영 PICK','뷰티 베스트전','오늘의 세일','할인 중인 상품을 한눈에','세일'],
+  ['water','SKIN CARE','피부에 차오르는','깊은 수분감','나에게 맞는 보습 아이템 찾기','보습'],
+  ['gloss','MAKE UP','입술 위에 더하는','맑은 빛','촉촉하게 빛나는 립 컬러','립'],
+].filter(campaign => !pausedMenus.has(campaign[5]))
+export const products = []
+export const categories = []
+export const byId = Object.create(null)
+const normalize = s => s.toLowerCase().replaceAll(' ', '')
+
+const children = new Map()
+
+// 서버 상품 행과 진열 분류(분류 ID → 진열 순위)로 화면용 상품 객체를 만든다. 모르는 분류의 상품은 null.
+function buildProduct(p, positions) {
+  const primary = children.get(p.category)
+  if (!primary) return null
+  positions = new Map(positions)
+  if (!positions.has(p.category)) positions.set(p.category, 99999)
+  const paths = [...positions].filter(([id])=>children.has(id))
+    .map(([id,rank])=>({...children.get(id),rank}))
+  let backgroundImage = 'none'
+  if (p.image && /^https:\/\/image\.oliveyoung\.co\.kr\//.test(p.image))
+    backgroundImage = 'url("' + encodeURI(p.image) + '")'
+  const {links: _links, ...fields} = p
+  return {...fields, ...primary, paths,
+    sale: p.list ? Math.max(0, Math.round(100*(1-p.price/p.list))) : 0,
+    photo:{backgroundImage,backgroundSize:'contain',backgroundPosition:'center',backgroundRepeat:'no-repeat'},
+    keywords:normalize([p.brand,p.name,...paths.flatMap(c=>[categories[c.group].name,c.sub])].join(' '))}
+}
+
+export function installCatalog(data) {
+  const groups = data.categories.filter(c => c.parent == null)
+  children.clear()
+  groups.forEach((g, group) => {
+    g.subs = data.categories.filter(c => c.parent === g.id).map(c => {
+      children.set(c.id, {group, sub:c.name})
+      return c.name
+    })
+  })
+  categories.splice(0,categories.length,...groups)
+  const links = new Map()
+  for (const {id,category,position} of data.links) {
+    if (!links.has(id)) links.set(id, new Map())
+    links.get(id).set(category, position)
+  }
+  const items = data.products.map(p => {
+    const item = buildProduct(p, links.get(p.id) || [])
+    if (!item) throw Error('상품 분류를 확인해 주세요.')
+    return item
+  })
+  if (!items.length) throw Error('등록된 상품이 없습니다.')
+  products.splice(0,products.length,...items)
+  for (const id in byId) delete byId[id]
+  for (const p of items) byId[p.id]=p
+}
+
+// 검색 API가 보낸 최신 상품 정보(links 포함)를 화면용 상품 객체로 바꿔 돌려준다.
+// 이미 아는 상품은 같은 객체를 최신 값으로 갱신하고, 첫 화면 이후 추가된 상품은 목록에 더한다.
+// 그래서 장바구니·찜·상품 상세처럼 byId를 쓰는 화면도 검색 후에는 최신 정보를 쓴다.
+export function rememberProducts(rows = []) {
+  return rows.map(row => {
+    // 배포 전환 중 이전 백엔드가 상품 ID만 보내도 받아둔 상품으로 표시한다.
+    if (typeof row === 'number') return byId[row]
+    const item = buildProduct(row, (row.links || []).map(l => [l.category, l.position]))
+    if (!item) return null
+    if (byId[item.id]) return Object.assign(byId[item.id], item)
+    products.push(item)
+    return byId[item.id] = item
+  }).filter(Boolean)
+}

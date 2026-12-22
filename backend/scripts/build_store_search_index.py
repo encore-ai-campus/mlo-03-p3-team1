@@ -4,7 +4,7 @@ from pathlib import Path
 
 def main():
     root = Path(__file__).resolve().parents[2]
-    network_path = root / "frontend/src/admin/network/network.json"
+    network_path = root / "frontend/shop/src/data/store_locations.json"
     output_path = root / "backend/app/services/user/store_search.json"
     regions = {2: "강원", 3: "전라", 4: "경상", 5: "충청", 6: "제주"}
     entries = []

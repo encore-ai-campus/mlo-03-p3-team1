@@ -38,7 +38,7 @@
 }
 ```
 
-화면은 `rememberProducts()`(`frontend/src/stores/services/catalog.js`)로 응답을 화면용 상품 객체로 바꿔 그대로 표시합니다.
+화면은 `rememberProducts()`(`frontend/shop/src/services/catalog.js`)로 응답을 화면용 상품 객체로 바꿔 그대로 표시합니다.
 이미 받아둔 상품은 최신 값으로 갱신하고, 첫 화면 이후 추가된 상품은 목록에 더하므로 장바구니·찜·상품 상세에서도 검색 후 최신 정보를 씁니다.
 
 ## 검색 규칙

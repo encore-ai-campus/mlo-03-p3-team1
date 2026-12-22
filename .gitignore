@@ -268,8 +268,8 @@ __pycache__/
 build/
 develop-eggs/
 dist/
-frontend/dist_user/
-frontend/dist_admin/
+frontend/shop/dist/
+frontend/admin/dist/
 downloads/
 eggs/
 .eggs/
