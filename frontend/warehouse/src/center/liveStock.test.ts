@@ -18,7 +18,7 @@ class FakeLedger {
   readonly stockOf: Record<string, Record<string, number>>;
   posts = 0;
   /** Runs before a call answers. */
-  before: (call: 'stock' | 'change') => Promise<void> | void = () => undefined;
+  before: (call: 'stock' | 'change' | 'movements') => Promise<void> | void = () => undefined;
   constructor() {
     const products = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [String(1001 + i), 200 - i]));
     this.stockOf = { 'DC-01': { ...products }, 'DC-04': { ...products } };
@@ -36,7 +36,10 @@ class FakeLedger {
         await this.before('stock');
         return rows;
       },
-      movements: async () => [],
+      movements: async () => {
+        await this.before('movements');
+        return [];
+      },
       catalog: async () => [{ sku: '9999', name: '품절 상품', brand: 'B', categoryId: 501 }],
       receive: (id: string, lines: LedgerLine[]) => change([[id, 1]], lines),
       transfer: (from: string, to: string, lines: LedgerLine[]) => change([[from, -1], [to, 1]], lines),
@@ -159,6 +162,72 @@ describe('live stock', () => {
     expect(c.live.store.getState().busy).toBe(false);
   });
 
+  it('keeps a request with an unknown outcome until the movements were read after it', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01', 0);
+    const state = () => c.live.store.getState();
+    let offline = true;
+    w.ledger.before = (call) => {
+      if (offline && call !== 'stock') throw new LedgerError('재고 서버에 연결하지 못했어요.', true);
+    };
+    expect(await c.live.requestOutbound(c.ops, 'DC-04', { sku: SKU, boxes: 2 })).toMatchObject({ unconfirmed: true });
+    await c.live.loadMovements();
+    expect(state().unconfirmed).toMatchObject([{ to: 'DC-04', name: '상품1001', line: { sku: SKU, boxes: 2 }, checkable: false }]);
+    const [{ id }] = state().unconfirmed;
+    c.live.confirmChecked(id);
+    expect(state().unconfirmed).toHaveLength(1);
+    offline = false;
+    await c.live.loadMovements();
+    expect(state().unconfirmed).toMatchObject([{ checkable: true }]);
+    c.live.confirmChecked(id);
+    expect(state().unconfirmed).toEqual([]);
+  });
+
+  it('does not let movements read before a request confirm it', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01', 0);
+    const answers: (() => void)[] = [];
+    w.ledger.before = (call) => {
+      if (call === 'movements') return new Promise<void>((r) => answers.push(r));
+      if (call === 'change') throw new LedgerError('재고 서버에 연결하지 못했어요.', true);
+    };
+    const old = c.live.loadMovements();
+    await c.live.requestInbound(c.ops, { sku: SKU, boxes: 1 });
+    answers[0]();
+    await old;
+    expect(c.live.store.getState().unconfirmed).toMatchObject([{ to: null, checkable: false }]);
+  });
+
+  it('warns when the ledger changed but no truck could be made', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01', 0);
+    w.ledger.before = (call) => {
+      if (call === 'change') c.wms.setState({ inventory: {} }); // carried off meanwhile
+    };
+    const result = await c.live.requestOutbound(c.ops, 'DC-04', { sku: SKU, boxes: 2 });
+    expect(result).toMatchObject({ unconfirmed: true, refusal: expect.stringContaining('다시 등록하지 말고') });
+    expect(w.ledger.stockOf['DC-01'][SKU]).toBe(160);
+    expect(w.link.list()).toEqual([]);
+    expect(c.live.store.getState().unconfirmed).toHaveLength(1);
+  });
+
+  it('reports stock and movement refreshes separately', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01', 0);
+    const start = w.clock.t;
+    let broken = 'stock';
+    w.ledger.before = (call) => {
+      if (call === broken) throw new LedgerError('재고 서버에 연결하지 못했어요.', true);
+    };
+    w.clock.t += 60;
+    await Promise.all([c.live.sync(), c.live.loadMovements()]);
+    expect(c.live.store.getState()).toMatchObject({ stockError: '재고 서버에 연결하지 못했어요.', stockSyncedAt: start, movementError: null, movementsSyncedAt: start + 60 });
+    broken = 'movements';
+    w.clock.t += 60;
+    await Promise.all([c.live.sync(), c.live.loadMovements()]);
+    expect(c.live.store.getState()).toMatchObject({ stockError: null, stockSyncedAt: start + 120, movementError: '재고 서버에 연결하지 못했어요.', movementsSyncedAt: start + 60 });
+  });
+
   it('registers a double click once and drops a stock answer from before the request', async () => {
     const w = world();
     const c = await open(w, 'DC-01', 0);
@@ -182,7 +251,7 @@ describe('live stock', () => {
       throw new LedgerError('재고 서버에 연결하지 못했어요.', true);
     };
     await c.live.sync();
-    expect(c.live.store.getState().error).toBe('재고 서버에 연결하지 못했어요.');
+    expect(c.live.store.getState().stockError).toBe('재고 서버에 연결하지 못했어요.');
     expect(c.units(SKU)).toBe(200);
   });
 });

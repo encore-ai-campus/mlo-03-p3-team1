@@ -20,22 +20,43 @@ export interface LiveState {
   /** Every product of the shop; empty when the catalog could not be read. */
   catalog: Record<string, CatalogItem>;
   movements: Movement[];
-  syncedAt: number | null;
-  /** Why the latest refresh failed; the shown stock is then from `syncedAt`. */
-  error: string | null;
+  /** Latest successful refresh of the stock, and why a later one failed. */
+  stockSyncedAt: number | null;
+  stockError: string | null;
+  /** The same for the movements: the two are read separately. */
+  movementsSyncedAt: number | null;
+  movementError: string | null;
+  /** Requests to check against the movements before anyone registers them again. */
+  unconfirmed: UnconfirmedRequest[];
   /** A receipt or transfer is being registered. */
   busy: boolean;
 }
 
-export type RequestResult = { transfer: Transfer } | { refusal: string };
+/** A request without a truck that did, or may have, changed the ledger. */
+export interface UnconfirmedRequest {
+  id: number;
+  at: number;
+  /** Destination center; null for a receipt. */
+  to: string | null;
+  name: string;
+  line: TransferLine;
+  message: string;
+  /** The movements were read after the request: it can be checked now. */
+  checkable: boolean;
+}
+
+/** `unconfirmed`: the refusal is also kept in the store until the user has checked it. */
+export type RequestResult = { transfer: Transfer } | { refusal: string; unconfirmed?: true };
 
 /** Shop categories (category_id = main category number × 100) → packing and color of the 3D goods. */
 const CATEGORY: Record<number, ProductCategory> = { 1: 'SKINCARE', 2: 'SKINCARE', 3: 'CLEANSING', 4: 'SUNCARE', 5: 'MAKEUP', 6: 'MAKEUP', 7: 'SKINCARE', 8: 'MAKEUP', 9: 'HAIRCARE', 10: 'BODYCARE', 11: 'BODYCARE' };
 
 export class LiveStock {
-  readonly store = createStore<LiveState>()(() => ({ items: {}, catalog: {}, movements: [], syncedAt: null, error: null, busy: false }));
+  readonly store = createStore<LiveState>()(() => ({ items: {}, catalog: {}, movements: [], stockSyncedAt: null, stockError: null, movementsSyncedAt: null, movementError: null, unconfirmed: [], busy: false }));
   /** Grows with every ledger change of this tab: a stock answer from before one is outdated. */
   private epoch = 0;
+  private movementReads = 0;
+  private unconfirmedCount = 0;
 
   constructor(
     readonly centerId: string,
@@ -53,7 +74,8 @@ export class LiveStock {
       // Only adds colors and products the center has none of: the center runs without it.
       this.api.catalog().catch(() => []),
     ]);
-    this.store.setState({ items: bySku(items), movements, catalog: bySku(catalog), syncedAt: this.now() });
+    const now = this.now();
+    this.store.setState({ items: bySku(items), movements, catalog: bySku(catalog), stockSyncedAt: now, movementsSyncedAt: now });
   }
 
   /** Fills the racks. Call after the saved work queues were restored. */
@@ -73,19 +95,33 @@ export class LiveStock {
       const items = await this.api.stock(this.centerId);
       // Requested meanwhile, here or in another tab: this answer may miss it. The next one will not.
       if (epoch !== this.epoch || trucks !== this.truckIds()) return;
-      this.store.setState({ items: bySku(items), syncedAt: this.now(), error: null });
+      this.store.setState({ items: bySku(items), stockSyncedAt: this.now(), stockError: null });
       this.placeStock();
     } catch (err) {
-      this.store.setState({ error: messageOf(err) });
+      this.store.setState({ stockError: messageOf(err) });
     }
   }
 
   async loadMovements(): Promise<void> {
+    const read = (this.movementReads += 1);
+    const asked = new Set(this.store.getState().unconfirmed.map((u) => u.id));
     try {
-      this.store.setState({ movements: await this.api.movements(this.centerId), error: null });
+      const movements = await this.api.movements(this.centerId);
+      if (read !== this.movementReads) return; // a later read is on its way
+      this.store.setState((s) => ({
+        movements,
+        movementsSyncedAt: this.now(),
+        movementError: null,
+        unconfirmed: s.unconfirmed.map((u) => (asked.has(u.id) ? { ...u, checkable: true } : u)),
+      }));
     } catch (err) {
-      this.store.setState({ error: messageOf(err) });
+      if (read === this.movementReads) this.store.setState({ movementError: messageOf(err) });
     }
+  }
+
+  /** The user compared the request with the movements. */
+  confirmChecked(id: number): void {
+    this.store.setState((s) => ({ unconfirmed: s.unconfirmed.filter((u) => u.id !== id || !u.checkable) }));
   }
 
   /** Puts one more product on the racks. */
@@ -96,6 +132,8 @@ export class LiveStock {
 
   requestInbound(ops: CenterOperations, line: TransferLine): Promise<RequestResult> {
     return this.register(
+      null,
+      line,
       () => this.api.receive(this.centerId, [toUnits(line)]),
       () => ({ transfer: ops.requestInbound([line]) }),
     );
@@ -105,12 +143,14 @@ export class LiveStock {
     const available = ops.availableBoxes(line.sku);
     if (available < line.boxes) return { refusal: `재고 부족 · 보관 랙에 ${available}박스만 있어요.` };
     return this.register(
+      to,
+      line,
       () => this.api.transfer(this.centerId, to, [toUnits(line)]),
       () => ops.requestOutbound(to, [line]),
     );
   }
 
-  private async register(change: () => Promise<StockAfter[]>, sendTruck: () => RequestResult): Promise<RequestResult> {
+  private async register(to: string | null, line: TransferLine, change: () => Promise<StockAfter[]>, sendTruck: () => RequestResult): Promise<RequestResult> {
     if (this.store.getState().busy) return { refusal: '앞선 등록을 처리하고 있어요.' };
     this.epoch += 1;
     this.store.setState({ busy: true });
@@ -123,16 +163,24 @@ export class LiveStock {
       }
       this.store.setState({ items });
       result = sendTruck();
+      // The ledger has changed all the same: registering again would change it twice.
+      if ('refusal' in result) result = this.keepUnconfirmed(to, line, `재고에는 반영됐지만 트럭을 만들지 못했어요. 다시 등록하지 말고 입출고 이력을 확인하세요. (${result.refusal})`);
       this.placeStock();
     } catch (err) {
       const unsure = !(err instanceof LedgerError) || err.uncertain;
-      result = { refusal: unsure ? `${messageOf(err)} 재고에 반영됐을 수 있으니 입출고 이력을 확인한 뒤 다시 등록하세요.` : messageOf(err) };
+      result = unsure ? this.keepUnconfirmed(to, line, `${messageOf(err)} 재고에 반영됐을 수 있으니 입출고 이력을 확인한 뒤 다시 등록하세요.`) : { refusal: messageOf(err) };
     }
     this.epoch += 1;
     this.store.setState({ busy: false });
     if ('refusal' in result) void this.sync();
     void this.loadMovements();
     return result;
+  }
+
+  private keepUnconfirmed(to: string | null, line: TransferLine, message: string): RequestResult {
+    const request: UnconfirmedRequest = { id: (this.unconfirmedCount += 1), at: this.now(), to, name: this.describe(line.sku).name, line, message, checkable: false };
+    this.store.setState((s) => ({ unconfirmed: [...s.unconfirmed, request] }));
+    return { refusal: message, unconfirmed: true };
   }
 
   private placeStock(): void {

@@ -8,7 +8,7 @@ import type { LiveStock } from '../../center/liveStock';
 import { config } from '../../config';
 import { localWms } from '../../mock/localWms';
 import { useGameStore } from '../../state/gameStore';
-import { SyncNote } from './StockViews';
+import { SyncNote, UnconfirmedNote, UnconfirmedRequests } from './StockViews';
 
 const MAX_BOXES = 12;
 
@@ -56,6 +56,7 @@ function Card({ ops }: { ops: CenterOperations }) {
         <span className="badge badge-live">{ops.center.id}</span>
       </div>
       <SyncNote />
+      <UnconfirmedNote />
       {open.length === 0 && <div className="small muted">오가는 트럭이 없어요. F › 입고·출고에서 등록하세요.</div>}
       {open.slice(0, 5).map((t) => {
         const r = describe(t, ops.center.id);
@@ -110,7 +111,8 @@ function Desk({ ops, live }: { ops: CenterOperations; live: LiveStock }) {
     const toast = useGameStore.getState().toast;
     const line = { sku, boxes };
     const result = outbound ? await live.requestOutbound(ops, to, line) : await live.requestInbound(ops, line);
-    setRefusal('refusal' in result ? result.refusal : null);
+    // An unconfirmed one is shown from the store: it must outlive this form.
+    setRefusal('refusal' in result && !result.unconfirmed ? result.refusal : null);
     if ('refusal' in result) return;
     toast(`${result.transfer.id} ${outbound ? `출고 등록 · ${placeName(to)}행 ${boxes}박스` : `입고 등록 · ${boxes}박스가 곧 도착해요.`}`, 'success');
   };
@@ -118,6 +120,7 @@ function Desk({ ops, live }: { ops: CenterOperations; live: LiveStock }) {
   return (
     <div className="pda-section">
       <div className="pda-note">등록하면 <b>실제 재고</b>에 바로 반영되고 쇼핑몰 주문 가능 수량도 바뀌어요. 1박스는 {BOX_UNITS}개예요. 목록에 없는 상품은 ‘센터 재고’에서 먼저 랙에 진열하세요.</div>
+      <UnconfirmedRequests live={live} />
       <form className="pda-card transfer-form" onSubmit={submit}>
         <div className="kind-buttons" role="group" aria-label="구분">
           <button type="button" className={outbound ? '' : 'on'} aria-pressed={!outbound} onClick={() => setOutbound(false)}>

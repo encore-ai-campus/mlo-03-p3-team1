@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useStore } from 'zustand';
 import { getLiveStock } from '../../center';
+import { placeName } from '../../center/centers';
+import { BOX_UNITS } from '../../center/link';
 import type { LiveStock } from '../../center/liveStock';
 import { localWms } from '../../mock/localWms';
+import { useGameStore } from '../../state/gameStore';
 
 const MAX_ROWS = 40;
 const count = (n: number) => n.toLocaleString('ko-KR');
+const clockTime = (seconds: number | null) => (seconds ? new Date(seconds * 1000).toLocaleTimeString('ko-KR') : '-');
 
 /** How fresh the stock on screen is. */
 export function SyncNote() {
@@ -14,16 +18,61 @@ export function SyncNote() {
 }
 
 function Sync({ live }: { live: LiveStock }) {
-  const syncedAt = useStore(live.store, (s) => s.syncedAt);
-  const error = useStore(live.store, (s) => s.error);
-  const time = syncedAt ? new Date(syncedAt * 1000).toLocaleTimeString('ko-KR') : '-';
+  const syncedAt = useStore(live.store, (s) => s.stockSyncedAt);
+  const error = useStore(live.store, (s) => s.stockError);
+  return <Freshness label="재고" fresh="실제 재고" syncedAt={syncedAt} error={error} />;
+}
+
+function Freshness({ label, fresh, syncedAt, error }: { label: string; fresh: string; syncedAt: number | null; error: string | null }) {
   return error ? (
     <div className="small warn-text" role="status">
-      ⚠ 재고 갱신 실패: {error} ({time} 기준)
+      ⚠ {label} 갱신 실패: {error} ({clockTime(syncedAt)} 기준)
     </div>
   ) : (
-    <div className="small muted">실제 재고 · {time} 기준</div>
+    <div className="small muted">
+      {fresh} · {clockTime(syncedAt)} 기준
+    </div>
   );
+}
+
+/** HUD line: stays while a request waits to be checked, also with the PDA closed. */
+export function UnconfirmedNote() {
+  const live = getLiveStock();
+  return live ? <UnconfirmedCount live={live} /> : null;
+}
+
+function UnconfirmedCount({ live }: { live: LiveStock }) {
+  const waiting = useStore(live.store, (s) => s.unconfirmed.length);
+  return waiting ? (
+    <div className="small warn-text" role="alert">
+      ⚠ 확인이 필요한 등록 {waiting}건 · F › 입출고 이력
+    </div>
+  ) : null;
+}
+
+/** Requests to check before registering again. They are confirmed next to the movements (`confirmable`). */
+export function UnconfirmedRequests({ live, confirmable = false }: { live: LiveStock; confirmable?: boolean }) {
+  const requests = useStore(live.store, (s) => s.unconfirmed);
+  const setTab = useGameStore((s) => s.setPdaTab);
+  return requests.map((r) => (
+    <div key={r.id} className="pda-card" role="alert">
+      <strong>
+        ⚠ {r.to ? `출고 · ${placeName(r.to)}행` : '입고'} · {r.name} {r.line.boxes}박스({count(r.line.boxes * BOX_UNITS)}개)
+      </strong>
+      <div className="small warn-text">
+        {clockTime(r.at)} 등록 · {r.message}
+      </div>
+      {confirmable ? (
+        <button className="pda-button" disabled={!r.checkable} onClick={() => live.confirmChecked(r.id)}>
+          {r.checkable ? '아래 이력에서 확인했어요' : '이력을 새로고침해야 확인할 수 있어요'}
+        </button>
+      ) : (
+        <button className="pda-button" onClick={() => setTab('movements')}>
+          입출고 이력 확인하기
+        </button>
+      )}
+    </div>
+  ));
 }
 
 /** PDA tab: the whole ledger stock of the center, on the racks or not. */
@@ -94,13 +143,16 @@ export function MovementLog() {
 
 function Movements({ live }: { live: LiveStock }) {
   const movements = useStore(live.store, (s) => s.movements);
+  const syncedAt = useStore(live.store, (s) => s.movementsSyncedAt);
+  const error = useStore(live.store, (s) => s.movementError);
   useEffect(() => void live.loadMovements(), [live]);
   return (
     <div className="pda-section">
       <button className="pda-button" onClick={() => void live.loadMovements()}>
         새로고침
       </button>
-      <SyncNote />
+      <Freshness label="이력" fresh="입출고 이력" syncedAt={syncedAt} error={error} />
+      <UnconfirmedRequests live={live} confirmable />
       {movements.length === 0 && <div className="muted small">기록된 입출고가 없어요.</div>}
       {movements.map((m) => (
         <div key={m.id} className="pda-card">
