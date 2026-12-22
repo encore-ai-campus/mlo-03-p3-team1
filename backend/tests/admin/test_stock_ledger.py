@@ -8,8 +8,10 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.core.exceptions import ConflictException, InvalidRequestException
-from app.repositories.inventory_repository import REASONS, change_stock
-from scripts.rebalance_stock import CENTERS, capacity, plan
+from app.repositories.inventory_repository import (
+    REASONS, change_stock, pick_center, region_of, restore_order, ship_order,
+)
+from scripts.rebalance_stock import CENTERS, MISMATCH, capacity, plan
 
 SQL = Path(__file__).resolve().parents[2] / "sql/modules/stock_movement.sql"
 
@@ -126,3 +128,106 @@ def test_plan_requires_centers_in_every_region():
 def test_capacity_keeps_mock_fill_rates():
     result = capacity(Counter({"A": 650, "B": 0}), ["A", "B"])
     assert result == {"A": 684, "B": 1}  # A는 첫 거점이라 95% 적재율
+
+
+# ---- 2단계: 주문 출고와 취소·반품 복구 ----
+
+@pytest.fixture
+def shop(tmp_path):
+    # 권역 1(수도권)에 중앙·지역 물류센터와 매장, 권역 4(영남)에 중앙 물류센터를 둔다.
+    engine = create_engine(f"sqlite:///{tmp_path / 'shop.db'}")
+    with engine.begin() as c:
+        for sql in [
+            "CREATE TABLE warehouse (warehouse_id PRIMARY KEY, region_id, facility_type)",
+            """INSERT INTO warehouse VALUES ('DC-1',1,'중앙 물류센터'),('RC-1',1,'지역 물류센터'),
+                   ('ST-1',1,'오프라인 매장'),('DC-4',4,'중앙 물류센터')""",
+            "CREATE TABLE products (product_id PRIMARY KEY, product_name)",
+            "INSERT INTO products VALUES (1,'독도 크림'),(2,'수분 토너')",
+            "CREATE TABLE product_stock (product_id PRIMARY KEY, quantity)",
+            "INSERT INTO product_stock VALUES (1, 115), (2, 13)",
+            "CREATE TABLE warehouse_stock (warehouse_id, product_id, quantity, PRIMARY KEY (warehouse_id, product_id))",
+            """INSERT INTO warehouse_stock VALUES ('DC-1',1,2),('RC-1',1,5),('RC-1',2,1),('ST-1',1,100),
+                   ('DC-4',1,8),('DC-4',2,12)""",
+            """CREATE TABLE stock_movements (movement_id INTEGER PRIMARY KEY, warehouse_id, product_id, quantity,
+                   reason, order_id)""",
+            "CREATE TABLE orders (order_id PRIMARY KEY, postcode)",
+            "INSERT INTO orders VALUES (1,'04524'),(2,'48058'),(3,'99999')",
+            "CREATE TABLE order_items (order_id, product_id, quantity)",
+            "INSERT INTO order_items VALUES (3,1,2),(3,2,1)",
+        ]:
+            c.execute(text(sql))
+    return engine
+
+
+def balanced(engine):
+    # 상품 총재고는 언제나 상품별 거점 재고 합계와 같아야 한다.
+    with engine.connect() as c:
+        return not c.scalar(text(MISMATCH))
+
+
+@pytest.mark.parametrize("postcode, region", [
+    ("04524", 1), ("10881", 1), ("21999", 1), ("25508", 2), ("28644", 5), ("30100", 5), ("35200", 5),
+    ("41940", 4), ("48058", 4), ("52961", 4), ("54999", 3), ("61475", 3), ("63309", 6),
+    ("64000", None), ("", None), (None, None), ("ab123", None),
+])
+def test_region_of_postcode(postcode, region):
+    assert region_of(postcode) == region
+
+
+@pytest.mark.parametrize("need, region, center", [
+    ({1: 2}, 1, "DC-1"),          # 배송지 권역의 중앙 물류센터부터
+    ({1: 3}, 1, "RC-1"),          # 중앙에 모자라면 같은 권역의 지역 물류센터
+    ({1: 2, 2: 1}, 1, "RC-1"),    # 한 센터에서 모두 보낼 수 있어야 한다
+    ({1: 6}, 1, "DC-4"),          # 권역 안에 없으면 다른 권역
+    ({1: 2}, 4, "DC-4"),
+    ({1: 2}, None, "DC-1"),       # 알 수 없는 권역은 중앙 물류센터·권역 번호 순
+])
+def test_pick_center_prefers_home_region_and_one_center(shop, need, region, center):
+    with shop.connect() as c:
+        assert pick_center(c, need, region) == center
+
+
+def test_pick_center_ignores_store_stock_and_explains_shortage(shop):
+    with shop.connect() as c:
+        # 매장(ST-1)에 100개가 있어도 온라인 주문은 센터 재고(15개)만 쓴다.
+        with pytest.raises(ConflictException) as error:
+            pick_center(c, {1: 16, 2: 1}, 1)
+        assert error.value.message == "재고가 부족해요: 독도 크림 (15개 남음). 수량을 조정해 주세요."
+        with pytest.raises(ConflictException) as error:
+            pick_center(c, {1: 9, 2: 1}, 1)   # 합계는 되지만 한 센터에 모이지 않는다
+        assert "나눠 주문" in error.value.message
+        with pytest.raises(ConflictException) as error:
+            pick_center(c, {9: 1}, 1)
+        assert "판매 종료 상품" in error.value.message
+
+
+def test_ship_and_cancel_restore_use_the_same_center(shop):
+    with shop.begin() as c:
+        assert ship_order(c, 1, {1: 3, 2: 1}, "04524") == "RC-1"
+    totals, stock, history = state(shop)
+    assert totals == {1: 112, 2: 12} and stock[("RC-1", 1)] == 2 and stock[("RC-1", 2)] == 0
+    assert history == [("RC-1", 1, -3, "주문 출고", 1), ("RC-1", 2, -1, "주문 출고", 1)]
+    with shop.begin() as c:
+        restore_order(c, 1, "취소 복구")
+        restore_order(c, 1, "취소 복구")  # 이미 되돌린 주문은 다시 더하지 않는다
+    totals, stock, history = state(shop)
+    assert totals == {1: 115, 2: 13} and stock[("RC-1", 1)] == 5 and stock[("RC-1", 2)] == 1
+    assert history[2:] == [("RC-1", 1, 3, "취소 복구", 1), ("RC-1", 2, 1, "취소 복구", 1)]
+    assert balanced(shop)
+
+
+def test_ship_order_failure_changes_nothing(shop):
+    before = state(shop)
+    with pytest.raises(ConflictException):
+        with shop.begin() as c:
+            ship_order(c, 2, {1: 9, 2: 1}, "48058")
+    assert state(shop) == before
+
+
+def test_restore_order_without_history_returns_to_home_center(shop):
+    # 재고 원장 도입 전 주문(3)은 출고 이력이 없다. 알 수 없는 우편번호면 첫 중앙 물류센터(DC-1)로 되돌린다.
+    with shop.begin() as c:
+        restore_order(c, 3, "반품 복구")
+    totals, stock, history = state(shop)
+    assert totals == {1: 117, 2: 14} and stock[("DC-1", 1)] == 4 and stock[("DC-1", 2)] == 1
+    assert [h[3] for h in history] == ["반품 복구", "반품 복구"] and balanced(shop)

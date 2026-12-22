@@ -42,7 +42,7 @@ export function benefitBadges(product) {
   return BENEFIT_BADGES.filter(badge => flags.includes(badge))
 }
 
-// 온라인 재고(product_stock)로 한 번에 주문할 수 있는 최대 수량. 품절이면 0이다.
+// 온라인 재고(중앙·지역 물류센터 재고 합계)로 한 번에 주문할 수 있는 최대 수량. 품절이면 0이다.
 // 배포 전환 중 이전 백엔드가 재고를 보내지 않으면 기존처럼 상품별 최대 20개까지 허용한다.
 export function buyLimit(product) {
   return Number.isInteger(product?.stock) ? Math.min(20, Math.max(0, product.stock)) : 20

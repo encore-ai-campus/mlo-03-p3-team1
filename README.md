@@ -291,7 +291,7 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | 메서드 | 경로 | 인증 | 설명 | 주요 요청 | 응답 `data` |
 | --- | --- | :---: | --- | --- | --- |
 | GET | `/products` | | 상품 카탈로그 전체 조회 | - | `categories`, `products`, `links` |
-| GET | `/products/stock` | | 상품별 최신 온라인 재고 조회 | `ids` (쉼표로 구분, 최대 100개) | 상품 ID별 수량 |
+| GET | `/products/stock` | | 상품별 최신 온라인 재고(중앙·지역 물류센터 재고 합계) 조회 | `ids` (쉼표로 구분, 최대 100개) | 상품 ID별 수량 |
 | GET | `/products/{pid}/stats` | | 상품 리뷰·찜·재고 수 조회 | `pid` | `reviews`, `likes`, `stock` (상품이 없으면 `null`) |
 | GET | `/products/{pid}/reviews` | | 상품 회원 리뷰 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `average`, `items` |
 | GET | `/products/{pid}/questions` | | 공개 상품 Q&A 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `items` |
@@ -310,8 +310,8 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | POST | `/auth/preferences` | 🔒 | 이름·찜·장바구니·배송지·관심 매장·재입고 알림 저장 | `name`, `cart`, `likes`, `favorites`, `alerts`, `addresses` | `revision` |
 | POST | `/auth/profile` | 🔒 | 회원정보 수정 | `name`, `age`, `gender`, `preferred_store_id` | 회원 정보 |
 | POST | `/auth/password` | 🔒 | 비밀번호 변경 후 전체 로그아웃 | `current`, `new_password` | `null` |
-| POST | `/auth/checkout` | 🔒 | 장바구니 주문 | `address`, `amount`, `method` | 회원 정보 |
-| POST | `/auth/direct-checkout` | 🔒 | 상품 바로 주문 | `direct`(`id`, `quantity`), `address`, `amount`, `method` | 회원 정보 |
+| POST | `/auth/checkout` | 🔒 | 장바구니 주문 (배송지 권역 물류센터 한 곳에서 출고, 보낼 센터가 없으면 409) | `address`, `amount`, `method` | 회원 정보 |
+| POST | `/auth/direct-checkout` | 🔒 | 상품 바로 주문 (출고 규칙은 장바구니 주문과 같음) | `direct`(`id`, `quantity`), `address`, `amount`, `method` | 회원 정보 |
 | POST | `/auth/claim` | 🔒 | 주문 취소·반품·교환 신청 | `order`, `action` | 회원 정보 |
 | POST | `/auth/review` | 🔒 | 리뷰 등록, `edit=true`면 본인 리뷰 수정, `remove=true`면 삭제 (동시 지정 불가) | `order`, `id`, `stars`, `body`, `remove`, `edit` | 회원 정보 |
 | POST | `/auth/inquiry` | 🔒 | 1:1 문의·상품 Q&A 등록 | `category`, `product`, `title`, `body`, `public` | 회원 정보 |
@@ -338,7 +338,7 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | --- | --- | --- | --- |
 | GET | `(기본 경로)` | 전체 주문 목록 | `stage`(0~3), `claim_status`, `limit`, `offset` (모두 선택) |
 | POST | `/{order_id}/stage` | 주문을 다음 단계로 변경 (단계가 이미 바뀌었으면 409) | `expected_stage` |
-| POST | `/{order_id}/claim` | 반품·교환 신청 처리 | `decision`(`완료`, `거절`) |
+| POST | `/{order_id}/claim` | 반품·교환 신청 처리 (반품 완료 시 출고한 물류센터로 재고 복구) | `decision`(`완료`, `거절`) |
 
 **관리자 · 문의 관리 — `/api/v1/admin/inquiries`**
 

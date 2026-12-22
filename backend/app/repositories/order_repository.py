@@ -2,6 +2,8 @@
 # 주문 단계는 0 접수, 1 준비, 2 배송, 3 완료이며 앞으로만 진행합니다.
 from sqlalchemy import text
 
+from . import inventory_repository
+
 FINAL_STAGE = 3
 
 # 취소·반품·교환 클레임이 있는 주문은 단계를 진행하지 않는다.
@@ -74,13 +76,9 @@ def resolve_claim(connection, order_id, status):
     """), {"oid": order_id, "status": status}).rowcount
 
 
-def restore_stock(connection, order_id):
-    # 주문 수량만큼 온라인 재고를 되돌린다. 주문 취소와 반품 완료 때 한 번만 호출한다.
-    connection.execute(text("""
-        UPDATE product_stock s JOIN order_items i ON i.product_id = s.product_id
-        SET s.quantity = s.quantity + i.quantity
-        WHERE i.order_id=:oid
-    """), {"oid": order_id})
+def restore_stock(connection, order_id, reason):
+    # 주문으로 나간 재고를 출고한 물류센터로 되돌린다. 주문 취소(취소 복구)와 반품 완료(반품 복구) 때 한 번만 호출한다.
+    inventory_repository.restore_order(connection, order_id, reason)
 
 
 def refund_payment(connection, order_id):

@@ -98,7 +98,8 @@ def fake_claim(monkeypatch, claim, resolved=1):
     monkeypatch.setattr(repository, "find_claim", lambda conn, oid: claim)
     monkeypatch.setattr(repository, "resolve_claim",
                         lambda conn, oid, status: calls.append(("resolve", oid, status)) or resolved)
-    monkeypatch.setattr(repository, "restore_stock", lambda conn, oid: calls.append(("restock", oid)))
+    monkeypatch.setattr(repository, "restore_stock",
+                        lambda conn, oid, reason: calls.append(("restock", oid, reason)))
     monkeypatch.setattr(repository, "refund_payment", lambda conn, oid: calls.append(("refund", oid)))
     return calls
 
@@ -109,7 +110,7 @@ def test_return_completion_restocks_and_refunds(client, admin_env, monkeypatch):
     assert response.status_code == 200
     assert response.json()["data"] == {"order_id": 7, "claim_type": "반품", "claim_status": "완료"}
     assert response.json()["message"] == "반품 신청을 완료 처리했습니다."
-    assert calls == [("resolve", 7, "완료"), ("restock", 7), ("refund", 7)]
+    assert calls == [("resolve", 7, "완료"), ("restock", 7, "반품 복구"), ("refund", 7)]
 
 
 @pytest.mark.parametrize("kind, decision", [("반품", "거절"), ("교환", "완료"), ("교환", "거절")])

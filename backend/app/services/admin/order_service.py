@@ -46,6 +46,6 @@ class AdminOrderService:
             if claim["claim_type"] == "반품" and decision == "완료":
                 # 회수 확인 후 재고를 되돌리고 모의 결제를 환불한다.
                 # 교환 완료는 회수한 상품을 다시 넣고 같은 상품을 내보내므로 재고가 그대로다.
-                repository.restore_stock(conn, order_id)
+                repository.restore_stock(conn, order_id, "반품 복구")
                 repository.refund_payment(conn, order_id)
         return ClaimResolveResponse(order_id=order_id, claim_type=claim["claim_type"], claim_status=decision)
