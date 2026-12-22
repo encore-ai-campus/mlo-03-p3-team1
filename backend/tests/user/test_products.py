@@ -37,11 +37,12 @@ def catalog_engine():
 
     with engine.begin() as conn:
         conn.execute(text("""CREATE TABLE product_categories (
-            category_id INTEGER PRIMARY KEY, parent_id INTEGER, category_name TEXT NOT NULL)"""))
+            category_id INTEGER PRIMARY KEY, parent_id INTEGER, category_name TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0)"""))
         conn.execute(text("""CREATE TABLE products (
             product_id INTEGER PRIMARY KEY, category_id INTEGER NOT NULL, brand_name TEXT NOT NULL,
             product_name TEXT NOT NULL, list_price INTEGER NOT NULL, sale_price INTEGER NOT NULL, flags TEXT,
-            review_count INTEGER, image_url TEXT, rating_pct REAL)"""))
+            review_count INTEGER, image_url TEXT, rating_pct REAL, review_count_capped INTEGER NOT NULL DEFAULT 0)"""))
         conn.execute(text("""CREATE TABLE product_category_links (
             product_id INTEGER, category_id INTEGER, display_rank INTEGER)"""))
         conn.execute(text("""CREATE TABLE reviews (
@@ -66,12 +67,12 @@ def catalog_engine():
         conn.execute(text("CREATE TABLE warehouse_stock (warehouse_id TEXT, product_id INTEGER, quantity INTEGER)"))
         conn.execute(text("""INSERT INTO warehouse_stock VALUES
             ('DC-1', 1, 4), ('RC-1', 1, 3), ('ST-1', 1, 50), ('ST-1', 2, 9), ('ST-3', 1, 2), ('ST-4', 1, 7)"""))
-        conn.execute(text("""INSERT INTO product_categories VALUES
+        conn.execute(text("""INSERT INTO product_categories (category_id, parent_id, category_name) VALUES
             (100, NULL, '스킨케어'), (103, 100, '크림'), (1100, NULL, '더모 코스메틱'), (1101, 1100, '바디케어')"""))
         conn.execute(text("""INSERT INTO products VALUES
-            (1, 103, '라운드랩', '독도 수분 크림 80ml', 20000, 15000, '쿠폰,증정', 10, 'https://image.example/1.jpg', 92.4),
-            (2, 103, 'Torriden', 'DIVE-IN 세럼 100%_A', 20000, 20000, NULL, NULL, NULL, NULL),
-            (3, 1101, '피지오겔', '데일리 바디 로션', 18000, 9000, '오늘드림', 0, NULL, 80)"""))
+            (1, 103, '라운드랩', '독도 수분 크림 80ml', 20000, 15000, '쿠폰,증정', 10, 'https://image.example/1.jpg', 92.4, 0),
+            (2, 103, 'Torriden', 'DIVE-IN 세럼 100%_A', 20000, 20000, NULL, NULL, NULL, NULL, 0),
+            (3, 1101, '피지오겔', '데일리 바디 로션', 18000, 9000, '오늘드림', 999, NULL, 80, 1)"""))
         conn.execute(text("INSERT INTO users VALUES (1, 'alice@example.com'), (2, 'b@example.com'), (3, 'bob@example.com')"))
         conn.execute(text("""INSERT INTO reviews VALUES
             ('2026-12-01 10:00:00', 1, 11, 1, 5, '촉촉해요', 1), ('2026-12-03 09:00:00', 2, 12, 1, 4, '무난해요', 2)"""))
@@ -116,7 +117,7 @@ def test_product_search_returns_current_product_info(client, catalog_engine):
     assert data["total"] == 1
     assert data["items"] == [{
         "id": 1, "category": 103, "brand": "라운드랩", "name": "독도 수분 크림 80ml",
-        "list": 20000, "price": 15000, "reviews": 12, "likes": 1,
+        "list": 20000, "price": 15000, "reviews": 12, "reviews_capped": False, "likes": 1,
         "image": "https://image.example/1.jpg", "flags": "쿠폰,증정", "stock": 7, "rating": 92,
         "links": [{"category": 103, "position": 1}, {"category": 1101, "position": 2}],
     }]
@@ -198,7 +199,7 @@ class RecordingConnection:
         if "FROM product_category_links" in sql:
             return RecordedResult([{"id": 1, "category": 103, "position": 1}])
         if "FROM products" in sql:
-            return RecordedResult([{"id": 1, "category": 103, "brand": "라운드랩", "name": "독도 크림"}])
+            return RecordedResult([{"id": 1, "category": 103, "brand": "라운드랩", "name": "독도 크림", "reviews_capped": 0}])
         raise AssertionError(sql)
 
 
@@ -219,7 +220,7 @@ def test_order_search_matches_every_word_and_returns_product_info():
     assert order["payment"] == {"method": "카드", "approval": "A1B2C3D4E5F6",
                                 "paid_at": "2026-12-21", "refunded_at": None}
     # 상품 테이블에 없는 상품(404)은 상품 정보 없이 주문 품목만 남는다.
-    assert order["products"] == [{"id": 1, "category": 103, "brand": "라운드랩", "name": "독도 크림",
+    assert order["products"] == [{"id": 1, "category": 103, "brand": "라운드랩", "name": "독도 크림", "reviews_capped": False,
                                   "links": [{"category": 103, "position": 1}]}]
 
 
@@ -316,3 +317,13 @@ def test_same_time_and_text_reviews_stay_separate(client, catalog_engine):
 def test_mask_author_shows_at_most_two_letters_and_never_whole_short_id(email, shown):
     from app.repositories.catalog_repository import mask_author
     assert mask_author(email) == shown
+
+
+def test_capped_review_count_is_flagged_in_every_product_response(client, catalog_engine):
+    catalog = {p["id"]: p for p in client.get("/api/v1/user/products").json()["data"]["products"]}
+    assert catalog[3]["reviews_capped"] is True and catalog[1]["reviews_capped"] is False
+    item = client.get("/api/v1/user/search/products", params={"q": "피지오겔"}).json()["data"]["items"][0]
+    assert item["reviews_capped"] is True
+    assert client.get("/api/v1/user/products/3/stats").json()["data"]["reviews_capped"] is True
+    assert client.get("/api/v1/user/products/1/stats").json()["data"]["reviews_capped"] is False
+    assert client.get("/api/v1/user/products/999/stats").json()["data"] is None

@@ -232,11 +232,55 @@ test('상품 평점은 만족도를 5점 별점으로 바꾸고 값이 없으면
   assert.equal(ratingScore({ rating: 0 }), null)
 })
 
-test('혜택 배지는 쿠폰·증정만 보이고 세일·오늘드림은 표시하지 않는다', async () => {
+test('수집 리뷰 수가 잘린 상품은 999+로, 나머지는 실제 수로 보여준다', async () => {
+  const { reviewCount } = await import('../src/services/catalog.js')
+  assert.equal(reviewCount({ reviews: 1000, reviews_capped: true }), '999+')
+  assert.equal(reviewCount({ reviews: 1234, reviews_capped: false }), '1,234')
+  // 배포 전환 중 이전 백엔드 응답에는 reviews_capped가 없다.
+  assert.equal(reviewCount({ reviews: 12 }), '12')
+  assert.equal(reviewCount(null), '0')
+})
+
+test('리뷰 쓰기는 배송 완료되고 신청이 없으며 아직 리뷰가 없는 주문만 찾는다', async () => {
+  const { reviewableOrder } = await import('../src/services/account.js')
+  const order = (id, extra) => ({ id, stage: 3, items: { 7: 1 }, ...extra })
+  assert.equal(reviewableOrder([order(1)], [], 7), 1)
+  assert.equal(reviewableOrder([order(1)], [], 8), null)
+  assert.equal(reviewableOrder([order(1, { stage: 2 })], [], 7), null)
+  assert.equal(reviewableOrder([order(1, { cancelled: true })], [], 7), null)
+  assert.equal(reviewableOrder([order(1, { claim: '반품 신청' })], [], 7), null)
+  assert.equal(reviewableOrder([order(2), order(1)], [{ order: 2, id: 7 }], 7), 1)
+  assert.equal(reviewableOrder([order(1)], [{ order: 1, id: 7 }], 7), null)
+})
+
+test('리뷰를 쓸 수 없으면 실제 이유를 알려준다', async () => {
+  const { reviewBlockedReason: reason } = await import('../src/services/account.js')
+  const order = (id, extra) => ({ id, stage: 3, items: { 7: 1 }, ...extra })
+  assert.match(reason([], [], 7), /배송이 완료되면/)
+  assert.match(reason([order(1, { stage: 1 })], [], 7), /배송이 완료되면/)
+  assert.match(reason([order(1, { stage: 0, cancelled: true })], [], 7), /배송이 완료되면/)
+  for (const claim of ['반품 신청', '교환 완료', '반품 거절']) assert.match(reason([order(1, { claim })], [], 7), /반품·교환을 신청한/)
+  // 다른 상품의 신청은 상관없고, 배송을 기다리는 주문이 있으면 배송 완료 안내를 한다.
+  assert.match(reason([order(1, { claim: '반품 신청' })], [], 8), /배송이 완료되면/)
+  assert.match(reason([order(2, { stage: 1 }), order(1, { claim: '반품 신청' })], [], 7), /배송이 완료되면/)
+  assert.match(reason([order(1)], [{ order: 1, id: 7 }], 7), /이미 리뷰를/)
+})
+
+test('상품 상세의 위쪽과 회원 리뷰 영역은 같은 최신 누적 리뷰 수를 쓴다', () => {
+  const shop = readFileSync(new URL('../src/views/BeautyShop.vue', import.meta.url), 'utf8')
+  assert.match(shop, /reviewCount\(stats\[current\.id\]\|\|current\)/)
+  assert.match(shop, /<ProductReviews [^>]*:summary="stats\[current\.id\]\|\|current"/)
+  const reviews = readFileSync(new URL('../src/components/ProductReviews.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(reviews, /product\.reviews/)
+})
+
+test('혜택 배지는 쿠폰·증정만 보이고 세일·오늘드림과 주문에 반영되지 않는 1+1·무배는 표시하지 않는다', async () => {
   const { benefitBadges } = await import('../src/services/catalog.js')
   assert.deepEqual(benefitBadges({ flags: '세일,쿠폰,증정,오늘드림' }), ['쿠폰', '증정'])
   assert.deepEqual(benefitBadges({ flags: '세일, 오늘드림' }), [])
   assert.deepEqual(benefitBadges({ flags: null }), [])
+  assert.deepEqual(benefitBadges({ flags: '1+1,증정,오늘드림' }), ['증정'])
+  assert.deepEqual(benefitBadges({ flags: '쿠폰,무배' }), ['쿠폰'])
 })
 
 test('상품 리뷰·Q&A는 10건씩 받아 중복 없이 이어 붙이고 실패하면 서버 메시지를 넘긴다', async () => {

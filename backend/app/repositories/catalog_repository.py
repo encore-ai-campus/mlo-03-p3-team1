@@ -5,11 +5,13 @@ from .inventory_repository import ONLINE_STOCK
 
 # 쇼핑몰 화면이 쓰는 상품 정보. 첫 화면 카탈로그와 검색 결과가 같은 모양을 쓴다.
 # stock은 온라인 재고(물류센터 재고 합계)다.
+# reviews_capped가 참이면 수집한 리뷰 수가 999에서 잘린 값이라(원본 표시 "999+") 정확한 수가 아니다.
 # MariaDB에서 COALESCE(INT UNSIGNED, 0)는 DECIMAL이 되어 JSON에 문자열로 나가므로 정수 칼럼은 CAST한다.
 PRODUCT_SELECT = f"""
     SELECT product_id AS id, category_id AS category, brand_name AS brand,
            product_name AS name, list_price AS list, sale_price AS price,
            CAST(COALESCE(review_count,0)+COALESCE(r.total,0) AS UNSIGNED) AS reviews,
+           COALESCE(review_count_capped,0) AS reviews_capped,
            COALESCE(w.total,0) AS likes, image_url AS image, flags,
            CAST(COALESCE(st.quantity,0) AS UNSIGNED) AS stock,
            CAST(ROUND(rating_pct) AS UNSIGNED) AS rating
@@ -20,12 +22,17 @@ PRODUCT_SELECT = f"""
 """
 
 
+def _product(row, **extra):
+    # MariaDB의 TINYINT(1)은 0·1로 읽히므로 JSON에는 참·거짓으로 보낸다.
+    return {**row, "reviews_capped": bool(row["reviews_capped"]), **extra}
+
+
 def read_products(connection, ids):
     """상품 ID 순서대로 상품 정보와 진열 분류(links: 분류 ID·진열 순위)를 돌려준다. 없는 ID는 빠진다."""
     ids = list(dict.fromkeys(ids))
     if not ids:
         return []
-    found = {row["id"]: dict(row, links=[]) for row in connection.execute(
+    found = {row["id"]: _product(row, links=[]) for row in connection.execute(
         text(PRODUCT_SELECT + " WHERE product_id IN :ids").bindparams(bindparam("ids", expanding=True)),
         {"ids": ids},
     ).mappings()}
@@ -47,7 +54,7 @@ def read_catalog(connection):
             SELECT category_id AS id, parent_id AS parent, category_name AS name
             FROM product_categories ORDER BY sort_order, category_id
         """),
-        "products": rows(PRODUCT_SELECT + " ORDER BY product_id"),
+        "products": [_product(row) for row in rows(PRODUCT_SELECT + " ORDER BY product_id")],
         "links": rows("""
             SELECT product_id AS id, category_id AS category, display_rank AS position
             FROM product_category_links ORDER BY display_rank, product_id
@@ -58,11 +65,12 @@ def read_catalog(connection):
 def read_stats(connection, pid):
     row = connection.execute(text(f"""
         SELECT CAST(COALESCE(p.review_count,0)+(SELECT COUNT(*) FROM reviews WHERE product_id=:pid) AS UNSIGNED) AS reviews,
+               COALESCE(p.review_count_capped,0) AS reviews_capped,
                (SELECT COUNT(*) FROM wishlists WHERE product_id=:pid) AS likes,
                CAST(COALESCE((SELECT st.quantity FROM {ONLINE_STOCK} st WHERE st.product_id=:pid),0) AS UNSIGNED) AS stock
         FROM products p WHERE p.product_id=:pid
     """), {"pid":pid}).mappings().first()
-    return dict(row) if row else None
+    return _product(row) if row else None
 
 
 def mask_author(email):

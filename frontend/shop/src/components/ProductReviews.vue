@@ -1,9 +1,12 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { koreaDay } from '../services/account'
+import { reviewCount } from '../services/catalog'
 import { BOARD_PAGE, appendBoard, fetchBoard } from '../services/product_board'
 
-const props = defineProps({ product: Object })
+// summary는 상품 상세 위쪽과 같은 최신 누적 리뷰 수(reviews, reviews_capped)다.
+const props = defineProps({ product: Object, summary: Object })
+defineEmits(['write'])
 const items = ref([])
 const total = ref(0)
 const average = ref(null)
@@ -27,10 +30,13 @@ onMounted(() => load())
 
 <template>
   <section class="productBoard" aria-labelledby="product-reviews-title">
-    <h3 id="product-reviews-title">회원 리뷰 <b>{{ total.toLocaleString() }}</b>
-      <span v-if="average" class="boardScore">★ {{ average.toFixed(1) }}</span></h3>
-    <p v-if="product.reviews > total" class="boardHint">
-      누적 리뷰 {{ Number(product.reviews).toLocaleString() }}건 중 이 쇼핑몰 회원이 작성한 리뷰만 보여요.
+    <div class="boardHead">
+      <h3 id="product-reviews-title">회원 리뷰 <b>{{ total.toLocaleString() }}</b>
+        <span v-if="average" class="boardScore">회원 평점 ★ {{ average.toFixed(1) }}</span></h3>
+      <button class="acBtn" @click="$emit('write')">리뷰 쓰기</button>
+    </div>
+    <p v-if="summary.reviews > total" class="boardHint">
+      누적 리뷰 {{ reviewCount(summary) }}건 중 이 쇼핑몰 회원이 작성한 리뷰만 보여요. 회원 평점도 이 리뷰만으로 계산해요.
     </p>
     <p v-if="failed" role="alert">{{ failed }} <button class="acBtn" @click="load(items.length > 0)">다시 시도</button></p>
     <p v-else-if="!loading && !items.length" class="boardEmpty">아직 작성된 회원 리뷰가 없어요.</p>

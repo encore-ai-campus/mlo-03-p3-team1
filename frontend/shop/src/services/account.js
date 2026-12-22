@@ -13,6 +13,21 @@ export function orderStatus(order) {
   return order.claim || stages[order.stage || 0]
 }
 
+// 이 상품의 리뷰를 쓸 수 있는 주문 ID. 배송 완료되고 취소·반품·교환 신청이 없으며 아직 리뷰를 쓰지 않은 주문만 해당한다.
+export function reviewableOrder(orders, reviews, productId) {
+  return orders.find(order => orderStatus(order) === stages[3] && order.items[productId]
+    && !reviews.some(r => r.order === order.id && r.id === productId))?.id ?? null
+}
+
+// 이 상품의 리뷰를 쓸 수 없는 이유. reviewableOrder가 주문을 찾지 못했을 때 보여 준다.
+export function reviewBlockedReason(orders, reviews, productId) {
+  if (reviews.some(r => r.id === productId)) return '이미 리뷰를 썼어요. 마이페이지의 리뷰에서 고칠 수 있어요.'
+  const bought = orders.filter(order => order.items[productId] && !order.cancelled)
+  // 신청이 거절된 주문도 서버가 리뷰를 받지 않는다. 배송을 기다리는 다른 주문이 있으면 배송 완료 안내가 맞다.
+  if (bought.length && bought.every(order => order.claim)) return '반품·교환을 신청한 주문은 리뷰를 쓸 수 없어요.'
+  return '이 상품을 주문하고 배송이 완료되면 리뷰를 쓸 수 있어요.'
+}
+
 export function newAccount() {
   return { name: '', addresses: [], favorites: [], reviews: [], questions: [], alerts: [], activity: [] }
 }

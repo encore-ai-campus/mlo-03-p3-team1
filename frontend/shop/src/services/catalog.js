@@ -47,7 +47,18 @@ export function ratingScore(product) {
   return product?.rating != null && Number.isFinite(pct) && pct > 0 ? Math.round(pct / 2) / 10 : null
 }
 
+// 리뷰 수 표시. 수집한 리뷰 수가 999에서 잘린 상품은 정확한 수를 알 수 없어 "999+"로 보여 준다.
+export function reviewCount(info) {
+  return info?.reviews_capped ? '999+' : Number(info?.reviews || 0).toLocaleString('ko-KR')
+}
+
+// 배송비 규칙. 주문 금액은 서버(member_repository.checkout)도 같은 값으로 검증한다.
+export const FREE_SHIPPING_MIN = 30000
+export const SHIPPING_FEE = 3000
+export const shippingFee = total => total >= FREE_SHIPPING_MIN ? 0 : SHIPPING_FEE
+
 // 상품 혜택 배지. 세일은 할인율로 이미 보이고, 오늘드림은 이 쇼핑몰에 없는 배송 서비스라 표시하지 않는다.
+// 1+1·무배는 이 쇼핑몰의 결제 금액·배송비·출고 수량에 반영되지 않으므로, 주문 처리에 적용하기 전까지 표시하지 않는다.
 const BENEFIT_BADGES = ['쿠폰', '증정']
 export function benefitBadges(product) {
   const flags = (product?.flags || '').split(',').map(flag => flag.trim())

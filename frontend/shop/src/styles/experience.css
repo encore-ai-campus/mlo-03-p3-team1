@@ -152,6 +152,10 @@
 .shop .productBoard .boardItem{border-bottom:1px solid #eef1f0;padding:12px 0}
 .shop .productBoard .boardItem header,.shop .productBoard summary span{color:#626866;font-size:13px}
 .shop .productBoard .boardItem header{display:flex;gap:10px;align-items:center}
+.shop .productGuide{grid-column:1/-1}
+.shop .productGuide dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 20px;margin:12px 0 0;font-size:14px}
+.shop .productGuide dt{font-weight:650}
+.shop .productGuide dd{margin:0;color:#4b5552}
 .shop .productBoard .stars{color:#f0a400;letter-spacing:1px}
 .shop .productBoard .boardItem p{margin:6px 0 0;white-space:pre-wrap}
 .shop .productBoard summary{cursor:pointer;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
