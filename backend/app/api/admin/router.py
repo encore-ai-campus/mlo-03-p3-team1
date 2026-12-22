@@ -7,6 +7,7 @@ from ...core.permissions import require_admin_token
 
 from .analytics import router as analytics_router
 from .inquiries import router as inquiries_router
+from .inventory import router as inventory_router
 from .logistics_network import router as logistics_network_router
 from .orders import router as orders_router
 from .warehouses import router as warehouses_router
@@ -20,4 +21,7 @@ router.include_router(orders_router, prefix="/orders", tags=["주문 관리"],
                       dependencies=[Depends(require_admin_token)])
 # 회원 문의 내용을 다루므로 주문 관리와 같은 임시 토큰으로 보호한다.
 router.include_router(inquiries_router, prefix="/inquiries", tags=["문의 관리"],
+                      dependencies=[Depends(require_admin_token)])
+# 재고 원장을 바꾸므로 주문 관리와 같은 임시 토큰으로 보호한다.
+router.include_router(inventory_router, prefix="/inventory", tags=["재고 관리"],
                       dependencies=[Depends(require_admin_token)])

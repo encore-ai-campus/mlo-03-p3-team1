@@ -61,6 +61,21 @@ python -m scripts.rebalance_stock --apply  # 한 트랜잭션으로 재배분
 
 쇼핑몰의 온라인 재고(상품 목록·검색·상세·`/products/stock`의 `stock`)는 상품별 물류센터 재고 합계(`inventory_repository.ONLINE_STOCK`)다. 상품 총재고(product_stock)는 매장 재고까지 포함한 전체 수량으로 관리자 화면에서만 쓴다.
 
+## 관리자 재고 변경 API
+
+기본 경로는 /api/v1/admin/inventory 이고, 주문 관리와 같이 `X-Admin-Token` 헤더(ADMIN_API_TOKEN)로 보호한다. 재고 변경은 모두 `change_stock`을 거치므로 상품 총재고와 이력이 함께 바뀐다.
+
+| API | 사유 | 규칙 |
+| --- | --- | --- |
+| POST /receipts | 입고 | 중앙·지역 물류센터에만 넣는다. 매장은 센터에서 이동으로 채운다. 없는 상품은 400 |
+| POST /adjustments | 조정 | 모든 거점. 실사와 다른 만큼 증감 수량(±)으로 맞춘다. 0 미만이 되면 409 |
+| POST /transfers | 이동 | 물류센터에서 다른 거점(매장·센터)으로 보낸다. 보내는 쪽 −, 받는 쪽 + 두 행이 남고 상품 총재고는 그대로다 |
+| GET /movements | – | 이력을 최근순으로 조회. 거점·상품·사유·주문으로 거른다 (limit 최대 200) |
+
+- 요청 하나의 상품은 최대 100개, 한 줄 수량은 최대 1,000,000이다. 하나라도 실패하면 요청 전체가 롤백된다.
+- 응답 `changes`에는 거점·상품별 증감과 변경 후 거점 재고가 들어 있다.
+- 관리자 화면은 아직 없다(이번 범위 제외). 관리자 지도 입출고를 이 이력으로 바꾸는 작업도 남아 있다.
+
 ## 매장 체계
 
 쇼핑몰 매장은 DB 거점 중 오프라인 매장(warehouse.facility_type='오프라인 매장', 1,482곳)이다. 매장 ID는 warehouse_id(VARCHAR(32), 예: ST-MA0101...)다.
