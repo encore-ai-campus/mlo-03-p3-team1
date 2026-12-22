@@ -1,3 +1,10 @@
+@font-face {
+  font-family: Pretendard;
+  src: url('pretendard/dist/web/variable/woff2/PretendardVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 body {
   font-family: system-ui, sans-serif;
   line-height: 1.5;

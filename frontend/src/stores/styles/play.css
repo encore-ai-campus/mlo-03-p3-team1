@@ -1,4 +1,4 @@
-.shop .wordmark{font:900 34px Shop,sans-serif;transform:none;white-space:nowrap}
+.shop .wordmark{font:900 34px Pretendard,sans-serif;transform:none;white-space:nowrap}
 .shop .tools button{flex-direction:column;font-size:13px;gap:3px;font-weight:600}
 .shop nav{justify-content:flex-start;gap:clamp(18px,3.6vw,54px)}
 .shop nav .active{box-shadow:inset 0 -3px var(--accent)}

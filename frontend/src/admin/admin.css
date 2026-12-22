@@ -6,6 +6,7 @@ main:has(> .admin) { max-width:none; padding:0 }
   --coral:#FF7878;
   color:#193524;
   --muted:#586b83;
+  font-family:Pretendard,sans-serif;
   font-size:14px;
   font-variant-numeric:tabular-nums;
   word-break:keep-all;
