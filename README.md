@@ -7,19 +7,21 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 - 서비스 주소: `www.omni.o-r.kr`
 - 팀명 : **OMNI (옴니)**
 
-![시스템 아키텍처 1차 구성]
 
 
-### 현재 진행 상태 (2026-12-17 기준)
+### 구현 현황 (2026-12-22 기준)
 
-| 영역 | 상태 | 내용 |
-| --- | :---: | --- |
-| 인프라 | 🚧 진행 중 | HAProxy 1대, Nginx 2대, FastAPI 2대, MariaDB 1대 구성 및 SSL 설정 |
-| Backend | 🚧 진행 중 | 패키지 구조 설계 완료, `GET /health` 구현 |
-| Frontend | 🚧 진행 중 | Vue 3 패키지 구조 설정, 홈(`/`) 화면 구현 |
-| Database | ⏳ 예정 | 테이블·제약 조건·인덱스·초기 데이터 SQL 파일 자리만 생성 |
-| Pipeline | ⏳ 예정 | 데이터 수집·가공 자동화 |
-| 협업 | ✅ 완료 | Git 컨벤션, 회의록 템플릿, GitHub → Discord 알림 |
+| 영역 | 저장소 기준 현황 |
+| --- | --- |
+| 인프라 | HAProxy, Nginx 2대, FastAPI 2대, MariaDB 서버 구성 및 Blue-Green 배포 스크립트 |
+| 고객 쇼핑몰 | Vue 앱 `frontend/shop/`: 상품 탐색·검색, 회원, 장바구니, 주문, 마이페이지 |
+| 관리자 | Vue 앱 `frontend/admin/`: 상품·주문·물류 거점·재고·분석 화면 |
+| 3D 물류센터 | React 앱 `frontend/warehouse/`: 별도 개발 앱 |
+| Backend | FastAPI의 고객·관리자 API와 MariaDB 연동. 상품 검색 기본 경로는 MariaDB |
+| Elasticsearch | ES-01 인덱스 및 선택형 상품 검색 API 구현. 운영 검색 전환·성능 비교는 진행 전 |
+| 배포 | Jenkins의 Shop·Admin·Backend 배포 설정은 각 `infra/jenkins/` 문서 참조 |
+
+> 이 표는 저장소에서 확인한 구현 범위를 나타냅니다. 운영 서버의 현재 배포 버전이나 활성 Blue/Green 서버를 뜻하지 않습니다.
 
 ## 목차
 
@@ -115,6 +117,7 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 | Nginx-02 | `192.168.0.126:80` | 웹 서버 (2번 그룹) |
 | FastAPI-02 | `192.168.0.128:8000` | API 서버 (2번 그룹) |
 | DB-01 | `192.168.0.129:3306` | MariaDB |
+| ES-01 | `192.168.0.130:9200` | Elasticsearch 상품 검색 인덱스 (선택형 API) |
 
 **동작 흐름**
 
@@ -138,6 +141,7 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 | Backend | FastAPI, Uvicorn | |
 | DB 접근 | SQLAlchemy Core 2.x, PyMySQL | ORM 없이 `text()`와 바인드 매개변수로 SQL 실행 |
 | Database | MariaDB | |
+| Search | Elasticsearch | 상품 인덱스 조회 API 구현; 기본 검색은 MariaDB |
 | Frontend | Vue 3, Vue Router 4, Vite | |
 | Security | SSL/TLS (HTTPS) | 외부 통신 암호화 |
 | Deployment | Blue-Green | 무중단 배포 |
