@@ -8,7 +8,7 @@ from app.core.exceptions import ConflictException
 from app.database.dependencies import get_db_engine
 from app.main import app
 from app.repositories.member_repository import Members
-from app.schemas.user.member import Address, Checkout, Claim, Revision
+from app.schemas.user.member import Address, Checkout, Claim, Review, Revision
 from app.services.user.member_service import digest
 
 
@@ -46,6 +46,36 @@ def test_wrong_user_and_stale_revision():
     db.execute.return_value.rowcount = 0
     with pytest.raises(ConflictException):
         repo.advance(Revision(user_id=2, revision=2))
+
+
+def test_review_edit_targets_the_members_order_item_only():
+    db = MagicMock()
+    repo = Members(db)
+    repo.uid = 5
+    review = Review(user_id=5, revision=1, order=13, id=7, stars=4, body="수정한 후기", edit=True)
+    repo.review(review)
+    db.execute.assert_called_once()
+    sql, params = db.execute.call_args.args
+    assert "UPDATE reviews SET stars=:stars, body=:body" in str(sql)
+    assert "WHERE user_id=:uid AND order_id=:oid AND product_id=:pid" in str(sql)
+    assert params == {"uid": 5, "oid": 13, "pid": 7, "stars": 4, "body": "수정한 후기"}
+
+
+def test_missing_review_edit_does_not_recreate_review():
+    db = MagicMock()
+    db.execute.return_value.rowcount = 0
+    repo = Members(db)
+    repo.uid = 5
+    with pytest.raises(ConflictException):
+        repo.review(Review(user_id=5, revision=1, order=13, id=7, stars=4, body="수정", edit=True))
+    db.execute.assert_called_once()
+
+
+@pytest.mark.parametrize("change", [{"remove": True}, {"body": "  "}, {"stars": 0}, {"stars": 6}])
+def test_reject_invalid_review_edits(change):
+    payload = dict(user_id=5, revision=1, order=13, id=7, stars=4, body="수정", edit=True)
+    with pytest.raises(ValidationError):
+        Review.model_validate({**payload, **change})
 
 
 def test_price_mismatch_cannot_place_order():

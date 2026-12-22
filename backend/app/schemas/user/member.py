@@ -77,6 +77,15 @@ class Review(Revision):
     stars: int = Field(ge=1, le=5)
     body: str = Field(min_length=1, max_length=500)
     remove: bool = False
+    edit: bool = False
+
+    @model_validator(mode="after")
+    def validate_review(self):
+        if self.edit and self.remove:
+            raise ValueError("리뷰 수정과 삭제는 동시에 요청할 수 없습니다.")
+        if not self.remove and not self.body.strip():
+            raise ValueError("리뷰 내용을 입력해 주세요.")
+        return self
 
 
 class Profile(Revision):
