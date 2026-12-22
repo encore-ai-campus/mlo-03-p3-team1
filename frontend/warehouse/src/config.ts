@@ -9,8 +9,8 @@ const MAX_NPCS = 41;
 const npcParam = Number(params.get('npcs'));
 
 export const config = {
-  /** Milestone 1 spawns 5 NPCs; `?npcs=30` loads the PRD §15 crew for performance tests, `?npcs=41` everyone. */
-  npcCount: Number.isFinite(npcParam) && params.has('npcs') ? clamp(Math.round(npcParam), 0, MAX_NPCS) : 5,
+  /** One NPC per job of the main flow plus a manager; `?npcs=30` loads the PRD §15 crew for performance tests, `?npcs=41` everyone. */
+  npcCount: Number.isFinite(npcParam) && params.has('npcs') ? clamp(Math.round(npcParam), 0, MAX_NPCS) : 6,
   /** Connected mode: the distribution center this tab runs (`?center=DC-01`); null = free play. */
   center: findCenter(params.get('center')),
   /** Exposes window.__VW__ for automated browser checks. */

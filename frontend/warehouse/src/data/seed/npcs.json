@@ -1,7 +1,7 @@
 [
   {
     "npc_code": "NPC-001",
-    "name": "심준보",
+    "name": "이하영",
     "job": "RECEIVING",
     "movement_speed": 1.0,
     "work_speed": 1.0,
@@ -51,8 +51,8 @@
   },
   {
     "npc_code": "NPC-006",
-    "name": "이하영",
-    "job": "RECEIVING",
+    "name": "심준보",
+    "job": "MANAGER",
     "movement_speed": 0.8,
     "work_speed": 1.12,
     "rest_tendency": 0.13,
@@ -372,7 +372,7 @@
   {
     "npc_code": "NPC-038",
     "name": "오예빈",
-    "job": "PICKING",
+    "job": "MANAGER",
     "movement_speed": 1.05,
     "work_speed": 1.15,
     "rest_tendency": 0.12,
@@ -382,7 +382,7 @@
   {
     "npc_code": "NPC-039",
     "name": "변수현",
-    "job": "RECEIVING",
+    "job": "MANAGER",
     "movement_speed": 1.0,
     "work_speed": 1.1,
     "rest_tendency": 0.12,
@@ -392,7 +392,7 @@
   {
     "npc_code": "NPC-040",
     "name": "김희애",
-    "job": "SHIPPING",
+    "job": "MANAGER",
     "movement_speed": 1.0,
     "work_speed": 1.05,
     "rest_tendency": 0.12,
