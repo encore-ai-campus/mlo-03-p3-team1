@@ -486,7 +486,6 @@ npm run dev
 | [backend/README.md](backend/README.md) | 백엔드 설치·실행, 디렉터리 구성 |
 | [frontend/shop/README.md](frontend/shop/README.md) | 고객 사이트 설치·실행·기능·테스트 |
 | [frontend/admin/README.md](frontend/admin/README.md) | 관리자 설치·실행·물류·분석·테스트 |
-| [docs/frontend_jenkins_handoff.md](docs/frontend_jenkins_handoff.md) | 앱별 Jenkins 경로·빌드·배포 설정 적용 |
 | [pipeline/README.md](pipeline/README.md) | 데이터 파이프라인 |
 | [infra/README.md](infra/README.md) | 인프라·배포 |
 | [metadata/README.md](metadata/README.md) | 데이터 명세 |

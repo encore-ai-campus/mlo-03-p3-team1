@@ -24,8 +24,9 @@ npm run preview
 
 ## 배포
 
+화면·API 기준 명세는 [루트 README](../../README.md#2-6-화면-명세)에서 관리합니다. 호출 계약을 바꾸면 같은 PR에서 함께 수정합니다.
+
 SPA 경로는 Nginx에서 `try_files $uri $uri/ /index.html`로 처리하고 `/api/`는 기존 API 라우팅을 사용합니다. 브라우저에 포함되는 상대 API 경로와 세션 계약은 바꾸지 않습니다.
-배포 담당자는 [Jenkins 설정 적용 가이드](../../docs/frontend_jenkins_handoff.md)를 확인합니다. 화면·API의 기준 명세는 [루트 README](../../README.md#2-6-화면-명세)이며, 호출 계약을 바꾸면 같은 PR에서 함께 수정합니다.
 
 ## 구조와 경로
 

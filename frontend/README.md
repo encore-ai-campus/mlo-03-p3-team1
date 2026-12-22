@@ -8,4 +8,3 @@
 각 디렉터리는 독립적인 package.json, lockfile, Vite 설정, 라우터, 테스트, 자산을 가집니다. 필요한 앱 디렉터리에서 `npm ci`, `npm run dev`, `npm test`, `npm run build`를 실행합니다. 이 디렉터리에는 통합 앱이나 공통 npm 실행 설정이 없습니다.
 
 - [화면·API 기준 명세](../README.md#2-6-화면-명세)
-- [배포 담당자 Jenkins 설정 가이드](../docs/frontend_jenkins_handoff.md)
