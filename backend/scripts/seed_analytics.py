@@ -39,7 +39,7 @@ class Facility:
     fill_rate: float = 1.0  # 매장 보충 기준 충족률
 
 
-# 프론트 관리자 화면(frontend/src/admin/shared/simulation.js)과 같은 ID를 쓴다. 독립 창고는 두지 않는다.
+# 프론트 관리자 화면(frontend/admin/src/shared/simulation.js)과 같은 ID를 쓴다. 독립 창고는 두지 않는다.
 FACILITIES = (
     Facility("DC-01", "이천 중앙센터", "CENTRAL_DC", "수도권", 3100, 62, 25, 0.010),
     Facility("DC-02", "원주 센터", "REGIONAL_DC", "강원", 1500, 50, 28, 0.030),

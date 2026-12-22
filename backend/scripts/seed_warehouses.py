@@ -53,7 +53,7 @@ def facilities(archive):
     result = stores(archive)
     if {p["area"] for p in result} != set(range(1, 7)):
         raise ValueError("전국 6개 권역이 모두 필요합니다.")
-    network = ROOT.parent / "frontend/src/admin/network/network.json"
+    network = ROOT.parent / "frontend/admin/src/network/network.json"
     for area, code, name, lon, lat in json.loads(network.read_text(encoding="utf8"))["places"]:
         if code.startswith("ST"):
             continue

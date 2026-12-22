@@ -1,0 +1,11 @@
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body, h1 {
+  margin: 0;
+}
+
+button, input, select, textarea {
+  font: inherit;
+}
