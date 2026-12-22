@@ -16,7 +16,7 @@ import '../styles/account.css'
 const props = defineProps({
   page: String, account: Object, orders: Array, likes: Array, count: Number,
   store: String, current: Object, user: Object, busy: Boolean, error: String,
-  orderId: Number, orderSource: String, sessionReady: Boolean, askProduct: Number, saveReview: Function,
+  orderId: Number, orderSource: String, sessionReady: Boolean, askProduct: Number, reviewProduct: Number, saveReview: Function,
 })
 const emit = defineEmits(['go','product','store','login','withdraw','like','action','detail'])
 const selectedOrder=computed(()=>props.orders.find(order=>order.id===props.orderId))
@@ -141,7 +141,7 @@ function favorite(i) {
       <p v-if="error" role="alert">{{error}}</p>
       <template v-if="page==='주문 상세'">
         <p v-if="!sessionReady" role="status">주문 내역을 불러오는 중이에요.</p>
-        <OrderDetail v-else-if="selectedOrder" :key="selectedOrder.id" :order="selectedOrder" :account="account" :busy="busy" :save-review="saveReview"
+        <OrderDetail v-else-if="selectedOrder" :key="selectedOrder.id" :order="selectedOrder" :account="account" :busy="busy" :save-review="saveReview" :review-product="reviewProduct"
           @product="$emit('product',$event)" @action="(...args)=>$emit('action',...args)" @back="$emit('go',backToList)" />
         <div v-else class="acEmpty">조회할 수 있는 주문이 없어요.
           <button class="acBtn" @click="$emit('go',user?backToList:'로그인')">{{user?'목록으로':'로그인'}}</button>

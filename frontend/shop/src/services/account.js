@@ -13,6 +13,12 @@ export function orderStatus(order) {
   return order.claim || stages[order.stage || 0]
 }
 
+// 이 상품의 리뷰를 쓸 수 있는 주문 ID. 배송 완료되고 취소·반품·교환 신청이 없으며 아직 리뷰를 쓰지 않은 주문만 해당한다.
+export function reviewableOrder(orders, reviews, productId) {
+  return orders.find(order => orderStatus(order) === stages[3] && order.items[productId]
+    && !reviews.some(r => r.order === order.id && r.id === productId))?.id ?? null
+}
+
 export function newAccount() {
   return { name: '', addresses: [], favorites: [], reviews: [], questions: [], alerts: [], activity: [] }
 }

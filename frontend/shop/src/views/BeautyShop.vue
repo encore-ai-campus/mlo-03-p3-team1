@@ -4,16 +4,17 @@ import CategoryTrail from '../components/CategoryTrail.vue'
 import RelatedProducts from '../components/RelatedProducts.vue'
 import ProductReviews from '../components/ProductReviews.vue'
 import ProductQuestions from '../components/ProductQuestions.vue'
+import ProductGuide from '../components/ProductGuide.vue'
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 const route=useRoute(),router=useRouter()
 import MyPage from './MyPage.vue'
-import {accountPages,orderLabel} from '../services/account'
+import {accountPages,orderLabel,reviewableOrder} from '../services/account'
 import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
 import { useSearch } from '../services/search'
-import { products, byId, stores, storeList as branches, storeRegions, storesReady, loadStores, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, ratingScore, benefitBadges, fetchStock, createStockTracker } from '../services/catalog'
+import { products, byId, stores, storeList as branches, storeRegions, storesReady, loadStores, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, ratingScore, reviewCount, shippingFee, benefitBadges, fetchStock, createStockTracker } from '../services/catalog'
 import { storeDisplayName, storeLocation, useStockRequest } from '../services/store_stock'
 import '../styles/shop.css'
 import '../styles/play.css'
@@ -248,7 +249,7 @@ const listing=computed(()=>{
 const basket = computed(() => products.filter((p) => quantities.value[p.id]))
 const count = computed(() => Object.values(cart.value).reduce((a, b) => a + b, 0))
 const total = computed(() => basket.value.reduce((n, p) => n + p.price * quantities.value[p.id], 0))
-const shipping = computed(() => (total.value >= 30000 ? 0 : 3000))
+const shipping = computed(() => shippingFee(total.value))
 // 담은 수량이 남은 재고보다 많으면 주문 전에 막는다. 최종 확인과 차감은 서버가 한다.
 const stockShort = computed(() => basket.value.some(p => quantities.value[p.id] > stockLimit(p)))
 const payMethods = ['카드', '계좌이체', '간편결제']
@@ -388,6 +389,19 @@ function browse(name = 'home', i = -1, child = '', q = '') {
 function askAbout(p){
   router.push({path:'/',query:{page:'상품 Q&A 내역',id:p.id,ask:'1'}})
 }
+// 상품 상세에서 리뷰 쓰기: 리뷰를 쓸 수 있는 주문의 상세로 옮겨 작성 칸을 연다.
+// 화면을 연 뒤 배송이 끝났을 수 있으므로, 없으면 주문을 새로 받아 한 번 더 확인한다.
+async function writeReview(p){
+  const find=()=>reviewableOrder(orders.value,account.value.reviews,p.id)
+  if(user.value && !find()){
+    await refresh()
+    if(error.value || panel.value!=='상품 상세' || current.value.id!==p.id)return
+  }
+  if(!user.value)return go('로그인')
+  const order=find()
+  if(order)return router.push({path:'/',query:{page:'주문 상세',order,review:p.id}})
+  toast(account.value.reviews.some(r=>r.id===p.id)?'이미 리뷰를 썼어요. 마이페이지의 리뷰에서 고칠 수 있어요.':'이 상품을 주문하고 배송이 완료되면 리뷰를 쓸 수 있어요.')
+}
 function show(page,p=current.value,value='',hash=''){
   router.push({path:'/',query:{page,id:p.id,lookup:value||undefined,mode:page==="매장 재고 찾기" && panel.value==="상품 상세"?"product":undefined},hash})
 }
@@ -447,7 +461,7 @@ function search(q) {
 function like(id) {
   const p=byId[id]
   const info=stats.value[id]||p
-  stats.value[id]={reviews:info.reviews,likes:Math.max(0,info.likes+(likes.value.includes(id)?-1:1))}
+  stats.value[id]={reviews:info.reviews,reviews_capped:info.reviews_capped,likes:Math.max(0,info.likes+(likes.value.includes(id)?-1:1))}
   likes.value = likes.value.includes(id) ? likes.value.filter((x) => x !== id) : [...likes.value, id]
 }
 let timer
@@ -764,7 +778,7 @@ watch(stockView,view=>{
 <h2 v-if="(!accountPages.includes(panel) || ['로그인','고객센터'].includes(panel)) && panel!=='매장 재고 찾기' && panel!=='상품 상세'">{{panel}}</h2>
       <MyPage v-if="accountPages.includes(panel)" :key="panel+(user?.user_id||'')" :page="panel"
         :account="account" :orders="orders" :likes="likes" :count="count" :store="store"
-        :current="current" :save-review="saveReview" :user="user" :session-ready="sessionReady" :ask-product="route.query.ask==='1'?current.id:0"
+        :current="current" :save-review="saveReview" :user="user" :session-ready="sessionReady" :ask-product="route.query.ask==='1'?current.id:0" :review-product="Number(route.query.review)||0"
         :order-id="Number(route.query.order)||0" :order-source="route.query.from==='claims'?'claims':'orders'" :busy="busy" :error="error"
         @go="go" @detail="(id,from)=>router.push({path:'/',query:{page:'주문 상세',order:id,from}})" @like="like" @store="store=$event" @product="show('상품 상세',$event)"
         @login="login"
@@ -810,10 +824,10 @@ watch(stockView,view=>{
           <div class="info"><button class="brandLink" @click="brandShop(current.brand)">{{ current.brand }}<Icon name="next" /></button>
           <div class="cartFeedbackArea">
           <h3>{{ current.name }}</h3>
-          <div v-if="ratingScore(current)" class="productRating" :aria-label="`평점 5점 만점에 ${ratingScore(current)}점`">
-            ★ <strong>{{ ratingScore(current).toFixed(1) }}</strong> <span>만족도 {{ current.rating }}%</span>
+          <div v-if="ratingScore(current)" class="productRating" :aria-label="`올리브영 평점 5점 만점에 ${ratingScore(current)}점`">
+            ★ <strong>{{ ratingScore(current).toFixed(1) }}</strong> <span>올리브영 평점 · 만족도 {{ current.rating }}%</span>
           </div>
-          <div class="productCounts">리뷰 <strong>{{Number((stats[current.id]||current).reviews||0).toLocaleString()}}</strong> <span>♡ 좋아요 <strong>{{Number((stats[current.id]||current).likes||0).toLocaleString()}}</strong></span></div>
+          <div class="productCounts">리뷰 <strong>{{reviewCount(stats[current.id]||current)}}</strong> <span>♡ 좋아요 <strong>{{Number((stats[current.id]||current).likes||0).toLocaleString()}}</strong></span></div>
           <div class="price unitPrice"><span>상품 단가</span>
             <em v-if="current.sale">{{ current.sale }}%</em>{{ money(current.price) }} <del v-if="current.price < current.list">{{ money(current.list) }}</del>
           </div>
@@ -849,8 +863,9 @@ watch(stockView,view=>{
             <BuyChoice :sold-out="!stockLimit(current)" @cart="add(current,1,true)" @buy="buy(current,qty)" />
           </div>
         </div>
-        <ProductReviews :key="'reviews-'+current.id" :product="current" />
+        <ProductReviews :key="'reviews-'+current.id" :product="current" @write="writeReview(current)" />
         <ProductQuestions :key="'questions-'+current.id" :product="current" @ask="askAbout(current)" />
+        <ProductGuide />
         <RelatedProducts :key="current.id" :product="current" :account="account" @select="show('상품 상세',$event)" />
         </template>
         <template v-if="panel === '매장 재고 찾기'">

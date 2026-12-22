@@ -2,11 +2,13 @@
 import ReviewForm from '../components/ReviewForm.vue'
 import {computed,ref} from 'vue'
 import {byId as products} from '../services/catalog'
-import {orderLabel,orderStatus,stages} from '../services/account'
+import {orderLabel,orderStatus,reviewableOrder,stages} from '../services/account'
 
-const props=defineProps({order:Object,account:Object,busy:Boolean,saveReview:Function})
+const props=defineProps({order:Object,account:Object,busy:Boolean,saveReview:Function,reviewProduct:Number})
 const emit=defineEmits(['product','action','back'])
-const review=ref(null)
+// 상품 상세의 "리뷰 쓰기"로 들어오면 그 상품의 리뷰 작성 칸을 바로 연다.
+const review=ref(reviewableOrder([props.order],props.account.reviews,props.reviewProduct)===props.order.id
+  ?{order:props.order.id,id:props.reviewProduct}:null)
 const money=n=>n.toLocaleString('ko-KR')+'원'
 const subtotal=computed(()=>Object.entries(props.order.items)
   .reduce((sum,[id,n])=>sum+props.order.prices[id]*n,0))
