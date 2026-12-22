@@ -7,18 +7,16 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 - 서비스 주소: `www.omni.o-r.kr`
 - 팀명 : **OMNI (옴니)**
 
-![시스템 아키텍처 1차 구성]
-
-
-### 현재 진행 상태 (2026-12-17 기준)
+### 현재 진행 상태 (2026-12-22 기준)
 
 | 영역 | 상태 | 내용 |
 | --- | :---: | --- |
-| 인프라 | 🚧 진행 중 | HAProxy 1대, Nginx 2대, FastAPI 2대, MariaDB 1대 구성 및 SSL 설정 |
-| Backend | 🚧 진행 중 | 패키지 구조 설계 완료, `GET /health` 구현 |
-| Frontend | 🚧 진행 중 | Vue 3 패키지 구조 설정, 홈(`/`) 화면 구현 |
-| Database | ⏳ 예정 | 테이블·제약 조건·인덱스·초기 데이터 SQL 파일 자리만 생성 |
+| 인프라 | 🚧 진행 중 | HAProxy 1대, Nginx 2대, FastAPI 2대, MariaDB 1대, Elasticsearch 1대, Jenkins 1대 구성 및 SSL 설정 |
+| Backend | 🚧 진행 중 | 회원·상품·검색·주문·재고·물류 네트워크·데이터 분석 API 구현 |
+| Frontend | 🚧 진행 중 | 쇼핑몰, 관리자 페이지, 3D 가상 물류센터 구현 및 API 연동 |
+| Database | 🚧 진행 중 | MariaDB 운영 데이터 관리 및 Elasticsearch 검색 구조 구성 |
 | Pipeline | ⏳ 예정 | 데이터 수집·가공 자동화 |
+| CI/CD | 🚧 진행 중 | GitHub·Jenkins 연계 및 Blue-Green 배포 환경 구성 |
 | 협업 | ✅ 완료 | Git 컨벤션, 회의록 템플릿, GitHub → Discord 알림 |
 
 ## 목차
@@ -83,11 +81,11 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 
 | 이름 | 역할 | 주요 작업 |
 | --- | --- | --- |
-| 김한울 | Multi (MZ) | HAProxy·MariaDB 서버 구성, SSL 설정 |
+| 김한울 | Multi (MZ) | HAProxy·MariaDB·Elasticsearch 서버 구성, SSL 설정 |
 | 고은빈 | Frontend (얼리어답터) | Nginx 2대 구성(쇼핑몰 리버스 프록시), SSL 설정 |
 | 박완규 | Backend (핵심) | FastAPI 2대 구성, FastAPI 구조 설계 |
-| 심준보 | CTO | 엄무 총괄 |
-| 정상효 | 잡무 (다크템플러) | 문서 정리, 인증서 발급, 도메인·DNS 설정 |
+| 심준보 | CTO | 업무 총괄, 3D 가상 물류센터 구현 |
+| 정상효 | 잡무 (다크템플러) | 문서 정리, 인증서 발급, 도메인·DNS 설정, Jenkins CI/CD |
 
 ### 1-4 사용한 데이터와 출처
 
@@ -103,30 +101,37 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 
 ### 2-1 전체 아키텍처
 
-![시스템 아키텍처 1차 구성](docs/시스템%20아키텍처%201차%20구성.png)
+![시스템 아키텍처 2차 구성](docs/시스템%20아키텍쳐%202차%20구성.png)
 
-**서버 구성 (1차)**
+**서버 구성**
 
 | 서버 | 주소 | 역할 |
 | --- | --- | --- |
 | HAProxy-01 | `192.168.0.124` | 외부 요청 수신, 트래픽 분산, 헬스 체크 |
-| Nginx-01 | `192.168.0.125:80` | 웹 서버 (1번 그룹) |
-| FastAPI-01 | `192.168.0.127:8000` | API 서버 (1번 그룹) |
-| Nginx-02 | `192.168.0.126:80` | 웹 서버 (2번 그룹) |
-| FastAPI-02 | `192.168.0.128:8000` | API 서버 (2번 그룹) |
-| DB-01 | `192.168.0.129:3306` | MariaDB |
+| Nginx-01 | `192.168.0.125:80` | 웹 서버 (Blue) |
+| FastAPI-01 | `192.168.0.127:8000` | API 서버 (Blue) |
+| Nginx-02 | `192.168.0.126:80` | 웹 서버 (Green) |
+| FastAPI-02 | `192.168.0.128:8000` | API 서버 (Green) |
+| DB-01 | `192.168.0.129:3306` | MariaDB 서비스 데이터 저장 및 트랜잭션 처리 |
+| ES-01 | `192.168.0.130:9200` | Elasticsearch 검색 데이터 색인 및 검색 처리 |
+| common | `192.168.0.251:8080` | Jenkins 빌드·배포 자동화 및 배포 관리 |
 
 **동작 흐름**
 
 1. 사용자가 브라우저에서 `www.omni.o-r.kr`로 접속합니다.
-2. HAProxy-01이 요청을 받아 Nginx·FastAPI 서버 두 그룹으로 나누어 보냅니다.
+2. HAProxy가 웹 요청은 Nginx로, API 요청은 FastAPI로 전달합니다.
 3. HAProxy는 각 FastAPI 서버의 8000번 포트로 `GET /health`를 보내 서버 상태를 확인합니다.
 4. FastAPI 서버는 MariaDB(DB-01)에 접속해 데이터를 읽고 씁니다.
+5. 상품 검색은 설정에 따라 MariaDB 또는 Elasticsearch를 사용합니다. 매장 검색은 MariaDB를 사용합니다.
+6. GitHub와 Jenkins를 연계하여 빌드 및 배포를 자동화합니다.
+7. HAProxy의 Blue-Green 트래픽 전환을 통해 무중단 배포를 구현합니다.
 
 **설계 의도**
 
 - 웹·API 서버를 두 그룹으로 이중화해 한 대가 멈춰도 서비스가 이어지도록 합니다.
 - 두 그룹을 Blue-Green 배포에 활용해 무중단으로 새 버전을 반영합니다.
+- MariaDB와 Elasticsearch의 역할 분리를 통해 검색 부하를 분산합니다.
+- Jenkins 기반 CI/CD를 통해 배포를 자동화합니다.
 - HTTPS(SSL/TLS)로 외부 통신을 암호화합니다.
 
 ### 2-2 기술 스택과 선택 이유
@@ -135,14 +140,17 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 | --- | --- | --- |
 | Load Balancer | HAProxy | 트래픽 분산, 헬스 체크, Blue-Green 트래픽 전환 |
 | Web Server | Nginx | 정적 파일 제공, 리버스 프록시 |
-| Backend | FastAPI, Uvicorn | |
-| DB 접근 | SQLAlchemy Core 2.x, PyMySQL | ORM 없이 `text()`와 바인드 매개변수로 SQL 실행 |
-| Database | MariaDB | |
-| Frontend | Vue 3, Vue Router 4, Vite | |
+| Backend | FastAPI, Uvicorn | API 개발 및 비동기 요청 처리 지원 |
+| DB 접근 | SQLAlchemy Core 2.x, PyMySQL | SQL 실행 및 트랜잭션 관리 |
+| Database | MariaDB | 주문·결제·재고 데이터의 정합성 및 트랜잭션 관리 |
+| Frontend | Vue 3, Vue Router 4, Vite | 쇼핑몰 및 관리자 화면 구현 |
+| 3D Simulation | React, Three.js | 가상 물류센터 시뮬레이션 |
+| Search Engine | Elasticsearch | 상품 검색 및 검색용 색인 관리 |
 | Security | SSL/TLS (HTTPS) | 외부 통신 암호화 |
+| CI/CD | GitHub, Jenkins | 소스코드 관리 및 빌드·배포 자동화 |
 | Deployment | Blue-Green | 무중단 배포 |
 | Messaging | (예정) | 주문·재고 이벤트 전달 |
-| Data Processing | (예정) | |
+| Data Processing | (예정) | 대용량 데이터 정제·가공·집계 |
 | 협업 | GitHub Actions, Discord | 푸시·PR·이슈·리뷰 알림을 Discord로 전송 |
 
 ### 2-3 저장소 구성
@@ -213,9 +221,10 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 
 | 저장소 | 용도 | 저장하는 데이터 |
 | --- | --- | --- |
-| MariaDB (DB-01) | 서비스 데이터 | 회원·관리자, 배송지, 카테고리, 상품, 찜, 장바구니, 주문, 결제, 배송, 리뷰, 물류센터, 재고, 재고 이력 |
+| MariaDB (DB-01) | 운영 데이터 저장 | 회원·관리자, 배송지, 카테고리, 상품, 찜, 장바구니, 주문, 결제, 배송, 리뷰, 물류센터, 재고, 재고 이력 |
+| Elasticsearch (ES-01) | 검색용 데이터 색인 | 상품명, 브랜드, 카테고리 등 검색 대상 데이터 |
 
-스키마는 `backend/sql/`에서 순서대로 실행합니다.
+MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch는 검색에 최적화된 보조 저장소로 활용합니다.
 
 | 파일 | 내용 |
 | --- | --- |
@@ -415,6 +424,10 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | FastAPI 서버 1대 중단 | HAProxy 헬스 체크(`GET /health`) 실패 → 나머지 서버로 전환 | |
 | Nginx 서버 1대 중단 | HAProxy가 나머지 Nginx로 전환 | |
 | Blue-Green 전환 | 새 버전 그룹으로 트래픽 전환, 문제 시 이전 그룹으로 복귀 | |
+| MariaDB 장애 | DB 복구 및 데이터 정합성 확인 | |
+| Elasticsearch 장애 | 검색 서비스 복구 및 색인 정합성 확인 | |
+| Jenkins 배포 실패 | 기존 서비스 유지 및 배포 재시도 | |
+| HAProxy 장애 | 로드밸런서 복구 | |
 
 ### 3-3 성능과 처리량
 
