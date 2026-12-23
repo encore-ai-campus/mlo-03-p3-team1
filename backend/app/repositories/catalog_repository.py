@@ -62,15 +62,32 @@ def read_catalog(connection):
     }
 
 
+# 전체 목록에는 긴 고시 내용을 포함하지 않고 상세 조회에서 공개 항목만 반환한다.
+DISCLOSURE_FIELDS = (
+    "volume_or_weight", "product_specification", "shelf_life", "directions",
+    "manufacturer", "responsible_seller", "customized_seller", "country_of_origin",
+    "ingredients", "functional_cosmetic_status", "precautions", "quality_guarantee",
+    "customer_service_phone",
+)
+
+
 def read_stats(connection, pid):
     row = connection.execute(text(f"""
         SELECT CAST(COALESCE(p.review_count,0)+(SELECT COUNT(*) FROM reviews WHERE product_id=:pid) AS UNSIGNED) AS reviews,
                COALESCE(p.review_count_capped,0) AS reviews_capped,
                (SELECT COUNT(*) FROM wishlists WHERE product_id=:pid) AS likes,
-               CAST(COALESCE((SELECT st.quantity FROM {ONLINE_STOCK} st WHERE st.product_id=:pid),0) AS UNSIGNED) AS stock
-        FROM products p WHERE p.product_id=:pid
+               CAST(COALESCE((SELECT st.quantity FROM {ONLINE_STOCK} st WHERE st.product_id=:pid),0) AS UNSIGNED) AS stock,
+               d.product_id AS disclosure_id, {", ".join("d." + field for field in DISCLOSURE_FIELDS)}
+        FROM products p
+        LEFT JOIN product_disclosures d ON d.product_id=p.product_id
+        WHERE p.product_id=:pid
     """), {"pid":pid}).mappings().first()
-    return _product(row) if row else None
+    if row is None:
+        return None
+    stats = _product(row)
+    disclosure = {field: stats.pop(field) for field in DISCLOSURE_FIELDS}
+    stats["disclosure"] = disclosure if stats.pop("disclosure_id") is not None else None
+    return stats
 
 
 def mask_author(email):

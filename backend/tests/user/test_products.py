@@ -43,6 +43,12 @@ def catalog_engine():
             product_id INTEGER PRIMARY KEY, category_id INTEGER NOT NULL, brand_name TEXT NOT NULL,
             product_name TEXT NOT NULL, list_price INTEGER NOT NULL, sale_price INTEGER NOT NULL, flags TEXT,
             review_count INTEGER, image_url TEXT, rating_pct REAL, review_count_capped INTEGER NOT NULL DEFAULT 0)"""))
+        conn.execute(text("""CREATE TABLE product_disclosures (
+            product_id INTEGER PRIMARY KEY, volume_or_weight TEXT, product_specification TEXT,
+            shelf_life TEXT, directions TEXT, manufacturer TEXT, responsible_seller TEXT,
+            customized_seller TEXT, country_of_origin TEXT, ingredients TEXT,
+            functional_cosmetic_status TEXT, precautions TEXT, quality_guarantee TEXT,
+            customer_service_phone TEXT)"""))
         conn.execute(text("""CREATE TABLE product_category_links (
             product_id INTEGER, category_id INTEGER, display_rank INTEGER)"""))
         conn.execute(text("""CREATE TABLE reviews (
@@ -317,6 +323,24 @@ def test_same_time_and_text_reviews_stay_separate(client, catalog_engine):
 def test_mask_author_shows_at_most_two_letters_and_never_whole_short_id(email, shown):
     from app.repositories.catalog_repository import mask_author
     assert mask_author(email) == shown
+
+
+def test_disclosure_only_on_matching_product_detail(client, catalog_engine):
+    with catalog_engine.begin() as conn:
+        conn.execute(text("""INSERT INTO product_disclosures VALUES
+            (1, '80ml', '모든 피부', '36개월', '바르세요', '제조사', '판매사', '해당 없음', '대한민국',
+             '정제수, 글리세린', '해당 없음', '주의사항', '보증 기준', '000-0000')"""))
+    base = "/api/v1/user/products"
+    product = client.get(base).json()["data"]["products"][0]
+    match = client.get("/api/v1/user/search/products", params={"q": "독도"}).json()["data"]["items"][0]
+    assert "disclosure" not in product and "disclosure" not in match
+    detail = client.get(f"{base}/{match['id']}/stats").json()["data"]
+    assert detail["stock"] == 7 and detail["likes"] == 1
+    assert len(detail["disclosure"]) == 13
+    assert detail["disclosure"]["ingredients"] == "정제수, 글리세린"
+    assert detail["disclosure"]["volume_or_weight"] == "80ml"
+    assert client.get(f"{base}/2/stats").json()["data"]["disclosure"] is None
+    assert client.get(f"{base}/999/stats").json()["data"] is None
 
 
 def test_capped_review_count_is_flagged_in_every_product_response(client, catalog_engine):
