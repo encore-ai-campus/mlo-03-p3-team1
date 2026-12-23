@@ -2,7 +2,7 @@
 
 쇼핑몰의 상품 검색과 매장 재고 화면의 상품 검색은 `GET /api/v1/user/search/products`를 사용한다. 기본 설정은 **상품명, 브랜드명, 대·소분류명, 혜택 표시**를 모두 검색한다. 상품 Q&A의 상품 선택은 `include_categories=false`를 보내 브랜드명과 상품명만 검색한다. [API 및 파라미터](product_search.md)
 
-운영 부하 중 포착한 SQL 실행 계획과 단건 분석 결과는 [운영 상품 검색 부하테스트](rdb_search_load_test.md#운영-mariadb-병목-근거)에 있다.
+운영 부하 중 포착한 SQL 실행 계획과 단건 분석 결과는 [당시 측정 기록](https://github.com/encore-ai-campus/mlo-03-p3-team1/blob/b06506c/docs/rdb_search_load_test.md#운영-mariadb-병목-근거)에 있다.
 
 ## 1. 검색어가 SQL 조건으로 바뀌는 방식
 
