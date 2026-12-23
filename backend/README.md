@@ -55,6 +55,8 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 `published=false`이면 상품은 이미 저장됐습니다. 브로커와 재고 상태를 확인한 뒤 화면의 **메시지만 다시 발행** 또는 관리자 토큰을 포함한 `POST /api/v1/admin/products/{product_id}/publish`로 재시도합니다. 영구 재시도 큐는 없으며 응답 유실 시 중복 전달될 수 있으므로 소비자는 상품 ID로 중복을 처리합니다.
 
+발행된 메시지는 [Kafka → MongoDB 컨슈머](../infra/consumer/README.md)가 MongoDB에 저장합니다. 로컬 `.env`에 실제 브로커 주소를 넣고 상품을 등록하면 운영 토픽으로 발행되므로 주의합니다.
+
 ### 사용자 매장 재고 조회
 
 MariaDB의 `warehouse`와 `warehouse_stock`이 준비된 환경에서 백엔드의 `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`를 설정합니다. 기존 DB 연결을 재사용하며 두 테이블에 대한 읽기 권한이 필요합니다.
@@ -127,6 +129,7 @@ HAProxy에서도 각 서버의 8000번 포트로 `GET /health`를 요청합니�
 | `app/schemas/{user,admin}/` | Pydantic 요청 및 응답 검증 |
 | `app/services/{user,admin,shared}/` | 업무 규칙과 트랜잭션, 공통 처리 |
 | `app/repositories/` | 사용자와 관리자가 공유하는 SQL |
+| `app/consumers/` | API와 별도로 실행하는 Kafka → MongoDB 컨슈머 ([설치·운영](../infra/consumer/README.md)) |
 | `app/database/` | MariaDB 연결 및 커넥션 풀 |
 | `app/core/`, `app/middleware/`, `app/common/` | 설정, 인증, 요청 처리 및 공통 도구 |
 | `sql/`, `scripts/`, `tests/` | 스키마와 초기 데이터, 더미 데이터 생성, 테스트 |
@@ -165,6 +168,8 @@ python -m scripts.load_product_catalog --categories-only --apply      # 카테�
 python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
+
+`requirements-dev.txt`에는 컨슈머용 `requirements-consumer.txt`도 포함됩니다. API 서버에는 `requirements.txt`만 설치합니다.
 
 `tests/test_module_boundaries.py`는 물류 네트워크와 데이터 분석 모듈이 서로 import하지 않는지 검사합니다.
 

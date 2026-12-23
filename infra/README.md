@@ -3,5 +3,6 @@
 | 경로 | 내용 |
 | --- | --- |
 | [`nginx/`](nginx/README.md) | www·admin 가상 호스트, 분리 빌드와 배포, DNS·인증서 전환 및 복구 |
+| [`consumer/`](consumer/README.md) | Kafka 상품 메시지를 MongoDB에 저장하는 상시 실행 서비스 |
 | [`jenkins/backend/`](jenkins/backend/README.md) | PR 머지 시 FastAPI Blue/Green 서버 자동 배포 (Jenkins) |
 | [`jenkins/frontend/`](jenkins/frontend/README.md) | PR 머지 시 Vue 빌드를 Nginx Blue/Green 서버에 자동 배포 (Jenkins) |
