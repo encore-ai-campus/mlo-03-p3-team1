@@ -1,4 +1,4 @@
-"""Kafka 컨슈머가 저장한 상품 등록 이벤트에서 공개 상세 정보만 읽는다."""
+"""쇼핑몰 공개 상세 문서와 기존 Kafka 상품 등록 이벤트를 조회한다."""
 import logging
 import os
 from functools import lru_cache
@@ -6,9 +6,48 @@ from functools import lru_cache
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
+from ..core.exceptions import AppException
 from .catalog_repository import DISCLOSURE_FIELDS
 
 logger = logging.getLogger(__name__)
+SNAPSHOT_KIND = "shop_product_snapshot_v1"
+
+
+class SnapshotUnavailable(AppException):
+    status_code = 503
+    code = "PRODUCT_SNAPSHOT_UNAVAILABLE"
+
+
+def snapshot_enabled():
+    return bool(os.getenv("MONGO_DETAIL_COLLECTION", "").strip())
+
+
+def snapshot_collection():
+    events = product_collection()
+    if events is None:
+        raise SnapshotUnavailable("MongoDB 연결 설정을 확인해 주세요.")
+    return events.database[os.environ["MONGO_DETAIL_COLLECTION"]]
+
+
+def read_snapshot(key):
+    try:
+        row = snapshot_collection().find_one({"_id": key, "kind": SNAPSHOT_KIND}, {"_id": 0, "snapshot": 1})
+    except (PyMongoError, ValueError) as exc:
+        raise SnapshotUnavailable("상품 상세 저장소에 연결할 수 없습니다.") from exc
+    if row is None and isinstance(key, int):
+        return None
+    data = row.get("snapshot") if row else None
+    if not isinstance(data, dict):
+        raise SnapshotUnavailable("상품 상세 데이터가 준비되지 않았습니다.")
+    if isinstance(key, int):
+        product = data.get("product", {})
+        if not isinstance(product, dict) or product.get("id") != key or not all(k in data for k in (
+            "store_stock", "review_board", "question_board", "disclosure", "category"
+        )) or not all(k in product for k in ("reviews", "reviews_capped", "likes", "stock")):
+            raise SnapshotUnavailable("상품 상세 데이터가 불완전합니다.")
+        for field in ("reviews", "reviews_capped", "likes", "stock"):
+            data[field] = product[field]
+    return data
 
 
 @lru_cache

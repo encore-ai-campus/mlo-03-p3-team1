@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { koreaDay } from '../services/account'
-import { appendBoard, fetchBoard } from '../services/product_board'
+import { boardPage, appendBoard, fetchBoard } from '../services/product_board'
 
 const props = defineProps({ product: Object })
 defineEmits(['ask'])
@@ -14,7 +14,9 @@ async function load(more = false) {
   loading.value = true
   failed.value = ''
   try {
-    const data = await fetchBoard('questions', props.product.id, more ? items.value.length : 0)
+    const offset = more ? items.value.length : 0
+    const data = props.product.question_board ? boardPage(props.product.question_board, offset)
+      : await fetchBoard('questions', props.product.id, offset)
     items.value = more ? appendBoard(items.value, data.items, q => q.id) : data.items
     total.value = data.total
   } catch (e) {
@@ -38,6 +40,10 @@ onMounted(() => load())
         <span>{{ q.answer ? '답변 완료' : '답변 대기' }} · {{ q.author }} · {{ koreaDay(q.date) }}</span></summary>
       <p>{{ q.body }}</p>
       <p v-if="q.answer" class="qAnswer"><b>답변{{ q.answered ? ' · ' + koreaDay(q.answered) : '' }}</b>{{ q.answer }}</p>
+    </details>
+    <details v-if="product.examples?.question" class="boardItem">
+      <summary>예시 질문 · {{ product.examples.question.title }}</summary>
+      <p class="qAnswer"><b>예시 답변</b>{{ product.examples.question.answer }}</p>
     </details>
     <p v-if="loading" role="status">질문을 불러오고 있어요.</p>
     <button v-else-if="items.length < total && !failed" class="acBtn" @click="load(true)">

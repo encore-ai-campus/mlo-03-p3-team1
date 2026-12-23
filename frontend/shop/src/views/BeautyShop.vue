@@ -80,8 +80,8 @@ watch(storesReady, ready => {
   if (!ready || stores[store.value]) return
   const preferred = account.value.preferred_store_id
   store.value = stores[preferred] ? preferred : branches[0]?.i ?? ''
-})
-loadStores().catch(() => toast('매장 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'))
+}, {immediate:true})
+if (!storesReady.value) loadStores().catch(() => toast('매장 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'))
 const menuOpen=ref(false)
 const topVisible=ref(false)
 function trackScroll(){topVisible.value=window.scrollY>480}
@@ -99,19 +99,23 @@ async function refreshStock(ids){
 }
 // 찜 수 변경과 별도로 관리하고, 상품 전환 시 이전 응답을 무시한다.
 const disclosure = ref(null)
+const detailStock = ref(null)
 const disclosureState = ref('loading')
 let detailRequest = 0
 async function detailStats(id){
   const request = ++detailRequest
   disclosure.value = null
+  detailStock.value = null
   disclosureState.value = 'loading'
   const ticket=stockTracker.begin([id])
   try{
     const data = await fetchProductStats(id)
     if (request !== detailRequest || panel.value !== '상품 상세' || current.value.id !== id) return
-    const { disclosure: info, product, ...summary } = data || {}
+    if (!data) throw Error('상품 정보를 찾을 수 없습니다.')
+    const { disclosure: info, product, store_stock, review_board, question_board, examples, ...summary } = data
+    detailStock.value = store_stock ?? null
     if (product?.id === id) {
-      current.value = { ...current.value, ...product, ...productDisplay(product) }
+      current.value = { ...current.value, ...product, ...productDisplay(product), review_board, question_board, examples }
     }
     if (data) stats.value[id] = summary
     if(Number.isInteger(data?.stock))stockTracker.apply(stocks.value,ticket,{[id]:data.stock})
@@ -270,13 +274,14 @@ const stockShort = computed(() => basket.value.some(p => quantities.value[p.id] 
 const payMethods = ['카드', '계좌이체', '간편결제']
 const payMethod = ref('카드')
 // 상품 상세의 선택 매장 재고와 뷰티 추천의 지역 매장 재고는 DB 매장 재고(상품 ID → 수량)를 쓴다.
-const myStoreStock = useStockRequest(() => panel.value === '상품 상세' && stores[store.value]
+const myStoreStock = useStockRequest(() => panel.value === '상품 상세' && disclosureState.value === 'ready' && !detailStock.value && stores[store.value]
   ? 'stores/' + encodeURIComponent(store.value) : '')
 const areaStock = useStockRequest(() => panel.value === '뷰티 추천' && area.value
   ? 'stores/' + encodeURIComponent(area.value) : '')
 // 매장 재고를 받기 전이면 null, 받은 뒤 목록에 없는 상품은 그 매장 재고 0이다.
-const myStoreQuantity = computed(() => myStoreStock.data.value ? myStoreStock.data.value[current.value.id] ?? 0 : null)
-const myStoreLabel = computed(() => myStoreStock.failed.value ? '재고 확인 실패'
+const myStoreQuantity = computed(() => detailStock.value ? detailStock.value[store.value] ?? 0
+  : myStoreStock.data.value ? myStoreStock.data.value[current.value.id] ?? 0 : null)
+const myStoreLabel = computed(() => disclosureState.value === 'error' || myStoreStock.failed.value ? '재고 확인 실패'
   : myStoreQuantity.value === null ? '재고 확인 중'
   : myStoreQuantity.value ? myStoreQuantity.value.toLocaleString('ko-KR') + '개 남음' : '품절')
 const isStockPage = computed(() => panel.value === '매장 재고 찾기')
@@ -879,8 +884,10 @@ watch(stockView,view=>{
           </div>
         </div>
         <ProductDisclosure :info="disclosure" :state="disclosureState" @retry="detailStats(current.id)" />
-        <ProductReviews :key="'reviews-'+current.id" :product="current" :summary="stats[current.id]||current" @write="writeReview(current)" />
-        <ProductQuestions :key="'questions-'+current.id" :product="current" @ask="askAbout(current)" />
+        <template v-if="disclosureState === 'ready'">
+          <ProductReviews :key="'reviews-'+current.id" :product="current" :summary="stats[current.id]||current" @write="writeReview(current)" />
+          <ProductQuestions :key="'questions-'+current.id" :product="current" @ask="askAbout(current)" />
+        </template>
         <ProductGuide />
         <RelatedProducts :key="current.id" :product="current" :account="account" @select="show('상품 상세',$event)" />
         </template>

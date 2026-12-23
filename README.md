@@ -227,7 +227,7 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | --- | --- | --- |
 | MariaDB (DB-01) | 운영 데이터 저장 | 회원·관리자, 배송지, 카테고리, 상품, 찜, 장바구니, 주문, 결제, 배송, 리뷰, 물류센터, 재고, 재고 이력 |
 | Elasticsearch (ES-01) | 검색용 데이터 색인 | 상품명, 브랜드, 카테고리 등 검색 대상 데이터 |
-| MongoDB | Kafka 이벤트 저장 및 상품 상세 조회 | `add_product` 메시지 원문(상품 정보와 제공고시) |
+| MongoDB | Kafka 이벤트 저장 및 상품 상세 조회 | `add_product` 원문과 별도로 상품별 상세 문서와 공통 카탈로그 저장 |
 
 MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch는 검색에 최적화된 보조 저장소로 활용합니다.
 
@@ -253,7 +253,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 공통 (찜·장바구니 변경) | - | `BeautyShop` | 로그인 시 `POST /auth/preferences`, 비로그인 시 브라우저에 저장 |
 | 홈 | `/` | `BeautyShop` | 공통 API만 사용 |
 | 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 메인 상품 검색어 입력 시 `GET /search/storefront/products` |
-| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products/{pid}/stats`로 MongoDB 상품명·브랜드·가격·이미지(없으면 목록 값), 제공고시 13개 항목과 집계 표시(예시로 생성한 고시에만 예시 안내 표시), `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`; 상품 정보 좌측 정렬, 단가·수량·합계 구분, 담기 성공 안내 1초 표시, 리뷰 쓰기는 배송 완료된 주문 상세로 이동(없으면 `GET /auth/session`으로 재확인) |
+| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | 직접 진입 시 `GET /products?detail=true`, `GET /products/{pid}/stats`로 상품·고시·평점·찜·재고·회원 리뷰·공개 문의 표시. MongoDB 상세 문서 사용 시 예시 글 구분, 기존 모드에서는 `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`, `GET /store-stock/stores/{store_code}` 추가 호출. 리뷰 작성 권한은 주문 내역과 `GET /auth/session`으로 확인 |
 | 브랜드관, 최근 본 상품 | `/?page={화면명}` | `BeautyShop` | 공통 API만 사용 |
 | 랭킹, 신상품, 세일, 뷰티 추천 | - | `BeautyShop` | 임시 비활성화 (`catalog.js`의 `pausedMenus`) |
 | 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products` |
@@ -317,9 +317,9 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 | 메서드 | 경로 | 인증 | 설명 | 주요 요청 | 응답 `data` |
 | --- | --- | :---: | --- | --- | --- |
-| GET | `/products` | | 상품 카탈로그 전체 조회 | - | `categories`, `products`, `links` |
+| GET | `/products` | | 상품 카탈로그 전체 조회 | `detail`(선택, 기본 false) | `categories`, `products`, `links`. 상세 문서 모드에서 `detail=true`이면 MongoDB 공통 목록과 `stores` 반환 |
 | GET | `/products/stock` | | 상품별 최신 온라인 재고(중앙·지역 물류센터 재고 합계) 조회 | `ids` (쉼표로 구분, 최대 100개) | 상품 ID별 수량 |
-| GET | `/products/{pid}/stats` | | 상품 상세와 리뷰·찜·재고 집계 조회 | `pid` | MongoDB 조회 성공 시 `product`(id, name, brand, list, price, image), `reviews`, `reviews_capped`(수집 리뷰 수가 999에서 잘렸으면 `true`), `likes`, `stock`, `disclosure`(고시 13개 항목과 예시 여부 `is_example`, 미등록 시 `null`), 상품이 없으면 `data: null` |
+| GET | `/products/{pid}/stats` | | 상품 상세와 리뷰·찜·재고 집계 조회 | `pid` | `reviews`, `reviews_capped`, `likes`, `stock`, `disclosure`(고시 13개와 `is_example`), MongoDB 상품 정보 `product`. 상세 문서 모드에서는 `category`, `store_stock`, `review_board`, `question_board`, 선택 `examples` 포함. 미등록 시 `data: null`, 저장소 연결 실패 시 503 |
 | GET | `/products/{pid}/reviews` | | 상품 회원 리뷰 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `average`, `items` |
 | GET | `/products/{pid}/questions` | | 공개 상품 Q&A 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `items` |
 | GET | `/search/products` | | 매장 재고·상품 Q&A 등 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` (MariaDB) |

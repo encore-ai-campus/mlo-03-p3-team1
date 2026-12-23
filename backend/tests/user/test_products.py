@@ -326,6 +326,41 @@ def test_mask_author_shows_at_most_two_letters_and_never_whole_short_id(email, s
     assert mask_author(email) == shown
 
 
+def test_snapshot_detail_never_uses_sql(client, catalog_engine, monkeypatch):
+    from unittest.mock import Mock
+    from pymongo.errors import ServerSelectionTimeoutError
+    from app.repositories import mongo_product_repository as mongo
+    from scripts.snapshot_product_details import snapshot
+
+    with catalog_engine.connect() as connection:
+        details, catalog = snapshot(connection, include_examples=True)
+    docs = {**details, "catalog": catalog}
+    collection = Mock()
+    collection.find_one.side_effect = lambda query, projection: (
+        {"snapshot": docs[query["_id"]].copy()} if query["_id"] in docs else None
+    )
+    monkeypatch.setenv("MONGO_DETAIL_COLLECTION", "test_details")
+    monkeypatch.setattr(mongo, "snapshot_collection", lambda: collection)
+    app.dependency_overrides[get_db_engine] = lambda: object()  # SQL 호출 시 실패
+    base = "/api/v1/user/products"
+    assert client.get("/api/v1/user/auth/session").json()["data"] is None
+    assert client.get(base + "?detail=true").json()["data"]["stores"]
+    collection.reset_mock()
+    data = client.get(base + "/1/stats").json()["data"]
+    assert collection.find_one.call_count == 1
+    assert data["product"]["id"] == 1 and data["category"]["parent"] == "스킨케어"
+    assert data["stock"] == 7 and data["store_stock"]["ST-1"] == 50
+    assert data["likes"] == 1 and data["examples"]["review"]["body"]
+    assert data["review_board"]["total"] == len(data["review_board"]["items"])
+    assert all("@" not in item["author"] for item in data["review_board"]["items"])
+    assert data["question_board"]["total"] == 1
+    for kind in ("reviews", "questions"):
+        assert client.get(base + "/1/" + kind).json()["data"] == data[kind[:-1] + "_board"]
+    assert client.get(base + "/999/stats").json()["data"] is None
+    collection.find_one.side_effect = ServerSelectionTimeoutError()
+    assert client.get(base + "/1/stats").status_code == 503
+
+
 def test_mongo_product_detail_and_fallback(client, catalog_engine, monkeypatch):
     from unittest.mock import Mock
     from pymongo.errors import ServerSelectionTimeoutError
