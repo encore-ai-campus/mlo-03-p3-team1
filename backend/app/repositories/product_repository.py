@@ -31,8 +31,8 @@ def insert_product(conn, data):
         VALUES (:pid, :category_id, CURRENT_TIMESTAMP)
     """), params)
     conn.execute(text(f"""
-        INSERT INTO product_disclosures (product_id, {", ".join(DISCLOSURE_FIELDS)})
-        VALUES (:pid, {", ".join(":" + field for field in DISCLOSURE_FIELDS)})
+        INSERT INTO product_disclosures (product_id, origin, {", ".join(DISCLOSURE_FIELDS)})
+        VALUES (:pid, 'ADMIN', {", ".join(":" + field for field in DISCLOSURE_FIELDS)})
     """), {"pid": pid, **data.disclosure.model_dump()})
     conn.execute(text("INSERT INTO product_stock (product_id, quantity) VALUES (:pid, 0)"), params)
     if data.quantity:

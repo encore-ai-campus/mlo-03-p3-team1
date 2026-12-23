@@ -31,7 +31,8 @@ def create_catalog(engine):
                 product_name, brand_name, category_id, list_price, sale_price, image_url, flags,
                 collected_at, UNIQUE(source, source_goods_no))""",
             "CREATE TABLE product_category_links (product_id, category_id, collected_at)",
-            f"CREATE TABLE product_disclosures (product_id PRIMARY KEY, {', '.join(DISCLOSURE_FIELDS)})",
+            f"CREATE TABLE product_disclosures (product_id PRIMARY KEY, {', '.join(DISCLOSURE_FIELDS)}, "
+            "origin DEFAULT 'GENERATED')",
             "CREATE TABLE product_stock (product_id PRIMARY KEY, quantity)",
             "CREATE TABLE warehouse_stock (warehouse_id, product_id, quantity)",
             "CREATE TABLE stock_movements (warehouse_id, product_id, quantity, reason, order_id)",
@@ -69,7 +70,7 @@ def test_registration(client, catalog, qty):
         with engine.connect() as c:
             assert c.execute(text("SELECT product_id, category_id FROM product_category_links")).all() == [(1, 101)]
             saved = c.execute(text("SELECT * FROM product_disclosures")).mappings().one()
-            assert dict(saved) == {"product_id": 1, **DISCLOSURE}
+            assert dict(saved) == {"product_id": 1, **DISCLOSURE, "origin": "ADMIN"}
             assert c.execute(text("SELECT * FROM product_stock")).all() == [(1, qty)]
             assert c.execute(text("SELECT * FROM warehouse_stock")).all() == [("DC-01", 1, qty)]
             assert c.execute(text("SELECT quantity, reason FROM stock_movements")).all() == (
@@ -155,6 +156,6 @@ def test_rejections(client, catalog):
                    dict(disclosure=None), dict(disclosure={**DISCLOSURE, "ingredients": " "}),
                    dict(disclosure={**DISCLOSURE, "customer_service_phone": "0" * 31}),
                    dict(disclosure={k: v for k, v in DISCLOSURE.items() if k != "directions"}),
-                   dict(disclosure={**DISCLOSURE, "unknown": "x"})]:
+                   dict(disclosure={**DISCLOSURE, "origin": "GENERATED"})]:
         assert client.post(BASE, headers=HEADERS, json={**BODY, **change}).status_code == 422
     kafka.send.assert_not_called()

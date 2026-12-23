@@ -19,6 +19,8 @@ export async function adminRequest(url, token, body) {
     const error = new Error(json?.error?.message || '관리자 서비스에 연결하지 못했습니다.')
     error.status = response.status
     error.code = json?.error?.code
+    // 입력 검증 실패(422)는 어느 항목이 왜 거부됐는지 detail 배열로 온다.
+    error.details = Array.isArray(json?.detail) ? json.detail : []
     throw error
   }
   return json.data
