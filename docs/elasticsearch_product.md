@@ -2,6 +2,8 @@
 
 기존 `GET /api/v1/user/search/products`를 유지하면서 상품 검색과 정렬을 Elasticsearch로 처리하는 안이다. 상품에 관한 정보를 MariaDB의 검색용 물리 테이블 `product_search_documents`에 미리 합치고, **상품 ID당 문서 한 개**로 ES에 적재한다. 테스트 환경에서 검색 결과가 일치하는지 확인한 뒤 Locust로 MariaDB와 Elasticsearch의 성능을 비교한다. [현재 검색 동작](product_search.md)
 
+운영 판매 사이트에서 확인한 MariaDB 검색 처리량, 브라우저 응답 시간, SQL 실행 계획은 [운영 상품 검색 부하테스트](rdb_search_load_test.md)에 정리했다.
+
 ## 지금 만든 파일
 
 | 파일 | 역할 |
@@ -215,6 +217,6 @@ GET /products_v1/_search
 - 같은 데이터에서 `라운드 독도`, `더모코스메틱 쿠폰`, `include_categories=false`, 카테고리 필터, 가격순 2페이지, 결과 없음, 한 글자와 긴 검색어를 비교한다.
 - 검색 결과가 다른 경우 **상품 ID 집합**, **정렬 순서**, **전체 건수** 중 무엇이 다른지 기록한다. 영문 대소문자와 DB 정렬 규칙 차이도 확인한다.
 - 재고만 변경한 뒤 같은 검색어를 요청해 검색 결과의 상품 ID·순서·건수는 유지되고, 화면에 표시되는 재고 수량은 해당 온라인·매장 재고 API의 최신 값을 따르는지 확인한다.
-- Locust는 두 방식 모두 같은 검색어 비율·페이지 크기·가상 사용자 수·측정 시간을 사용한다. API 응답 지표와 함께 MariaDB·ES의 CPU, ES 인덱스 크기, 적재 시간도 기록한다. [기존 Locust 시나리오](product_search.md#locust-부하-테스트-시나리오)
+- Locust는 두 방식 모두 같은 검색어 비율·페이지 크기·가상 사용자 수·측정 시간을 사용한다. API 응답 지표와 함께 MariaDB·ES의 CPU, ES 인덱스 크기, 적재 시간도 기록한다.
 
-판매 사이트를 연결한 뒤 같은 API 요청으로 부하 테스트 결과를 기록한다.
+운영 MariaDB 기준선을 측정했다. Elasticsearch 연결 후 같은 검색 API 시나리오와 중단 기준으로 처리량과 지연을 비교한다.
