@@ -109,6 +109,15 @@ test('검색 응답의 최신 상품 정보로 기존 상품을 갱신하고 새
   assert.deepEqual(rememberProducts([98,12345]).map(p=>p.id),[98])
 })
 
+test('쇼핑몰 서버와 올리브영의 상품 이미지만 표시한다',()=>{
+  const shown=image=>rememberProducts([{id:96,category:11,price:1,list:1,brand:'A',name:'B',image,links:[]}])[0].photo.backgroundImage
+  for(const url of ['https://www.omni.o-r.kr/product-images/product_000019.jpg','https://image.oliveyoung.co.kr/a/b.jpg'])
+    assert.equal(shown(url),`url("${url}")`)
+  for(const url of [null,'','http://www.omni.o-r.kr/product-images/a.jpg','https://www.omni.o-r.kr/other/a.jpg',
+    'https://www.omni.o-r.kr.evil.com/product-images/a.jpg','https://evil.com/https://www.omni.o-r.kr/product-images/a.jpg'])
+    assert.equal(shown(url),'none',String(url))
+})
+
 test('온라인 재고로 구매 가능 수량을 정하고 재고를 모르면 기존 최대 20개를 쓴다',()=>{
   assert.equal(buyLimit({stock:0}),0)
   assert.equal(buyLimit({stock:3}),3)
