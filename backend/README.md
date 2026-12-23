@@ -181,6 +181,6 @@ ES 사용 시 `.env`에 `ELASTICSEARCH_URL`, `ELASTICSEARCH_USERNAME`, `ELASTICS
 
 ## 상품정보 제공고시 데이터
 
-`sql/modules/product_disclosures.sql`은 `products.product_id`와 1:1로 연결되는 `product_disclosures` 테이블을 정의합니다. `python -m scripts.generate_product_disclosures`는 현재 상품 수를 읽고 생성 대상을 미리 보여줍니다. `--apply`를 붙이면 테이블을 만들고 아직 제공고시가 없는 상품만 채웁니다. 기존 행은 덮어쓰지 않습니다. `origin` 컬럼을 추가할 때 있던 고시 2,418건은 스크립트가 만든 값이지만 팀 결정에 따라 `ADMIN`으로 두었습니다. 이후 스크립트가 새로 만드는 고시는 `GENERATED`, 관리자가 등록 화면에서 입력한 고시는 `ADMIN`이며, 쇼핑몰은 `ADMIN`이 아닌 고시에만 예시 안내를 표시합니다.
+`sql/modules/product_disclosures.sql`은 `products.product_id`와 1:1로 연결되는 `product_disclosures` 테이블을 정의합니다. `python -m scripts.generate_product_disclosures`는 현재 상품 수를 읽고 생성 대상을 미리 보여줍니다. `--apply`를 붙이면 테이블을 만들고 아직 제공고시가 없는 상품만 채웁니다. 기존 행은 덮어쓰지 않습니다. `origin` 컬럼을 추가할 때 있던 고시 2,418건은 스크립트가 만든 값이지만 요청에 따라 `ADMIN`으로 두었습니다. 이후 스크립트가 새로 만드는 고시는 `GENERATED`, 관리자가 등록 화면에서 입력한 고시는 `ADMIN`이며, 쇼핑몰은 `ADMIN`이 아닌 고시에만 예시 안내를 표시합니다.
 
 상품 카테고리와 상품명에서 제품 유형을 판별해 용량·사용법·전성분을 구성합니다. 동일 브랜드의 책임판매업자와 상담 전화번호는 고정되고 제조업자는 최대 두 곳으로 제한됩니다. 뷰티소품에는 화장품 전성분 대신 해당 없음 값을 사용합니다. 생성값은 화면용 데이터이며 실제 제조사·전성분 확인 자료가 아닙니다.
