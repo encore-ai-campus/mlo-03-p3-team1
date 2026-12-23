@@ -5,6 +5,20 @@ import { compileScript, parse } from 'vue/compiler-sfc'
 import { categories, products, byId, storeList, stores, storeRegions, gyeonggiCities, regionalStores as catalogRegions, installStores, closestStores, nearestStores, installCatalog, rememberProducts, buyLimit, fetchStock, createStockTracker } from '../src/services/catalog.js'
 import {orderStatus, koreaDay} from '../src/services/account.js'
 import {storeDisplayName} from '../src/services/store_stock.js'
+import { fetchProductStats } from '../src/services/product_board.js'
+
+test('선택한 상품 상세에서만 고시를 받아오고 조회 오류와 미등록을 구분한다', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url === '/api/v1/user/products/1/stats') {
+      return Response.json({ data: { disclosure: { ingredients: '정제수' }, stock: 4 } })
+    }
+    if (url === '/api/v1/user/products/2/stats') return Response.json({ data: { disclosure: null } })
+    return new Response(null, { status: 503 })
+  })
+  assert.deepEqual(await fetchProductStats(1), { disclosure: { ingredients: '정제수' }, stock: 4 })
+  assert.equal((await fetchProductStats(2)).disclosure, null)
+  await assert.rejects(fetchProductStats(3), /상품 상세 조회 실패/)
+})
 
 test('쇼핑몰 초기 화면에 필요한 메뉴와 상품 필터 상태가 선언되어 있다', () => {
   const source = readFileSync(new URL('../src/views/BeautyShop.vue', import.meta.url), 'utf8')

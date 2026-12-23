@@ -5,6 +5,8 @@ import RelatedProducts from '../components/RelatedProducts.vue'
 import ProductReviews from '../components/ProductReviews.vue'
 import ProductQuestions from '../components/ProductQuestions.vue'
 import ProductGuide from '../components/ProductGuide.vue'
+import ProductDisclosure from '../components/ProductDisclosure.vue'
+import { fetchProductStats } from '../services/product_board'
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 const route=useRoute(),router=useRouter()
@@ -95,16 +97,26 @@ async function refreshStock(ids){
   const ticket=stockTracker.begin(ids)
   stockTracker.apply(stocks.value,ticket,await fetchStock(ids))
 }
+// 찜 수 변경과 별도로 관리하고, 상품 전환 시 이전 응답을 무시한다.
+const disclosure = ref(null)
+const disclosureState = ref('loading')
+let detailRequest = 0
 async function detailStats(id){
+  const request = ++detailRequest
+  disclosure.value = null
+  disclosureState.value = 'loading'
   const ticket=stockTracker.begin([id])
   try{
-    const r=await fetch('/api/v1/user/products/'+id+'/stats',{cache:'no-store'})
-    if(r.ok){
-      const data=(await r.json()).data
-      stats.value[id]=data
-      if(Number.isInteger(data?.stock))stockTracker.apply(stocks.value,ticket,{[id]:data.stock})
-    }
-  }catch { /* 최초 목록의 집계값 유지 */ }
+    const data = await fetchProductStats(id)
+    if (request !== detailRequest) return
+    const { disclosure: info, ...summary } = data || {}
+    if (data) stats.value[id] = summary
+    if(Number.isInteger(data?.stock))stockTracker.apply(stocks.value,ticket,{[id]:data.stock})
+    disclosure.value = info
+    disclosureState.value = 'ready'
+  }catch {
+    if (request === detailRequest) disclosureState.value = 'error'
+  }
 }
 // 상품 상세를 열 때 받은 최신 재고가 있으면 그 값으로 구매 가능 수량을 정한다.
 const stockLimit=p=>buyLimit(Number.isInteger(stocks.value[p.id])?{stock:stocks.value[p.id]}:p)
@@ -863,6 +875,7 @@ watch(stockView,view=>{
             <BuyChoice :sold-out="!stockLimit(current)" @cart="add(current,1,true)" @buy="buy(current,qty)" />
           </div>
         </div>
+        <ProductDisclosure :info="disclosure" :state="disclosureState" @retry="detailStats(current.id)" />
         <ProductReviews :key="'reviews-'+current.id" :product="current" :summary="stats[current.id]||current" @write="writeReview(current)" />
         <ProductQuestions :key="'questions-'+current.id" :product="current" @ask="askAbout(current)" />
         <ProductGuide />

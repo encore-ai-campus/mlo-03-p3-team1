@@ -251,7 +251,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 공통 (찜·장바구니 변경) | - | `BeautyShop` | 로그인 시 `POST /auth/preferences`, 비로그인 시 브라우저에 저장 |
 | 홈 | `/` | `BeautyShop` | 공통 API만 사용 |
 | 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 검색어 입력 시 `GET /search/products` |
-| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products/{pid}/stats`, `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`; 상품 정보 좌측 정렬, 단가·수량·합계 구분, 담기 성공 안내 1초 표시, 리뷰 쓰기는 배송 완료된 주문 상세로 이동(없으면 `GET /auth/session`으로 재확인) |
+| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products/{pid}/stats`로 상품정보 제공고시 13개 항목과 집계 표시, `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`; 상품 정보 좌측 정렬, 단가·수량·합계 구분, 담기 성공 안내 1초 표시, 리뷰 쓰기는 배송 완료된 주문 상세로 이동(없으면 `GET /auth/session`으로 재확인) |
 | 브랜드관, 최근 본 상품 | `/?page={화면명}` | `BeautyShop` | 공통 API만 사용 |
 | 랭킹, 신상품, 세일, 뷰티 추천 | - | `BeautyShop` | 임시 비활성화 (`catalog.js`의 `pausedMenus`) |
 | 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products` |
@@ -317,7 +317,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | --- | --- | :---: | --- | --- | --- |
 | GET | `/products` | | 상품 카탈로그 전체 조회 | - | `categories`, `products`, `links` |
 | GET | `/products/stock` | | 상품별 최신 온라인 재고(중앙·지역 물류센터 재고 합계) 조회 | `ids` (쉼표로 구분, 최대 100개) | 상품 ID별 수량 |
-| GET | `/products/{pid}/stats` | | 상품 리뷰·찜·재고 수 조회 | `pid` | `reviews`, `reviews_capped`(수집 리뷰 수가 999에서 잘렸으면 `true`), `likes`, `stock` (상품이 없으면 `null`) |
+| GET | `/products/{pid}/stats` | | 상품 리뷰·찜·재고 수와 상품정보 제공고시 조회 | `pid` | `reviews`, `reviews_capped`(수집 리뷰 수가 999에서 잘렸으면 `true`), `likes`, `stock`, `disclosure`(고시 미등록 시 `null`), 상품이 없으면 `data: null` |
 | GET | `/products/{pid}/reviews` | | 상품 회원 리뷰 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `average`, `items` |
 | GET | `/products/{pid}/questions` | | 공개 상품 Q&A 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `items` |
 | GET | `/search/products` | | 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` (default MariaDB; optional ES with current MariaDB stock; ES errors 503, result window over 10,000 returns 400) |
