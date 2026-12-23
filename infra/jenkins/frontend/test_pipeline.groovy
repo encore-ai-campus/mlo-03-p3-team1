@@ -36,10 +36,12 @@ def simulate(String labels, String standby, String failure = '', boolean manual 
             assert !cmd.contains('build:admin') && !cmd.contains('build:user')
             if (!manual) {
                 assert cmd.contains('cd frontend/shop') && cmd.contains('cp -R dist ../../omni-upload')
+                assert cmd.contains('cd frontend/warehouse') && cmd.contains('npm run build -- --base=/warehouse/')
             }
             record('build')
         }
         if (cmd.startsWith('sha256sum frontend/')) {
+            if (cmd.contains('frontend/warehouse/')) return 'c'*64
             assert cmd.startsWith(manual || cmd.contains('manifest') ? 'sha256sum frontend/admin/dist/' : 'sha256sum frontend/shop/dist/')
         }
         if (cmd.startsWith('sha256sum ')) return 'b'*64
@@ -47,6 +49,10 @@ def simulate(String labels, String standby, String failure = '', boolean manual 
         if (cmd.contains('check_admin.sh')) {
             assert cmd.endsWith(' frontend/admin/dist/index.html')
             record('verify')
+        }
+        if (cmd.contains('https://admin.omni.o-r.kr/warehouse/')) {
+            assert cmd.contains('cmp - frontend/warehouse/dist/index.html')
+            record('verify-warehouse')
         }
     }
     vars.sshTransfer = { args -> args }
@@ -61,6 +67,12 @@ def simulate(String labels, String standby, String failure = '', boolean manual 
             assert transfer.execCommand.contains("bash -s -- 192.168.0.")
             assert args.failOnError && !args.continueOnError
             record("admin-${color}")
+        } else if (transfer.sourceFiles == 'frontend/warehouse/dist/**') {
+            assert transfer.removePrefix == 'frontend/warehouse/dist'
+            assert transfer.remoteDirectory == "omni-stage-warehouse-${vars.env.RELEASE}"
+            assert transfer.execCommand.contains("bash -s -- 192.168.0.${color == 'blue' ? 125 : 126} ${vars.env.RELEASE} ${'c'*64} ")
+            assert args.failOnError && !args.continueOnError
+            record("warehouse-${color}")
         } else if (transfer.sourceFiles == 'omni-upload/**') {
             record("www-${color}")
         } else if (transfer.execCommand.contains('admin.sock switch ')) {
@@ -110,20 +122,29 @@ def notify(String file, String result, boolean sendFails = false) {
 
 assert simulate('skip','blue') == []
 // 앱 라벨 없음(예전 방식): 관리자 + 쇼핑몰
-assert simulate('green|admin|#60','blue') == ['build','admin-blue','admin-green','verify','www-green']
-assert simulate('blue|admin|#60','blue') == ['build','admin-blue','admin-green','verify','www-blue','verify','switch']
-assert simulate('blue,green|admin|#60','green') == ['build','admin-green','admin-blue','verify','www-green','verify','switch','www-blue']
-assert simulate('blue|admin|#60','blue','admin-blue') == ['build','admin-blue']
-assert simulate('blue|admin|#60','blue','admin-green') == ['build','admin-blue','admin-green']
-assert simulate('blue|admin|#60','blue','verify') == ['build','admin-blue','admin-green','verify']
-assert simulate('blue|admin|#60','blue','recheck') == ['build','admin-blue','admin-green','verify','www-blue','verify']
-assert simulate('blue|admin|#60','unknown','Unexpected HAProxy state') == ['build']
+assert simulate('green|admin|nowarehouse|#60','blue') == ['build','admin-blue','admin-green','verify','www-green']
+assert simulate('blue|admin|nowarehouse|#60','blue') == ['build','admin-blue','admin-green','verify','www-blue','verify','switch']
+assert simulate('blue,green|admin|nowarehouse|#60','green') == ['build','admin-green','admin-blue','verify','www-green','verify','switch','www-blue']
+assert simulate('blue|admin|nowarehouse|#60','blue','admin-blue') == ['build','admin-blue']
+assert simulate('blue|admin|nowarehouse|#60','blue','admin-green') == ['build','admin-blue','admin-green']
+assert simulate('blue|admin|nowarehouse|#60','blue','verify') == ['build','admin-blue','admin-green','verify']
+assert simulate('blue|admin|nowarehouse|#60','blue','recheck') == ['build','admin-blue','admin-green','verify','www-blue','verify']
+assert simulate('blue|admin|nowarehouse|#60','unknown','Unexpected HAProxy state') == ['build']
 // Shop만: 관리자 배포와 관리자 버전 확인 없이 쇼핑몰만
-assert simulate('blue|noadmin|#60','blue') == ['build','www-blue','switch']
-assert simulate('blue,green|noadmin|#60','green') == ['build','www-green','switch','www-blue']
-assert simulate('green|noadmin|#60','blue') == ['build','www-green']
+assert simulate('blue|noadmin|nowarehouse|#60','blue') == ['build','www-blue','switch']
+assert simulate('blue,green|noadmin|nowarehouse|#60','green') == ['build','www-green','switch','www-blue']
+assert simulate('green|noadmin|nowarehouse|#60','blue') == ['build','www-green']
 // Admin만: 쇼핑몰 배포·트래픽 전환 없음
-assert simulate('none|admin|#60','blue') == ['build','admin-blue','admin-green','verify']
-assert simulate('none|admin|#60','green') == ['build','admin-green','admin-blue','verify']
+assert simulate('none|admin|nowarehouse|#60','blue') == ['build','admin-blue','admin-green','verify']
+assert simulate('none|admin|nowarehouse|#60','green') == ['build','admin-green','admin-blue','verify']
+// Warehouse만: 대기 → 활성 서버에 배포하고 쇼핑몰·관리자·트래픽은 건드리지 않음
+assert simulate('none|noadmin|warehouse|#60','blue') == ['build','warehouse-blue','warehouse-green','verify-warehouse']
+assert simulate('none|noadmin|warehouse|#60','green') == ['build','warehouse-green','warehouse-blue','verify-warehouse']
+assert simulate('none|noadmin|warehouse|#60','blue','warehouse-blue') == ['build','warehouse-blue']
+assert simulate('none|noadmin|warehouse|#60','blue','verify-warehouse') == ['build','warehouse-blue','warehouse-green','verify-warehouse']
+assert simulate('none|noadmin|warehouse|#60','unknown','Unexpected HAProxy state') == ['build']
+// 함께 배포할 때는 관리자·쇼핑몰이 끝난 뒤 마지막에 배포
+assert simulate('blue|admin|warehouse|#60','blue') == ['build','admin-blue','admin-green','verify','www-blue','verify','switch','warehouse-blue','warehouse-green','verify-warehouse']
+assert simulate('blue|admin|warehouse|#60','blue','www-blue') == ['build','admin-blue','admin-green','verify','www-blue']
 assert simulate('','green','',true) == ['build','admin-green','admin-blue']
 println 'Pipeline simulations passed'

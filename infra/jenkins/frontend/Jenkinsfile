@@ -268,11 +268,13 @@ if prev and prev!=head:
     commits=subprocess.check_output(['git','rev-list','--first-parent','--max-count=20',prev+'..'+head],text=True).split()
 # 쇼핑몰: Frontend + Shop + Blue/Green -> 색상 서버에 배포
 # 관리자: Frontend + Admin -> 두 서버에 배포 (색상 라벨 불필요)
+# 가상 물류센터: Frontend + Warehouse -> 두 서버의 관리자 호스트 /warehouse/에 배포 (색상 라벨 불필요)
 # 앱 라벨이 없으면 예전처럼 Frontend + Blue/Green일 때 쇼핑몰과 관리자를 모두 배포한다.
-# 결과: skip 또는 <색상|none>|<admin|noadmin>|<PR 번호>
+# 결과: skip 또는 <색상|none>|<admin|noadmin>|<warehouse|nowarehouse>|<PR 번호>
 def select(prs):
     colors=set()
     admin=False
+    warehouse=False
     numbers=set()
     for pr in prs:
         if not pr.get('merged_at') or pr['base']['ref']!='main':
@@ -283,7 +285,8 @@ def select(prs):
         found={color for label,color in [(chr(0x1F535)+' Blue','blue'),(chr(0x1F7E2)+' Green','green')] if label in labels}
         shop=chr(0x1F6CD)+chr(0xFE0F)+' Shop' in labels
         wants_admin=chr(0x1F6E0)+chr(0xFE0F)+' Admin' in labels
-        if not shop and not wants_admin:
+        wants_warehouse=chr(0x1F3ED)+' Warehouse' in labels
+        if not shop and not wants_admin and not wants_warehouse:
             shop=wants_admin=bool(found)
         if shop and found:
             colors|=found
@@ -291,9 +294,13 @@ def select(prs):
         if wants_admin:
             admin=True
             numbers.add(int(pr['number']))
-    if not colors and not admin:
+        if wants_warehouse:
+            warehouse=True
+            numbers.add(int(pr['number']))
+    if not colors and not admin and not warehouse:
         return 'skip'
     return '|'.join([','.join(sorted(colors)) or 'none', 'admin' if admin else 'noadmin',
+                     'warehouse' if warehouse else 'nowarehouse',
                      ','.join('#'+str(i) for i in sorted(numbers))])
 prs=[]
 for sha in commits:
@@ -307,18 +314,21 @@ LABELS
                         env.COLORS = 'skip'
                         env.OMNI_SHOP = 'false'
                         env.OMNI_ADMIN = 'false'
+                        env.OMNI_WAREHOUSE = 'false'
                         currentBuild.description = 'Frontend 배포 라벨 없음 · 배포 생략'
                         echo 'No matching merged PR. Skipping build and deployment.'
                     } else {
                         def parts = decision.tokenize('|')
-                        if (parts.size() != 3 || !(parts[1] in ['admin', 'noadmin'])) { error("Invalid label decision: ${decision}") }
+                        if (parts.size() != 4 || !(parts[1] in ['admin', 'noadmin']) || !(parts[2] in ['warehouse', 'nowarehouse'])) { error("Invalid label decision: ${decision}") }
                         env.COLORS = parts[0]
                         env.OMNI_SHOP = parts[0] == 'none' ? 'false' : 'true'
                         env.OMNI_ADMIN = parts[1] == 'admin' ? 'true' : 'false'
-                        env.OMNI_SOURCE = "PR ${parts[2]}"
+                        env.OMNI_WAREHOUSE = parts[2] == 'warehouse' ? 'true' : 'false'
+                        env.OMNI_SOURCE = "PR ${parts[3]}"
                         def apps = []
                         if (env.OMNI_SHOP == 'true') { apps << "쇼핑몰 ${env.COLORS}" }
                         if (env.OMNI_ADMIN == 'true') { apps << '관리자' }
+                        if (env.OMNI_WAREHOUSE == 'true') { apps << '가상 물류센터' }
                         currentBuild.description = "${env.OMNI_SOURCE} · ${apps.join(', ')} 배포 예정"
                     }
                 }
@@ -330,8 +340,8 @@ LABELS
                 sh '''
                     set -eu
                     . infra/jenkins/frontend/node_runtime.sh
-                    # 쇼핑몰(frontend/shop)과 관리자(frontend/admin)는 독립 앱이라 라벨로 고른 앱만 설치·빌드한다.
-                    # 결과는 frontend/shop/dist(www)와 frontend/admin/dist(admin 호스트)다.
+                    # 쇼핑몰(frontend/shop), 관리자(frontend/admin), 가상 물류센터(frontend/warehouse)는 독립 앱이라 라벨로 고른 앱만 설치·빌드한다.
+                    # 결과는 frontend/shop/dist(www), frontend/admin/dist(admin 호스트), frontend/warehouse/dist(admin 호스트 /warehouse/)다.
                     if [ "$OMNI_SHOP" = true ]; then (
                         cd frontend/shop
                         npm ci
@@ -350,6 +360,12 @@ LABELS
                         cd frontend/admin
                         npm ci
                         npm run build
+                    ); fi
+                    if [ "$OMNI_WAREHOUSE" = true ]; then (
+                        cd frontend/warehouse
+                        npm ci
+                        npm test
+                        npm run build -- --base=/warehouse/
                     ); fi
                 '''
                 script {
@@ -492,6 +508,17 @@ OMNI_DEPLOY
                         }
                         echo "Deployment status recorded"
                     }
+                }
+            }
+        }
+        // 가장 덜 중요한 앱이므로 마지막에 배포한다. 실패해도 앞서 끝난 관리자·쇼핑몰 배포에는 영향이 없다.
+        stage('Deploy warehouse') {
+            when { expression { env.OMNI_WAREHOUSE == 'true' } }
+            steps {
+                script {
+                    def warehouse = load 'infra/jenkins/frontend/warehouse/deploy.groovy'
+                    warehouse.publish()
+                    echo 'Verified https://admin.omni.o-r.kr/warehouse/'
                 }
             }
         }

@@ -182,7 +182,7 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 │   ├── admin/                  # 관리자 Vue 앱·package.json·lockfile·설정·README
 │   │   ├── src/                # network, analytics, orders, inquiries, shared, router
 │   │   └── tests/              # 관리자 기능·분석·배포 응답 테스트
-│   └── warehouse/              # 3D 가상 물류센터 React 앱·package.json·lockfile·설정
+│   └── warehouse/              # 3D 가상 물류센터 React 앱·package.json·lockfile·설정·README
 │       ├── src/                # game, warehouse, center, wms, mock, ui (테스트 포함)
 │       └── public/kit/         # 3D 모델(GLB)
 ├── pipeline/                   # 데이터 수집부터 가공까지 자동화 코드
@@ -285,7 +285,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 운영 계획 | `/admin/analytics/plan` | `PlanPage` | 없음 (화면 내 계산) |
 | 서버 번호 확인 | `/server` | `ServerNumber` | 백엔드 호출 없음 (정적 파일 `/server_number.txt`) |
 
-**가상 물류센터** — 독립 진입점 `frontend/warehouse/src/main.tsx`(React·Three.js), 라우터 없이 쿼리로 구분합니다. (`frontend/warehouse/src/`)
+**가상 물류센터** — 독립 진입점 `frontend/warehouse/src/main.tsx`(React·Three.js), 라우터 없이 쿼리로 구분합니다. 운영에서는 관리자 호스트의 `/warehouse/` 아래에 배포하므로 아래 경로 앞에 `/warehouse`가 붙습니다. (`frontend/warehouse/src/`)
 
 | 화면 | 경로 | 컴포넌트 | 호출 API |
 | --- | --- | --- | --- |
@@ -475,11 +475,11 @@ npm run dev
 
 고객 사이트는 `http://localhost:5173/`입니다. 관리자는 별도 터미널에서 `frontend/admin`으로 이동하여 같은 명령을 실행하면 `http://localhost:5174/admin/network`에서 확인할 수 있습니다. 각 앱의 `npm test`와 `npm run build`가 해당 앱만 검증·빌드하며 결과는 각 디렉터리의 `dist/`에 생성됩니다.
 
-가상 물류센터는 `frontend/warehouse`에서 같은 명령으로 실행합니다. 기본 포트가 고객 사이트와 같은 5173이므로 함께 실행할 때는 `npm run dev -- --port 5175`처럼 포트를 지정합니다. 현재 Jenkins 배포 대상은 아닙니다.
+가상 물류센터는 `frontend/warehouse`에서 같은 명령으로 실행합니다. 기본 포트가 고객 사이트와 같은 5173이므로 함께 실행할 때는 `npm run dev -- --port 5175`처럼 포트를 지정합니다. 운영에는 `🖥️ Frontend` + `🏭 Warehouse` 라벨로 배포합니다.
 
 센터 운영 모드(`/?center=DC-01`~`DC-05`)는 실제 재고를 사용합니다. 백엔드를 8000번 포트(다른 포트면 `OMNI_DEV_API_PORT`)로 실행하고, 시작 화면에 백엔드 `.env`의 `WAREHOUSE_ADMIN_KEY`(재고 조회 키)와 `ADMIN_API_TOKEN`(관리자 토큰)을 입력합니다. **입고·출고를 등록하면 연결된 DB의 재고와 쇼핑몰 주문 가능 수량이 바로 바뀝니다.**
 
-자세한 구성은 [고객 README](frontend/shop/README.md), [관리자 README](frontend/admin/README.md)를 참고합니다.
+자세한 구성은 [고객 README](frontend/shop/README.md), [관리자 README](frontend/admin/README.md), [가상 물류센터 README](frontend/warehouse/README.md)를 참고합니다.
 
 ### 배포
 
@@ -499,7 +499,7 @@ npm run dev
 | Vue 컴포넌트 | PascalCase | `ProductList.vue` |
 | 환경변수 | SCREAMING_SNAKE_CASE, 값은 `.env`에만 저장 | `DB_HOST` |
 | 병합 | PR과 코드 리뷰를 거쳐 병합 | |
-| PR 라벨 | 작업 영역 라벨을 모두 지정, 프론트엔드는 `🛍️ Shop`·`🛠️ Admin`으로 앱 구분 ([목록](docs/git_convention.md#pr-라벨)) | `🖥️ Frontend` + `🛍️ Shop` |
+| PR 라벨 | 작업 영역 라벨을 모두 지정, 프론트엔드는 `🛍️ Shop`·`🛠️ Admin`·`🏭 Warehouse`로 앱 구분 ([목록](docs/git_convention.md#pr-라벨)) | `🖥️ Frontend` + `🛍️ Shop` |
 
 ---
 

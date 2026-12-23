@@ -1,6 +1,7 @@
 #!/bin/sh
+# 가상 물류센터의 Vitest는 Node 20을 지원하지 않아 OMNI_WAREHOUSE=true이면 22.12 이상만 고른다.
 usable_node() {
-    command -v npm >/dev/null && node -e 'const [m,n]=process.versions.node.split(".").map(Number); process.exit((m===20&&n>=19)||(m===22&&n>=12)||m>=24?0:1)'
+    command -v npm >/dev/null && node -e 'const [m,n]=process.versions.node.split(".").map(Number); process.exit((m===20&&n>=19&&process.env.OMNI_WAREHOUSE!=="true")||(m===22&&n>=12)||m>=24?0:1)'
 }
 for bin in "$HOME"/tools/*NodeJS*/*/bin "$HOME"/.nvm/versions/node/*/bin /opt/node*/bin; do
     if usable_node; then break; fi
