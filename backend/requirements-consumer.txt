@@ -1,0 +1,4 @@
+# Kafka 컨슈머 워커 전용. API 서버 배포에는 설치하지 않는다.
+confluent-kafka>=2.6,<3
+pymongo>=4.9,<5
+python-dotenv
