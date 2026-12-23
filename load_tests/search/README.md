@@ -44,4 +44,10 @@ HTTP 200이어도 응답 형식이 다르거나 검색 결과 유무가 예상�
 - 30초 부근에서 `HTTP 500`이 나오면 DB 커넥션 풀 대기 시간 초과를 의심하고 FastAPI 로그를 확인합니다.
 - 측정하는 동안 FastAPI와 MariaDB 서버의 CPU를 `top`으로 함께 기록합니다.
 
-Elasticsearch 전환 후 API 경로와 응답 형식이 같으면 같은 명령으로 다시 측정해 비교합니다.
+## 판매 페이지 메인 검색 (Elasticsearch)
+
+`--storefront-es`를 추가하면 `/api/v1/user/search/storefront/products`만 측정합니다. 브랜드·상품명, 분류·혜택, 가격순 2페이지, 결과 없음은 기존 검색어와 옵션을 사용합니다. 매장 재고와 상품 Q&A는 운영에서 MariaDB를 쓰므로 이 측정에서는 제외합니다. 옵션을 생략하면 기존 MariaDB 시나리오가 실행됩니다.
+
+브라우저 측정에도 `--search-path /api/v1/user/search/storefront/products`를 넘겨 새 검색 경로의 응답만 기록합니다.
+
+운영 측정 조건과 재현 명령은 [ES 메인 검색 부하테스트 보고서](../../docs/es_search_load_test.md)에 있습니다.

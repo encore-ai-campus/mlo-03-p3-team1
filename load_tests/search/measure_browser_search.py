@@ -5,12 +5,13 @@ import json
 import time
 from itertools import cycle, islice
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
 SEARCH_INPUT = 'form.search input[aria-label="상품 검색"]'
 KEYWORDS = ("라운드랩 독도", "더모코스메틱 쿠폰", "클렌징")
-ARM_SEARCH = """() => {
+ARM_SEARCH = """searchPath => {
     window.cleanupSearchTiming?.();
     window.searchTiming = null;
     const controller = new AbortController();
@@ -33,7 +34,7 @@ ARM_SEARCH = """() => {
             requestAnimationFrame(() => requestAnimationFrame(() => {
                 if (controller.signal.aborted) return;
                 const request = performance.getEntriesByType('resource').find(entry =>
-                    entry.startTime >= start && new URL(entry.name).pathname === '/api/v1/user/search/products');
+                    entry.startTime >= start && new URL(entry.name).pathname === searchPath);
                 window.searchTiming = {
                     submitted_at_ms: performance.timeOrigin + start,
                     api_ms: request ? request.responseEnd - request.startTime : null,
@@ -52,10 +53,10 @@ def open_shop(page, url):
     page.locator(".grid article .card").first.wait_for(timeout=60000)
 
 
-def prepare_search(page, keyword):
+def prepare_search(page, keyword, search_path):
     field = page.locator(SEARCH_INPUT)
     field.fill(keyword)
-    page.evaluate(ARM_SEARCH)
+    page.evaluate(ARM_SEARCH, search_path)
     return field
 
 
@@ -66,9 +67,9 @@ def read_timing(page, keyword, timeout):
     return {"keyword": keyword, **{name: round(value, 1) for name, value in timing.items()}}
 
 
-def measure(page, keyword):
-    field = prepare_search(page, keyword)
-    with page.expect_response(lambda response: "/api/v1/user/search/products?" in response.url,
+def measure(page, keyword, search_path):
+    field = prepare_search(page, keyword, search_path)
+    with page.expect_response(lambda response: urlsplit(response.url).path == search_path,
                               timeout=45000) as response:
         field.press("Enter")
     if not response.value.ok:
@@ -76,12 +77,12 @@ def measure(page, keyword):
     return read_timing(page, keyword, timeout=45000)
 
 
-def measure_burst(browser, url, count, records):
+def measure_burst(browser, url, count, records, search_path):
     pages = []
     for keyword in islice(cycle(KEYWORDS), count):
         page = browser.new_page(viewport={"width": 1366, "height": 900})
         open_shop(page, url)
-        prepare_search(page, keyword)
+        prepare_search(page, keyword, search_path)
         pages.append((page, keyword))
     submit_at = time.time() * 1000 + max(3000, 100 * count)
     for page, _ in pages:
@@ -95,6 +96,7 @@ def measure_burst(browser, url, count, records):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", required=True)
+    parser.add_argument("--search-path", default="/api/v1/user/search/products")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--samples", type=int, default=9, help="Sequential searches from one browser page")
     mode.add_argument("--concurrent", type=int, help="Submit from this many browser contexts at once")
@@ -107,12 +109,12 @@ def main():
         records = []
         try:
             if args.concurrent is not None:
-                measure_burst(browser, args.url, args.concurrent, records)
+                measure_burst(browser, args.url, args.concurrent, records, args.search_path)
             else:
                 page = browser.new_page(viewport={"width": 1366, "height": 900})
                 open_shop(page, args.url)
                 for keyword in islice(cycle(KEYWORDS), args.samples):
-                    records.append(measure(page, keyword))
+                    records.append(measure(page, keyword, args.search_path))
         finally:
             output = {"chrome": browser.version, "samples": records}
             args.output.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8")

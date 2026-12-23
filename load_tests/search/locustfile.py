@@ -4,9 +4,10 @@ import random
 from collections import defaultdict
 from pathlib import Path
 
-from locust import HttpUser, between, task
+from locust import HttpUser, between, events, task
 
 PATH = "/api/v1/user/search/products"
+STOREFRONT_PATH = "/api/v1/user/search/storefront/products"
 PAGE_SIZE = 40
 # 커넥션 풀 대기(30초) 뒤에 나는 500 오류를 클라이언트 시간 초과와 구분하려고 더 길게 기다린다.
 TIMEOUT_SECONDS = 40
@@ -15,6 +16,17 @@ KEYWORDS = defaultdict(list)
 with Path(__file__).with_name("keywords.csv").open(encoding="utf-8-sig", newline="") as file:
     for row in csv.DictReader(file):
         KEYWORDS[row["type"]].append(row["keyword"])
+
+
+@events.init_command_line_parser.add_listener
+def search_options(parser):
+    parser.add_argument("--storefront-es", action="store_true", help="ES 판매 페이지 메인 검색만 실행")
+
+
+@events.init.add_listener
+def select_search_tasks(environment, **_):
+    if environment.parsed_options.storefront_es:
+        SearchUser.tasks = [task for task in SearchUser.tasks if task.__name__ not in ("stock_lookup", "name_only")]
 
 
 def response_error(response, no_result):
@@ -40,7 +52,8 @@ class SearchUser(HttpUser):
 
     def search(self, name, keywords, no_result=False, **params):
         params = {"q": random.choice(KEYWORDS[keywords]), **params}
-        with self.client.get(PATH, params=params, name=name, timeout=TIMEOUT_SECONDS, catch_response=True) as response:
+        path = STOREFRONT_PATH if self.environment.parsed_options.storefront_es else PATH
+        with self.client.get(path, params=params, name=name, timeout=TIMEOUT_SECONDS, catch_response=True) as response:
             if response.error:  # 연결 실패·시간 초과는 Locust가 실패로 기록한다.
                 return
             error = response_error(response, no_result)
