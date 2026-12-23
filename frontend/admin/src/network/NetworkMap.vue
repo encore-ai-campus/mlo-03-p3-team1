@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { along, laneFor, loadHighways, national, provinces, siteFor, truckSprite } from './cartography'
 import { detailTiles } from './detail_tiles'
 import { direction } from './routes'
-import { areaOf, palette } from './warehouse'
+import { areaOf, palette, regionalStock } from './warehouse'
 import terrainUrl from './terrain.webp'
 
 const props = defineProps(['region', 'places', 'trips', 'selected', 'speed', 'focus', 'progress', 'filtered','quantities'])
@@ -37,6 +37,29 @@ const labels = computed(() => {
   if (props.region || props.filtered) return props.places.filter(p => p.id === props.selected?.id || p.id === props.region?.hub)
   return props.places.filter(p => p.id === areaOf(p)?.hub)
 })
+const summaries = computed(() => props.focus || props.region || props.filtered
+  ? new Map() : regionalStock(props.places))
+function ring(p) {
+  const summary = summaries.value.get(p.id)
+  if (!summary) {
+    if (!Number.isFinite(p.utilization)) return 'var(--state)'
+    return `conic-gradient(var(--state) ${Math.min(100, Math.max(0,p.utilization))}%, #e1e9de 0)`
+  }
+  let end = 0
+  const stops = []
+  for (const [status,count] of Object.entries(summary.counts)) {
+    if (!count) continue
+    end += count
+    stops.push(`${palette[status]} 0 ${100*end/summary.total}%`)
+  }
+  return `conic-gradient(${stops.join(',')})`
+}
+function describe(p) {
+  const summary = summaries.value.get(p.id)
+  if (summary) return [areaOf(p).name, p.name, ...Object.entries(summary.counts)
+    .map(([status,count]) => status+' '+count+'곳')].join(' · ')
+  return p.name+' · '+p.status+(Number.isFinite(p.utilization) ? ' · 적재율 '+Math.round(p.utilization)+'%' : '')
+}
 function locate(p) {
   const [x, y] = siteFor(p)
   const v = view.value
@@ -140,13 +163,21 @@ function draw() {
       if (labels.value.includes(p)) continue
       const [a,b] = siteFor(p)
       const store = p.id.startsWith('ST')
-      ctx.fillStyle = palette[p.status] ?? palette['미집계']
-      ctx.strokeStyle = '#12222e'
-      ctx.lineWidth = (store ? 1 : 2)/k
+      const radius = (store ? Math.min(10,4+k*.7) : 10)/k
+      ctx.fillStyle = 'white'
       ctx.beginPath()
-      if (store) ctx.arc(a,b,Math.min(8,3.5+k*.45)/k,0,Math.PI*2)
-      else ctx.rect(a-5/k,b-5/k,10/k,10/k)
+      ctx.arc(a,b,radius,0,Math.PI*2)
       ctx.fill()
+      ctx.lineCap = 'butt'
+      ctx.lineWidth = radius*.42
+      const fill = Number.isFinite(p.utilization) ? Math.min(1,Math.max(0,p.utilization/100)) : 1
+      ctx.strokeStyle = '#e1e9de'
+      ctx.beginPath()
+      ctx.arc(a,b,radius*.68,0,Math.PI*2)
+      if (fill < 1) ctx.stroke()
+      ctx.strokeStyle = palette[p.status] ?? palette['미집계']
+      ctx.beginPath()
+      ctx.arc(a,b,radius*.68,-Math.PI/2,Math.PI*(2*fill-.5))
       ctx.stroke()
       if (k >= 7 && p.status !== '정상') {
         ctx.fillStyle = '#121c30'
@@ -355,16 +386,26 @@ defineExpose({fit})
     <canvas ref="traffic" aria-label="전국 물류 지도. 권역과 거점은 목록에서도 선택할 수 있습니다."
       @pointerdown="down" @pointermove="drag" @pointerup="up" @pointercancel="up"
       @pointerleave="hover=null; inspected=null; hoveredSite=null; draw()" @wheel.prevent="zoom(Math.exp(-$event.deltaY*.0015),local($event),false)" />
-    <button v-for="p in labels" :key="p.id" :style="{...locate(p), '--state':palette[p.status]}" :aria-label="p.name+' · '+p.status"
-      :class="['pin',p.id,{detail:region || focus, chosen:p.id===selected?.id && region, store:p.id.startsWith('ST'), depot:!p.id.startsWith('DC')}]"
+    <button v-for="p in labels" :key="p.id" :style="{...locate(p), '--state':palette[p.status], '--ring':ring(p)}" :aria-label="describe(p)"
+      :class="['pin',p.id,{donut:progress == null,detail:region || focus, chosen:p.id===selected?.id && region, store:p.id.startsWith('ST'), depot:!p.id.startsWith('DC')}]"
       @click="emit('select',p.id)">
       <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true">
         <path d="M2 8 12 2 22 8V21H18V10H6V21H2ZM8 12H16V14H8ZM8 16H16V18H8ZM8 20H16V22H8Z"/>
       </svg>
-      <span v-if="focus || !region || p.id===selected?.id || places.length===1"><b v-if="!region">{{areaOf(p).name}}</b>{{p.name}}<em>{{p.status}} {{quantities?.has(p.id) ? "· "+quantities.get(p.id)+"개" : ""}}</em></span>
+      <span v-if="summaries.has(p.id)" class="summary">
+        <b>{{areaOf(p).name}}</b>거점 {{summaries.get(p.id).total}}곳
+        <strong>{{p.name}} · {{p.status}}</strong>
+        <em v-for="(count,status) in summaries.get(p.id).counts" :key="status" :style="{'--state':palette[status]}">
+          {{status}} <strong>{{count}}곳</strong>
+        </em>
+      </span>
+      <span v-else-if="focus || !region || p.id===selected?.id || places.length===1"><b v-if="!region">{{areaOf(p).name}}</b>{{p.name}}<em>{{p.status}} {{quantities?.has(p.id) ? "· "+quantities.get(p.id)+"개" : ""}}</em>
+        <template v-if="progress == null && Number.isFinite(p.utilization)">적재율 {{Math.round(p.utilization)}}%</template>
+      </span>
     </button>
     <div v-if="hoveredSite" class="site-info" :style="locate(hoveredSite)">
       {{hoveredSite.name}} <b :data-status="hoveredSite.status">{{hoveredSite.status}}</b>
+      <span v-if="Number.isFinite(hoveredSite.utilization)"> · 적재율 {{Math.round(hoveredSite.utilization)}}%</span>
       <span v-if="quantities?.has(hoveredSite.id)"> · {{quantities.get(hoveredSite.id)}}개</span>
     </div>
     <div v-if="highlighted && progress == null" class="route-info">
@@ -420,6 +461,20 @@ canvas:active {cursor:grabbing}
 .atlas .pin.pin {background:var(--state);box-shadow:0 0 0 3px white,0 2px 12px #13221455;color:#091827}
 .pin em::before {content:'';display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:var(--state)}
 .pin em {display:block;color:#324735;font-style:normal;font-size:12px;font-weight:700}
+.atlas .pin.donut {width:46px;height:46px;border:0;background:var(--ring);box-shadow:0 0 0 2px white,0 3px 10px #13221455}
+.donut::before {content:'';position:absolute;inset:17%;background:white;border-radius:50%}
+.donut svg {position:relative}
+.atlas .pin.donut.detail {--gap:54px}
+.donut span::before {width:calc(var(--gap,70px) - 46px)}
+.summary>strong,.pin .summary em {display:none}
+.pin:is(:hover,:focus-visible) .summary>strong {display:block;padding:5px 0;border-bottom:1px solid #e1e9de}
+.pin:is(:hover,:focus-visible) .summary em {display:flex;align-items:center;gap:4px;margin:6px 0}
+.summary em strong {margin-left:auto;font-variant-numeric:tabular-nums}
+.atlas .pin.donut:is(:hover,:focus-visible) {z-index:3}
+.pin.DC-06.donut:not(.detail):is(:hover,:focus-visible) span {transform:translateY(-90%)}
+.pin.DC-06.donut:not(.detail):is(:hover,:focus-visible) span::before {top:90%}
+.pin.DC-01.donut:is(:hover,:focus-visible) .summary {transform:translateY(-50%)}
+.pin.DC-01.donut:is(:hover,:focus-visible) .summary::before {top:50%}
 .nav-tools {position:absolute;right:24px;top:25px;display:grid;gap:4px}
 .nav-tools svg {margin-bottom:14px}
 .nav-tools button {width:42px;height:42px;padding:0;background:white;border:1px solid #d3dfd4;font-size:22px;display:grid;place-items:center}
@@ -427,6 +482,8 @@ canvas:active {cursor:grabbing}
 .atlas small {position:absolute;right:10px;bottom:50px;color:#8f2132;background:white}
 @media(max-height:785px),(min-width:860px) and (max-width:1090px) {
   .atlas .pin {--gap:65px}
+  .atlas .pin.donut {width:36px;height:36px}
+  .donut span::before {width:calc(var(--gap,65px) - 36px)}
   .pin span {font-size:11px;padding:4px 7px}
   .pin b {font-size:13px}
 }
@@ -435,6 +492,9 @@ canvas:active {cursor:grabbing}
   .nav-tools>svg {display:none}
   .nav-tools button {width:32px;height:33px;font-size:18px}
   .atlas .pin {--gap:38px;width:23px;height:23px}
+  .atlas .pin.donut {width:32px;height:32px}
+  .donut span::before {display:none}
+  .pin.donut .summary>strong {font-size:10px}
   .pin svg {width:14px}
   .pin span {font-size:10px;padding:3px 6px}
   .pin b {font-size:12px}

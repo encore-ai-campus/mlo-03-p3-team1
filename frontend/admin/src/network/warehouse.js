@@ -58,3 +58,18 @@ export const palette = {
   '정상': '#50df00', '재고 부족': '#ff7878', '재고 과잉': '#ffca58',
   '배송 지연': '#be9aff', '미집계': '#adbdca',
 }
+
+export function regionalStock(places) {
+  const summaries = new Map()
+  for (const place of places) {
+    const hub = areaOf(place)?.hub
+    if (!hub) continue
+    if (!summaries.has(hub)) {
+      summaries.set(hub, { total: 0, counts: Object.fromEntries(Object.keys(palette).map(key => [key, 0])) })
+    }
+    const summary = summaries.get(hub)
+    summary.total++
+    summary.counts[Object.hasOwn(palette, place.status) ? place.status : '미집계']++
+  }
+  return summaries
+}
