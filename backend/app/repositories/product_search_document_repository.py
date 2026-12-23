@@ -6,12 +6,15 @@ from sqlalchemy import bindparam, text
 PRODUCTS = text("""
     SELECT p.product_id, p.category_id, p.brand_name, p.product_name,
            p.list_price, p.sale_price, p.rating_pct, p.review_count, p.flags, p.image_url,
+           d.ingredients,
            COALESCE(p.review_count, 0) +
                (SELECT COUNT(*) FROM reviews r WHERE r.product_id = p.product_id) AS review_total,
            (SELECT COUNT(*) FROM wishlists w WHERE w.product_id = p.product_id) AS wishlist_count,
            COALESCE(GREATEST(0, ROUND(100 * (1 - p.sale_price / NULLIF(p.list_price, 0)))), 0)
                AS discount_pct
-    FROM products p WHERE p.product_id IN :product_ids
+    FROM products p
+    LEFT JOIN product_disclosures d USING (product_id)
+    WHERE p.product_id IN :product_ids
     ORDER BY p.product_id
 """).bindparams(bindparam("product_ids", expanding=True))
 
@@ -48,6 +51,9 @@ def normalize(value):
 
 
 def build_document(product, categories):
+    document = dict(product)
+    ingredients = (document.pop("ingredients", None) or "").split(", ")
+    ingredient_names = [normalize(name.strip()) for name in ingredients if name.strip()]
     links = [
         {"category_id": row["category_id"], "display_rank": row["display_rank"]}
         for row in categories if row["linked_category_id"] is not None
@@ -61,13 +67,15 @@ def build_document(product, categories):
     ranks = [link["display_rank"] for link in links if link["display_rank"] is not None]
     rating_pct = product["rating_pct"]
     return dict(
-        product,
+        document,
         rating_pct=float(rating_pct) if rating_pct is not None else None,
         review_total=int(product["review_total"]),
         discount_pct=int(product["discount_pct"]),
         product_category_links=links,
         search_name=search_name,
-        search_all=list(dict.fromkeys([search_name, *category_names, normalize(product["flags"] or "")])),
+        search_all=list(dict.fromkeys([
+            search_name, *category_names, normalize(product["flags"] or ""), *ingredient_names,
+        ])),
         category_ids=category_ids,
         display_rank=min(ranks, default=99999),
     )

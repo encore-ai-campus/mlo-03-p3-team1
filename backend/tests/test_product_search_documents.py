@@ -3,8 +3,24 @@ import json
 import pytest
 from sqlalchemy import create_engine, text
 
-from app.repositories.product_search_document_repository import save_documents
+from app.repositories.product_search_document_repository import build_document, save_documents
 from scripts import index_product_search_documents as indexer
+
+
+@pytest.mark.parametrize(("ingredients", "expected"), [
+    ("판테놀, 1,2-헥산다이올, 판테놀", ["판테놀", "1,2-헥산다이올"]),
+    (None, []),
+])
+def test_ingredients_only_extend_the_default_search_fields(ingredients, expected):
+    product = {
+        "brand_name": "브랜드", "product_name": "수분 토너", "flags": "쿠폰",
+        "ingredients": ingredients, "rating_pct": None, "review_total": 0, "discount_pct": 0,
+    }
+    document = build_document(product, [])
+
+    assert document["search_name"] == "브랜드수분토너"
+    assert document["search_all"] == ["브랜드수분토너", "쿠폰", *expected]
+    assert "ingredients" not in document
 
 
 def test_projection_upsert_serializes_documents_with_their_product_ids():

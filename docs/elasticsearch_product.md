@@ -2,6 +2,8 @@
 
 기존 `GET /api/v1/user/search/products`를 유지하면서 상품 검색과 정렬을 Elasticsearch로 처리하는 안이다. 상품에 관한 정보를 MariaDB의 검색용 물리 테이블 `product_search_documents`에 미리 합치고, **상품 ID당 문서 한 개**로 ES에 적재한다. 테스트 환경에서 검색 결과가 일치하는지 확인한 뒤 Locust로 MariaDB와 Elasticsearch의 성능을 비교한다. [현재 검색 동작](product_search.md)
 
+검색 문서를 생성할 때 `product_disclosures.ingredients`의 전성분을 `search_all`에 포함한다. 공시가 없는 상품도 적재하며, 기존 문서에 성분을 반영하려면 원본에서 검색 문서를 다시 생성해 색인한다.
+
 운영 판매 사이트에서 확인한 MariaDB 검색 처리량, 브라우저 응답 시간, SQL 실행 계획은 [운영 상품 검색 부하테스트](rdb_search_load_test.md)에 정리했다.
 
 ## 지금 만든 파일
