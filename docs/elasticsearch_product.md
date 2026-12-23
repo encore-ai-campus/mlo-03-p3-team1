@@ -4,7 +4,7 @@
 
 검색 문서를 생성할 때 `product_disclosures.ingredients`의 전성분을 `search_all`에 포함한다. 공시가 없는 상품도 적재하며, 기존 문서에 성분을 반영하려면 원본에서 검색 문서를 다시 생성해 색인한다.
 
-운영 판매 사이트에서 확인한 MariaDB 검색 처리량, 브라우저 응답 시간, SQL 실행 계획은 [운영 상품 검색 부하테스트](rdb_search_load_test.md)에 정리했다.
+운영 판매 사이트의 메인 검색에서 측정한 MariaDB와 ES의 처리량 및 응답 시간은 [운영 상품 검색 부하테스트](rdb_search_load_test.md)에 정리했다.
 
 ## 지금 만든 파일
 

@@ -20,12 +20,15 @@ with Path(__file__).with_name("keywords.csv").open(encoding="utf-8-sig", newline
 
 @events.init_command_line_parser.add_listener
 def search_options(parser):
-    parser.add_argument("--storefront-es", action="store_true", help="ES 판매 페이지 메인 검색만 실행")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--storefront-es", action="store_true", help="ES 판매 페이지 메인 검색만 실행")
+    mode.add_argument("--storefront-only", action="store_true", help="MariaDB에서 판매 페이지 메인 검색 조건만 실행")
 
 
 @events.init.add_listener
 def select_search_tasks(environment, **_):
-    if environment.parsed_options.storefront_es:
+    options = environment.parsed_options
+    if options.storefront_es or options.storefront_only:
         SearchUser.tasks = [task for task in SearchUser.tasks if task.__name__ not in ("stock_lookup", "name_only")]
 
 
