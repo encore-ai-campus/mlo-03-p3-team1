@@ -18,8 +18,8 @@ router.include_router(store_stock_router)
 
 
 @router.get("/products")
-def products(engine: Engine = Depends(get_db_engine)):
-    return ok(load_catalog(engine))
+def products(detail: bool = False, engine: Engine = Depends(get_db_engine)):
+    return ok(load_catalog(engine, detail))
 
 
 @router.get("/products/stock")

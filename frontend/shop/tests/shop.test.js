@@ -5,8 +5,15 @@ import { compileScript, parse } from 'vue/compiler-sfc'
 import { categories, products, byId, storeList, stores, storeRegions, gyeonggiCities, regionalStores as catalogRegions, installStores, closestStores, nearestStores, installCatalog, rememberProducts, buyLimit, fetchStock, createStockTracker } from '../src/services/catalog.js'
 import {orderStatus, koreaDay} from '../src/services/account.js'
 import {storeDisplayName} from '../src/services/store_stock.js'
-import { fetchProductStats } from '../src/services/product_board.js'
+import { boardPage, fetchProductStats } from '../src/services/product_board.js'
 import { productDisplay } from '../src/services/catalog.js'
+
+test('상세 문서의 리뷰와 문의는 추가 조회 없이 10개씩 표시한다', () => {
+  const board = {total: 12, items: Array.from({length:12}, (_, id) => ({id}))}
+  assert.equal(boardPage(board, 0).items.length, 10)
+  assert.deepEqual(boardPage(board, 10).items, [{id:10}, {id:11}])
+  assert.equal(board.items.length, 12)
+})
 
 test('상세 응답의 가격과 허용된 상품 이미지로 표시 정보를 다시 계산한다', () => {
   const image = 'https://www.omni.o-r.kr/product-images/detail.jpg'

@@ -61,7 +61,19 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 FastAPI 서버의 `.env`에 컨슈머와 같은 `MONGO_HOST`, `MONGO_PORT`, `MONGO_DB`, `MONGO_COLLECTION`, `MONGO_AUTH_SOURCE`와 읽기 권한이 있는 `MONGO_USER`, `MONGO_PASSWORD`를 설정합니다. API에는 Kafka 구독 설정이 필요하지 않습니다.
 
-`GET /api/v1/user/products/{pid}/stats`는 `value.product_id`가 일치하는 가장 최근 수신 `add_product` 이벤트에서 상품 정보와 고시를 읽습니다. 응답의 `data.product`로 MongoDB 조회 성공을 확인할 수 있습니다. 설정이 없거나 문서가 누락·불완전하거나 연결에 실패하면 기존 MariaDB 응답을 유지합니다. 재고·리뷰·찜 집계와 고시의 예시 여부는 MariaDB에서 확인합니다. 상품 가격과 고시 변경은 새 이벤트가 저장돼야 상세 화면에 반영됩니다.
+**MongoDB 단독 조회**를 사용하려면 API의 `MONGO_DETAIL_COLLECTION`에 상세 문서를 적재한 기존 컬렉션 이름을 설정하고 재시작합니다. Kafka 원문과 같은 컬렉션을 쓸 수 있습니다. 조회 문서는 `kind=shop_product_snapshot_v1`로 구분하며 숫자 상품 ID와 문자열 `catalog`를 각각 `_id`로 씁니다.
+
+- `GET /api/v1/user/products/{pid}/stats`는 상품 문서 1건에서 기본 정보, 고시, 카테고리, 온라인·매장 재고, 리뷰·찜 집계, 회원 리뷰와 공개 문의를 읽습니다. 응답에 `review_board`, `question_board`, `store_stock`이 포함됩니다. 미등록 상품은 null, MongoDB 연결 장애는 503으로 처리합니다.
+- 상세 URL로 처음 들어오면 `GET /api/v1/user/products?detail=true`로 메뉴·추천용 카탈로그와 매장 목록을 MongoDB에서 한 번 읽습니다. 로그인한 회원의 세션·개인화 정보와 주문 처리는 기존 MariaDB를 사용합니다.
+- `MONGO_DETAIL_COLLECTION`을 비우고 재시작하면 기존 조회로 돌아갑니다. 기존 모드는 MongoDB 이벤트에서 상품과 고시를, MariaDB에서 집계를 읽으며 이벤트가 없으면 MariaDB를 사용합니다.
+
+#### 상세 문서 적재와 검증
+
+백엔드 디렉터리에서 `python -m scripts.snapshot_product_details`로 건수를 미리 확인합니다. 대상 컬렉션 쓰기 권한이 있는 환경에서 `--apply`를 붙이면 MariaDB의 일관된 읽기 전용 시점에서 공개 데이터를 가져와 상품별로 갱신하고 저장 결과를 전수 대조합니다. 기존 Kafka 이벤트는 변경하지 않습니다. 적재 중에는 구버전과 새 버전이 섞일 수 있으므로 부하 측정 전에 완료 여부를 확인합니다.
+
+테스트용 `--examples` 옵션은 [올리브영 상품 상세](https://www.oliveyoung.co.kr/store/goods/getGoodsDetail.do?goodsNo=A000000211003)의 기획 구성·용량 표시를 참고해 만든 예시 리뷰와 문답을 별도 필드에 넣습니다. 회원 평점·건수에 합산하지 않습니다. 예시를 빼려면 해당 옵션 없이 다시 적재합니다.
+
+실시간 동기화는 없습니다. 가격·재고·회원 글·공개 여부 변경 후에는 재적재가 필요합니다. 원본에서 삭제된 상품 문서는 자동 삭제하지 않습니다. 테스트가 끝나면 기존 모드로 복귀할 수 있습니다.
 
 ### 사용자 매장 재고 조회
 

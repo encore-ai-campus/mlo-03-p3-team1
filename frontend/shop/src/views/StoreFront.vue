@@ -1,14 +1,19 @@
 <script setup>
 import {ref} from 'vue'
 import BeautyShop from './BeautyShop.vue'
-import {installCatalog} from '../services/catalog'
+import {useRoute} from 'vue-router'
+import {installCatalog, installStores} from '../services/catalog'
+const route = useRoute()
 const ready=ref(false), error=ref(false)
 async function load(){
   error.value=false
   try {
-    const response=await fetch('/api/v1/user/products',{cache:'no-store'})
+    const url = route.query.page === '상품 상세' ? '/api/v1/user/products?detail=true' : '/api/v1/user/products'
+    const response=await fetch(url,{cache:'no-store'})
     if (!response.ok) throw Error()
-    installCatalog((await response.json()).data)
+    const {data} = await response.json()
+    installCatalog(data)
+    if (data.stores) installStores(data.stores)
     ready.value=true
   } catch { error.value=true }
 }

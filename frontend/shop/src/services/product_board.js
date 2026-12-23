@@ -1,6 +1,10 @@
 // 상품 상세의 회원 리뷰·공개 상품 Q&A 조회. 한 번에 10건씩, "더 보기"로 이어 받는다.
 export const BOARD_PAGE = 10
 
+export function boardPage(board, offset) {
+  return { ...board, items: board.items.slice(offset, offset + BOARD_PAGE) }
+}
+
 export async function fetchProductStats(id) {
   const response = await fetch(`/api/v1/user/products/${id}/stats`, {
     cache: 'no-store', signal: AbortSignal.timeout(15000),

@@ -61,7 +61,7 @@ def login(body: SignupRequest, response: Response, old: str = Depends(token),
 
 @router.get("/session")
 def current(value: str = Depends(token), engine: Engine = Depends(get_db_engine)):
-    return ok(member_service.session(engine, value))
+    return ok(member_service.session(engine, value) if value else None)
 
 
 @router.get("/orders/search")
