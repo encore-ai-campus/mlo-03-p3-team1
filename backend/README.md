@@ -176,3 +176,9 @@ DB 연동 시 PyMySQL과 SQLAlchemy Core를 사용합니다. 서비스가 `engin
 `GET /api/v1/user/search/products`의 기본 검색은 MariaDB입니다. `PRODUCT_SEARCH_BACKEND=mariadb` 또는 변수 미설정이면 기존 경로를 사용합니다. 검색 API의 ES 구현을 검증할 때만 `PRODUCT_SEARCH_BACKEND=elasticsearch`를 설정합니다. ES 결과는 기존 `items` 상품 카드 형식으로 변환하고, 현재 페이지의 최신 온라인 재고를 MariaDB에서 읽습니다. 인덱스는 검색 요청 중 갱신하지 않습니다.
 
 ES 사용 시 `.env`에 `ELASTICSEARCH_URL`, `ELASTICSEARCH_USERNAME`, `ELASTICSEARCH_PASSWORD`, `ELASTICSEARCH_CA_CERT`, `ELASTICSEARCH_PRODUCT_INDEX`를 설정합니다. `ELASTICSEARCH_PRODUCT_INDEX`에는 상품 1건당 문서 하나가 색인된 검증된 인덱스 또는 조회 별칭의 이름을 지정합니다. 원본 자격증명과 CA 인증서는 Git에 넣지 않습니다. ES 오류·부분 응답·타임아웃은 503으로 표시합니다. `from + size`가 10,000을 넘으면 400입니다. 기존 MariaDB 결과와 ID·정렬·건수를 비교한 뒤에만 ES 설정을 활성화합니다.
+
+## 상품정보 제공고시 데이터
+
+`sql/modules/product_disclosures.sql`은 `products.product_id`와 1:1로 연결되는 `product_disclosures` 테이블을 정의합니다. `python -m scripts.generate_product_disclosures`는 현재 상품 수를 읽고 생성 대상을 미리 보여줍니다. `--apply`를 붙이면 테이블을 만들고 아직 제공고시가 없는 상품만 채웁니다. 기존 행은 덮어쓰지 않습니다.
+
+상품 카테고리와 상품명에서 제품 유형을 판별해 용량·사용법·전성분을 구성합니다. 동일 브랜드의 책임판매업자와 상담 전화번호는 고정되고 제조업자는 최대 두 곳으로 제한됩니다. 뷰티소품에는 화장품 전성분 대신 해당 없음 값을 사용합니다. 생성값은 화면용 데이터이며 실제 제조사·전성분 확인 자료가 아닙니다.
