@@ -67,6 +67,12 @@ FastAPI 서버의 `.env`에 컨슈머와 같은 `MONGO_HOST`, `MONGO_PORT`, `MON
 - 상세 URL로 처음 들어오면 `GET /api/v1/user/products?detail=true`로 메뉴·추천용 카탈로그와 매장 목록을 MongoDB에서 한 번 읽습니다. 로그인한 회원의 세션·개인화 정보와 주문 처리는 기존 MariaDB를 사용합니다.
 - `MONGO_DETAIL_COLLECTION`을 비우고 재시작하면 기존 조회로 돌아갑니다. 기존 모드는 MongoDB 이벤트에서 상품과 고시를, MariaDB에서 집계를 읽으며 이벤트가 없으면 MariaDB를 사용합니다.
 
+#### 배포 후 상품 상세 조회 확인
+
+1. 배포 대상 FastAPI에 직접 요청한 뒤 쇼핑몰 운영 주소로 같은 검사를 반복합니다. 두 주소가 서로 다르게 응답하면 HAProxy의 `fastapi-server` 활성 대상을 확인합니다.
+2. 등록된 상품의 `GET /api/v1/user/products/{pid}/stats` 응답에서 `data.review_board`, `data.question_board`, `data.store_stock`이 모두 있는지 확인합니다. `data.product`만으로는 혼합 조회와 구분할 수 없습니다.
+3. `GET /api/v1/user/products?detail=true` 응답에서 `data.stores`를 확인합니다. 누락됐다면 대상 서버의 `/openapi.json`에서 `GET /api/v1/user/products`에 `detail` 매개변수가 있는지 확인합니다. 매개변수가 없으면 배포 버전을, 있으면 API 프로세스의 `MONGO_DETAIL_COLLECTION` 적용 여부를 점검합니다.
+
 #### 상세 문서 적재와 검증
 
 백엔드 디렉터리에서 `python -m scripts.snapshot_product_details`로 건수를 미리 확인합니다. 대상 컬렉션 쓰기 권한이 있는 환경에서 `--apply`를 붙이면 MariaDB의 일관된 읽기 전용 시점에서 공개 데이터를 가져와 상품별로 갱신하고 저장 결과를 전수 대조합니다. 기존 Kafka 이벤트는 변경하지 않습니다. 적재 중에는 구버전과 새 버전이 섞일 수 있으므로 부하 측정 전에 완료 여부를 확인합니다.
