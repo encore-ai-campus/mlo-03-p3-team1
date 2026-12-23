@@ -14,7 +14,7 @@ from pathlib import Path
 from locust import LoadTestShape, events
 
 RESULTS = Path(__file__).resolve().parents[1] / "results"
-FIELDS = ("users", "name", "requests", "failures", "fail_pct", "rps", "avg_ms", "p50_ms", "p95_ms", "max_ms")
+FIELDS = ("users", "name", "requests", "failures", "fail_pct", "rps", "avg_ms", "p50_ms", "p95_ms", "p99_ms", "max_ms")
 
 
 @events.init_command_line_parser.add_listener
@@ -38,7 +38,8 @@ def summarize(users, name, samples, seconds):
         "users": users, "name": name, "requests": len(times), "failures": failures,
         "fail_pct": round(100 * failures / len(times), 2), "rps": round(len(times) / seconds, 2),
         "avg_ms": round(sum(times) / len(times)), "p50_ms": round(percentile(times, 0.5)),
-        "p95_ms": round(percentile(times, 0.95)), "max_ms": round(times[-1]),
+        "p95_ms": round(percentile(times, 0.95)), "p99_ms": round(percentile(times, 0.99)),
+        "max_ms": round(times[-1]),
     }
 
 
