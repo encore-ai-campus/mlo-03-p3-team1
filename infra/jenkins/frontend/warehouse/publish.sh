@@ -14,12 +14,39 @@ root=${roots[0]}
 [[ "$root" == /* && "$root" != / && -d "$root" && "$(realpath "$root")" == "$root" ]]
 [[ "$root/" != /var/www/html/* && /var/www/html/ != "$root/"* ]]
 [[ -z "$(find "$root" ! -type d ! -type f -print -quit)" ]]
+
+# 중단된 빌드의 게시가 서버에서 아직 돌고 있을 수 있으므로 한 번에 하나만 실행한다.
+exec 9<"$root"
+flock -w 120 9
+
+# 교체 상태는 폴더로만 판단하므로 어느 시점에 중단돼도 같은 방법으로 복구할 수 있다.
+#   next:     준비 중인 새 버전
+#   previous: 검증이 끝나지 않은 교체의 이전 버전 (첫 배포였다면 빈 폴더)
+#   discard:  더 이상 필요 없는 폴더
+target="$root/warehouse"
+next="$root/.warehouse-next-$release"
+previous="$root/.warehouse-previous-$release"
+discard="$root/.warehouse-discard-$release"
+recover() {
+    local saved
+    rm -rf -- "$root"/.warehouse-discard-*
+    for saved in "$root"/.warehouse-previous-*; do
+        [[ -d "$saved" ]] || continue
+        if [[ -d "$target" ]]; then mv -T -- "$target" "$discard"; fi
+        if [[ -n "$(ls -A "$saved")" ]]; then mv -T -- "$saved" "$target"; else rmdir -- "$saved"; fi
+        echo "Warehouse restored from $saved" >&2
+    done
+    rm -rf -- "$root"/.warehouse-discard-* "$root"/.warehouse-next-*
+}
+# 지난 게시가 강제 종료됐다면 새 파일을 확인하기 전에 이전 버전부터 되돌린다.
+recover
 nginx -t
 systemctl is-active --quiet nginx
 
 stage=''
+# 업로드 위치가 www 웹 루트여도 Nginx가 /omni-stage-로 시작하는 경로를 404로 막는다.
 for base in "$HOME" /var/www/html; do
-    candidate="$base/omni-warehouse-$release"
+    candidate="$base/omni-stage-warehouse-$release"
     if [[ -s "$candidate/manifest.sha256" ]]; then
         [[ -z "$stage" ]]
         stage=$candidate
@@ -34,21 +61,15 @@ sha256sum --quiet -c manifest.sha256
 [[ "$(find . -type f ! -name manifest.sha256 | wc -l)" == "$(wc -l < manifest.sha256)" ]]
 grep -Fq "<!-- omni-warehouse $release -->" index.html
 
-# 새 폴더를 완성한 뒤 이름만 바꿔 교체하고, 검증에 실패하면 이전 폴더로 되돌린다.
-target="$root/warehouse"
-next="$root/.warehouse-next-$release"
-previous="$root/.warehouse-previous-$release"
-[[ ! -e "$next" && ! -e "$previous" ]]
-swapped=no
+# 새 폴더를 완성한 뒤 이름만 바꿔 교체하고, 검증에 실패하거나 중단 신호를 받으면 이전 버전으로 되돌린다.
 restore() {
     trap - ERR
-    if [[ "$swapped" == yes ]]; then rm -rf -- "$target"; fi
-    if [[ -d "$previous" ]]; then mv -T -- "$previous" "$target"; fi
-    rm -rf -- "$next"
+    trap '' TERM INT HUP PIPE
+    recover
     echo "Warehouse rollback on $ip" >&2
     exit 1
 }
-trap restore ERR
+trap restore ERR TERM INT HUP PIPE
 mkdir "$next"
 cp -R . "$next/"
 rm -f -- "$next/manifest.sha256"
@@ -59,9 +80,8 @@ if [[ -d "$target/assets" ]]; then
     done < <(find "$target/assets" -maxdepth 1 -type f -printf '%f\0')
 fi
 chmod -R u=rwX,go=rX "$next"
-if [[ -d "$target" ]]; then mv -T -- "$target" "$previous"; fi
+if [[ -d "$target" ]]; then mv -T -- "$target" "$previous"; else mkdir "$previous"; fi
 mv -T -- "$next" "$target"
-swapped=yes
 
 # 없는 경로에도 관리자 HTML이 200으로 오므로 내용까지 비교한다.
 verify() {
@@ -71,6 +91,8 @@ verify '' index.html
 while IFS= read -r -d '' file; do
     verify "$file" "$file"
 done < <(find . -type f ! -name manifest.sha256 -printf '%P\0')
-trap - ERR
+# 이름을 바꾸는 순간 새 버전이 확정된다. 이후 정리가 중단돼도 되돌리지 않는다.
+mv -T -- "$previous" "$discard"
+trap - ERR TERM INT HUP PIPE
 cd /
-rm -rf -- "$stage" "$previous"
+rm -rf -- "$stage" "$discard"

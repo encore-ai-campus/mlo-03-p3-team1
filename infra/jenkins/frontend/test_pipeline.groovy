@@ -69,7 +69,7 @@ def simulate(String labels, String standby, String failure = '', boolean manual 
             record("admin-${color}")
         } else if (transfer.sourceFiles == 'frontend/warehouse/dist/**') {
             assert transfer.removePrefix == 'frontend/warehouse/dist'
-            assert transfer.remoteDirectory == "omni-warehouse-${vars.env.RELEASE}"
+            assert transfer.remoteDirectory == "omni-stage-warehouse-${vars.env.RELEASE}"
             assert transfer.execCommand.contains("bash -s -- 192.168.0.${color == 'blue' ? 125 : 126} ${vars.env.RELEASE} ${'c'*64} ")
             assert args.failOnError && !args.continueOnError
             record("warehouse-${color}")

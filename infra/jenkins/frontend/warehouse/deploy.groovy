@@ -28,7 +28,7 @@ def publish() {
         sshPublisher(failOnError: true, continueOnError: false, publishers: [
             sshPublisherDesc(configName: "mlo-01-nginx-${color}", transfers: [
                 sshTransfer(sourceFiles: 'frontend/warehouse/dist/**', removePrefix: 'frontend/warehouse/dist',
-                    remoteDirectory: "omni-warehouse-${env.RELEASE}", execCommand: command,
+                    remoteDirectory: "omni-stage-warehouse-${env.RELEASE}", execCommand: command,
                     execTimeout: 300000, usePty: false, flatten: false, cleanRemote: false)
             ])
         ])
