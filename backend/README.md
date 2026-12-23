@@ -51,7 +51,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 커밋 후 상품과 카테고리 연결, 총재고와 거점 재고 합계를 확인하고 상품 ID를 키로 UTF-8 JSON을 발행합니다. 본문에는 `product_id`, `source`, `source_goods_no`, `brand_name`, `product_name`, `category_id`, `list_price`, `sale_price`, `image_url`, `flags`와 제공고시 13개 항목을 담은 `disclosure` 객체가 들어갑니다. 고시가 없는 상품을 재발행하면 `disclosure`는 `null`입니다.
 
-`disclosure`는 필수 요청 항목이므로 백엔드와 관리자 화면을 함께 배포합니다. 배포 전에 승인을 받아 공유 DB에 `sql/modules/product_disclosure_origin.sql`을 한 번 적용합니다. 이 컬럼이 없으면 상품 등록과 쇼핑몰 상품 상세 조회가 실패합니다.
+`disclosure`는 필수 요청 항목이므로 백엔드와 관리자 화면을 함께 배포합니다. 배포 전에 DB에 `sql/modules/product_disclosure_origin.sql`이 적용돼 있어야 합니다(공유 DB는 2026-12-23 적용 완료). 이 컬럼이 없으면 상품 등록과 쇼핑몰 상품 상세 조회가 실패합니다.
 
 `published=false`이면 상품은 이미 저장됐습니다. 브로커와 재고 상태를 확인한 뒤 화면의 **메시지만 다시 발행** 또는 관리자 토큰을 포함한 `POST /api/v1/admin/products/{product_id}/publish`로 재시도합니다. 영구 재시도 큐는 없으며 응답 유실 시 중복 전달될 수 있으므로 소비자는 상품 ID로 중복을 처리합니다.
 
@@ -181,6 +181,6 @@ ES 사용 시 `.env`에 `ELASTICSEARCH_URL`, `ELASTICSEARCH_USERNAME`, `ELASTICS
 
 ## 상품정보 제공고시 데이터
 
-`sql/modules/product_disclosures.sql`은 `products.product_id`와 1:1로 연결되는 `product_disclosures` 테이블을 정의합니다. `python -m scripts.generate_product_disclosures`는 현재 상품 수를 읽고 생성 대상을 미리 보여줍니다. `--apply`를 붙이면 테이블을 만들고 아직 제공고시가 없는 상품만 채웁니다. 기존 행은 덮어쓰지 않습니다. 스크립트가 만든 고시는 `origin`이 `GENERATED`, 관리자가 등록 화면에서 입력한 고시는 `ADMIN`이며, 쇼핑몰은 `ADMIN`이 아닌 고시에만 예시 안내를 표시합니다.
+`sql/modules/product_disclosures.sql`은 `products.product_id`와 1:1로 연결되는 `product_disclosures` 테이블을 정의합니다. `python -m scripts.generate_product_disclosures`는 현재 상품 수를 읽고 생성 대상을 미리 보여줍니다. `--apply`를 붙이면 테이블을 만들고 아직 제공고시가 없는 상품만 채웁니다. 기존 행은 덮어쓰지 않습니다. `origin` 컬럼을 추가할 때 있던 고시 2,418건은 스크립트가 만든 값이지만 팀 결정에 따라 `ADMIN`으로 두었습니다. 이후 스크립트가 새로 만드는 고시는 `GENERATED`, 관리자가 등록 화면에서 입력한 고시는 `ADMIN`이며, 쇼핑몰은 `ADMIN`이 아닌 고시에만 예시 안내를 표시합니다.
 
 상품 카테고리와 상품명에서 제품 유형을 판별해 용량·사용법·전성분을 구성합니다. 동일 브랜드의 책임판매업자와 상담 전화번호는 고정되고 제조업자는 최대 두 곳으로 제한됩니다. 뷰티소품에는 화장품 전성분 대신 해당 없음 값을 사용합니다. 생성값은 화면용 데이터이며 실제 제조사·전성분 확인 자료가 아닙니다.
