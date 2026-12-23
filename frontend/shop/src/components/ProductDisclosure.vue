@@ -28,7 +28,7 @@ const fields = [
     </p>
     <p v-else-if="!info" class="boardEmpty">아직 등록된 상세 정보가 없어요.</p>
     <template v-else>
-      <p class="boardHint">화면용 예시 정보입니다. 실제 성분과 사용법은 제품 포장에서 확인해 주세요.</p>
+      <p v-if="info.is_example !== false" class="boardHint">화면용 예시 정보입니다. 실제 성분과 사용법은 제품 포장에서 확인해 주세요.</p>
       <dl>
         <div v-for="[key, label] in fields" :key="key">
           <dt>{{ label }}</dt>

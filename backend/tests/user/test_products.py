@@ -48,7 +48,8 @@ def catalog_engine():
             shelf_life TEXT, directions TEXT, manufacturer TEXT, responsible_seller TEXT,
             customized_seller TEXT, country_of_origin TEXT, ingredients TEXT,
             functional_cosmetic_status TEXT, precautions TEXT, quality_guarantee TEXT,
-            customer_service_phone TEXT)"""))
+            customer_service_phone TEXT,
+            origin TEXT NOT NULL DEFAULT 'GENERATED')"""))
         conn.execute(text("""CREATE TABLE product_category_links (
             product_id INTEGER, category_id INTEGER, display_rank INTEGER)"""))
         conn.execute(text("""CREATE TABLE reviews (
@@ -329,17 +330,21 @@ def test_disclosure_only_on_matching_product_detail(client, catalog_engine):
     with catalog_engine.begin() as conn:
         conn.execute(text("""INSERT INTO product_disclosures VALUES
             (1, '80ml', '모든 피부', '36개월', '바르세요', '제조사', '판매사', '해당 없음', '대한민국',
-             '정제수, 글리세린', '해당 없음', '주의사항', '보증 기준', '000-0000')"""))
+             '정제수, 글리세린', '해당 없음', '주의사항', '보증 기준', '000-0000', 'GENERATED')"""))
     base = "/api/v1/user/products"
     product = client.get(base).json()["data"]["products"][0]
     match = client.get("/api/v1/user/search/products", params={"q": "독도"}).json()["data"]["items"][0]
     assert "disclosure" not in product and "disclosure" not in match
     detail = client.get(f"{base}/{match['id']}/stats").json()["data"]
     assert detail["stock"] == 7 and detail["likes"] == 1
-    assert len(detail["disclosure"]) == 13
+    assert len(detail["disclosure"]) == 14
+    assert detail["disclosure"]["is_example"] is True and "origin" not in detail
     assert detail["disclosure"]["ingredients"] == "정제수, 글리세린"
     assert detail["disclosure"]["volume_or_weight"] == "80ml"
     assert client.get(f"{base}/2/stats").json()["data"]["disclosure"] is None
+    with catalog_engine.begin() as conn:
+        conn.execute(text("UPDATE product_disclosures SET origin='ADMIN'"))
+    assert client.get(f"{base}/1/stats").json()["data"]["disclosure"]["is_example"] is False
     assert client.get(f"{base}/999/stats").json()["data"] is None
 
 

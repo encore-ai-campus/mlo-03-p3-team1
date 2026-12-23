@@ -24,7 +24,7 @@ def producer():
 
 
 def publish(event):
-    payload = json.dumps(dict(event), ensure_ascii=False).encode()
+    payload = json.dumps(event, ensure_ascii=False).encode()
     producer().send("add_product", key=str(event["product_id"]).encode(), value=payload).get(timeout=6)
 
 

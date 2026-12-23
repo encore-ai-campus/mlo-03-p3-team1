@@ -320,3 +320,47 @@ test('계획 미집계와 예정 없음 구분, 완료된 7일 출고량으로 �
   assert.equal(rows.reduce((sum,r) => sum+r.outbound,0),3)
   assert.deepEqual(replenishment({},[],[],now),[])
 })
+
+test('상품 등록은 제공고시 13개 항목을 백엔드 스키마와 같은 이름·길이로 함께 보낸다', async () => {
+  const { disclosureFields, emptyDisclosure } = await import('../src/products/disclosure_fields.js')
+  const schema = readFileSync(new URL('../../../backend/app/schemas/admin/product.py', import.meta.url), 'utf8')
+    .split('class ProductDisclosure(BaseModel):')[1].split('class ProductCreate')[0]
+  const limits = Object.fromEntries([...schema.matchAll(/(\w+): str = Field\(min_length=1, max_length=(\d+)\)/g)]
+    .map(([, key, max]) => [key, Number(max)]))
+  assert.equal(disclosureFields.length, 13)
+  assert.deepEqual(Object.fromEntries(disclosureFields.map(f => [f.key, f.max])), limits)
+  assert.equal(emptyDisclosure().customized_seller, '해당 없음')
+  assert.equal(emptyDisclosure().ingredients, '')
+  assert.notEqual(emptyDisclosure(), emptyDisclosure())
+})
+
+test('상품 등록 서버 오류를 항목별 안내로 바꾸고 모르는 항목은 건너뛴다', async () => {
+  const { serverErrors } = await import('../src/products/form_errors.js')
+  assert.deepEqual(serverErrors([
+    { type: 'string_too_short', loc: ['body', 'disclosure', 'ingredients'] },
+    { type: 'missing', loc: ['body', 'disclosure', 'directions'] },
+    { type: 'string_too_long', loc: ['body', 'disclosure', 'customer_service_phone'], ctx: { max_length: 30 } },
+    { type: 'url_parsing', loc: ['body', 'image_url'] },
+    { type: 'value_error', loc: ['body'], msg: 'Value error, 판매가는 정상가 이하여야 합니다.' },
+    { type: 'missing', loc: ['body', 'unknown'] },
+  ]), {
+    'disclosure.ingredients': '전성분을 입력해 주세요.',
+    'disclosure.directions': '사용 방법을 입력해 주세요.',
+    'disclosure.customer_service_phone': '소비자 상담 전화번호를 30자 이하로 입력해 주세요.',
+    image_url: '이미지 주소 값을 확인해 주세요.',
+    sale_price: '판매가는 정상가 이하여야 합니다.',
+  })
+  assert.deepEqual(serverErrors(undefined), {})
+})
+
+test('상품 등록 입력란은 공백·범위·주소 오류를 항목 이름과 함께 안내한다', async () => {
+  const { inputError } = await import('../src/products/form_errors.js')
+  const el = (name, value, validity = { valid: true }, more = {}) => ({ name, value, validity, required: true, type: 'text', ...more })
+  assert.equal(inputError(el('disclosure.ingredients', '  \n')), '전성분을 입력해 주세요.')
+  assert.equal(inputError(el('category_id', '', { valueMissing: true }, { type: 'select-one' })), '카테고리를 선택해 주세요.')
+  assert.equal(inputError(el('quantity', '-1', { rangeUnderflow: true }, { min: '0', max: '1000000' })),
+    '입고 수량에는 0~1,000,000 사이의 정수를 입력해 주세요.')
+  assert.match(inputError(el('image_url', 'bad', { typeMismatch: true }, { required: false })), /https:\/\//)
+  assert.equal(inputError(el('image_url', '', { valid: true }, { required: false })), '')
+  assert.equal(inputError(el('brand_name', '브랜드')), '')
+})

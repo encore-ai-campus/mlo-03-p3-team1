@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS product_disclosures (
     precautions TEXT NOT NULL,
     quality_guarantee TEXT NOT NULL,
     customer_service_phone VARCHAR(30) NOT NULL,
+    -- GENERATED: 스크립트가 만든 화면용 예시, ADMIN: 관리자가 등록 화면에서 입력
+    origin ENUM('GENERATED','ADMIN') NOT NULL DEFAULT 'GENERATED',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT fk_product_disclosures_product

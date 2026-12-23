@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { compileScript, parse } from 'vue/compiler-sfc'
 import { categories, products, byId, storeList, stores, storeRegions, gyeonggiCities, regionalStores as catalogRegions, installStores, closestStores, nearestStores, installCatalog, rememberProducts, buyLimit, fetchStock, createStockTracker } from '../src/services/catalog.js'
 import {orderStatus, koreaDay} from '../src/services/account.js'
@@ -329,4 +329,26 @@ test('상품 Q&A 작성은 공개 여부를 고를 수 있고 기본은 비공�
   assert.match(shop, /<ProductReviews :key="'reviews-'\+current\.id"/)
   assert.match(shop, /<ProductQuestions :key="'questions-'\+current\.id" :product="current" @ask="askAbout\(current\)"/)
   assert.match(shop, /query:\{page:'상품 Q&A 내역',id:p\.id,ask:'1'\}/)
+})
+
+test('예시 안내는 관리자가 직접 입력한 고시에는 표시하지 않는다', async () => {
+  const { createSSRApp } = await import('vue')
+  const { renderToString } = await import('vue/server-renderer')
+  const source = readFileSync(new URL('../src/components/ProductDisclosure.vue', import.meta.url), 'utf8')
+  const { descriptor } = parse(source, { filename: 'ProductDisclosure.vue' })
+  const { content } = compileScript(descriptor, { id: 'disclosure', inlineTemplate: true, templateOptions: { ssr: true, ssrCssVars: [] } })
+  const file = new URL('./.disclosure_test.mjs', import.meta.url)
+  writeFileSync(file, content)
+  try {
+    const { default: component } = await import(file)
+    const render = info => renderToString(createSSRApp(component, { info, state: 'ready' }))
+    assert.match(await render({ ingredients: '정제수', is_example: true }), /화면용 예시 정보/)
+    // 백엔드가 아직 출처를 보내지 않으면 기존처럼 예시로 안내한다.
+    assert.match(await render({ ingredients: '정제수' }), /화면용 예시 정보/)
+    const entered = await render({ ingredients: '정제수', is_example: false })
+    assert.doesNotMatch(entered, /화면용 예시 정보/)
+    assert.match(entered, /정제수/)
+  } finally {
+    rmSync(file)
+  }
 })
