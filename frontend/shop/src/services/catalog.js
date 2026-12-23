@@ -158,6 +158,14 @@ const children = new Map()
 // 표시를 허용하는 상품 이미지 주소: 쇼핑몰 서버의 상품 이미지 폴더와 기존 올리브영 이미지 서버
 const productImageUrl = /^https:\/\/(www\.omni\.o-r\.kr\/product-images|image\.oliveyoung\.co\.kr)\//
 
+export function productDisplay(p) {
+  const backgroundImage = p.image && productImageUrl.test(p.image) ? 'url("' + encodeURI(p.image) + '")' : 'none'
+  return {
+    sale: p.list ? Math.max(0, Math.round(100*(1-p.price/p.list))) : 0,
+    photo:{backgroundImage,backgroundSize:'contain',backgroundPosition:'center',backgroundRepeat:'no-repeat'},
+  }
+}
+
 // 서버 상품 행과 진열 분류(분류 ID → 진열 순위)로 화면용 상품 객체를 만든다. 모르는 분류의 상품은 null.
 function buildProduct(p, positions) {
   const primary = children.get(p.category)
@@ -166,13 +174,9 @@ function buildProduct(p, positions) {
   if (!positions.has(p.category)) positions.set(p.category, 99999)
   const paths = [...positions].filter(([id])=>children.has(id))
     .map(([id,rank])=>({...children.get(id),rank}))
-  let backgroundImage = 'none'
-  if (p.image && productImageUrl.test(p.image))
-    backgroundImage = 'url("' + encodeURI(p.image) + '")'
   const {links: _links, ...fields} = p
   return {...fields, ...primary, paths,
-    sale: p.list ? Math.max(0, Math.round(100*(1-p.price/p.list))) : 0,
-    photo:{backgroundImage,backgroundSize:'contain',backgroundPosition:'center',backgroundRepeat:'no-repeat'},
+    ...productDisplay(p),
     keywords:normalize([p.brand,p.name,...paths.flatMap(c=>[categories[c.group].name,c.sub])].join(' '))}
 }
 

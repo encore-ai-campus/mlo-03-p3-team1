@@ -326,6 +326,34 @@ def test_mask_author_shows_at_most_two_letters_and_never_whole_short_id(email, s
     assert mask_author(email) == shown
 
 
+def test_mongo_product_detail_and_fallback(client, catalog_engine, monkeypatch):
+    from unittest.mock import Mock
+    from pymongo.errors import ServerSelectionTimeoutError
+    from app.repositories import mongo_product_repository as mongo
+
+    collection = Mock()
+    monkeypatch.setattr(mongo, "product_collection", lambda: collection)
+    with catalog_engine.begin() as conn:
+        conn.execute(text("INSERT INTO product_disclosures (product_id, ingredients) VALUES (1, '기존 성분')"))
+    event = {
+        "product_id": 1, "brand_name": "브랜드", "product_name": "상세 상품",
+        "sale_price": 15000, "list_price": 20000, "image_url": None,
+        "disclosure": {key: "상세 값" for key in mongo.DISCLOSURE_FIELDS},
+    }
+    collection.find_one.return_value = {"value": event, "headers": ["internal"]}
+    url = "/api/v1/user/products/1/stats"
+    data = client.get(url).json()["data"]
+    assert collection.find_one.call_args.args[0] == {"topic": "add_product", "value.product_id": 1}
+    assert collection.find_one.call_args.kwargs["sort"][0] == ("consumed_at", -1)
+    assert data["product"]["name"] == "상세 상품" and "headers" not in data
+    assert data["disclosure"]["ingredients"] == "상세 값" and data["disclosure"]["is_example"]
+    assert data["stock"] == 7 and data["likes"] == 1
+    collection.find_one.side_effect = [None, {"value": {"product_id": 1}}, ServerSelectionTimeoutError()]
+    for _ in range(3):
+        fallback = client.get(url).json()["data"]
+        assert "product" not in fallback and fallback["disclosure"]["ingredients"] == "기존 성분"
+
+
 def test_disclosure_only_on_matching_product_detail(client, catalog_engine):
     with catalog_engine.begin() as conn:
         conn.execute(text("""INSERT INTO product_disclosures VALUES

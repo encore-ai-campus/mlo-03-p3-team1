@@ -6,3 +6,4 @@ PyMySQL
 argon2-cffi
 email-validator
 kafka-python>=2.3.3,<3
+pymongo>=4.9,<5
