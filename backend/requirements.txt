@@ -5,3 +5,4 @@ SQLAlchemy>=2.0,<3
 PyMySQL
 argon2-cffi
 email-validator
+kafka-python>=2.3.3,<3
