@@ -35,12 +35,12 @@ def store_location(region_id, address):
     return "경기", city
 
 
-def products(engine, query, include_categories, pagination, sort, category_id, brand):
+def products(engine, query, include_categories, pagination, sort, category_id, brand, *, storefront=False):
     # 띄어쓰기로 나눈 단어를 각각 검색한다. 앞에서부터 최대 10개만 쓴다.
     keywords = split_keywords(query)
     if not keywords:
         return pagination.result([], 0)
-    provider = os.getenv("PRODUCT_SEARCH_BACKEND", "mariadb").lower()
+    provider = os.getenv("PRODUCT_SEARCH_BACKEND", "mariadb").lower() if storefront else "mariadb"
     if provider == "elasticsearch":
         items, total = es_products(query, include_categories, pagination, sort, category_id, brand)
         if items:

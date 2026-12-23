@@ -235,7 +235,7 @@ watch([view,term,group,sub,sort,()=>route.fullPath],()=>limit.value=40)
 const searchSort = {'인기순':'rank','낮은 가격순':'low','높은 가격순':'high','할인율순':'sale','신상품순':'new'}
 const {results: productResults, total: productTotal, pending: productPending, failed: productFailed,
   hasMore: moreProducts, loadMore: loadMoreProducts, retry: retryProducts} =
-  useSearch('search/products', () => term.value.trim() ? {
+  useSearch('search/storefront/products', () => term.value.trim() ? {
     q: term.value.trim(), sort: searchSort[sort.value] || 'rank',
     ...(group.value >= 0 ? { category_id: categories[group.value].id } : {}),
     ...(route.query.brand ? { brand: route.query.brand } : {}),

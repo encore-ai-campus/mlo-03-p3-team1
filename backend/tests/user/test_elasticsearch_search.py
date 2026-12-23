@@ -2,30 +2,26 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.database.dependencies import get_db_engine
+from app.main import app
 from app.repositories import elasticsearch_product_repository as repository
 from app.services.user import search_service
 
 
-def test_elasticsearch_search_uses_current_mariadb_stock(monkeypatch):
-    page = SimpleNamespace(offset=0, page_size=10, result=lambda items, total: {"items": items, "total": total})
+def test_only_storefront_route_uses_elasticsearch_with_current_mariadb_stock(client, fake_engine, monkeypatch):
     item = {"id": 42, "name": "sample"}
+    app.dependency_overrides[get_db_engine] = lambda: fake_engine
     monkeypatch.setenv("PRODUCT_SEARCH_BACKEND", "elasticsearch")
     monkeypatch.setattr(search_service, "es_products", lambda *args: ([item], 1))
     monkeypatch.setattr(search_service, "read_stock", lambda connection, ids: {42: 7})
+    monkeypatch.setattr(search_service, "search_product_ids", lambda conn, terms, categories, pagination, *args:
+                        pagination.result([{"id": 51}], 1))
 
-    class Engine:
-        def begin(self):
-            class Context:
-                def __enter__(self):
-                    return object()
-
-                def __exit__(self, *_):
-                    pass
-
-            return Context()
-
-    result = search_service.products(Engine(), "sample", False, page, "rank", None, None)
-    assert result == {"items": [{"id": 42, "name": "sample", "stock": 7}], "total": 1}
+    storefront = client.get("/api/v1/user/search/storefront/products", params={"q": "sample"})
+    general = client.get("/api/v1/user/search/products", params={"q": "sample"})
+    assert storefront.status_code == general.status_code == 200
+    assert storefront.json()["data"]["items"] == [{"id": 42, "name": "sample", "stock": 7}]
+    assert general.json()["data"]["items"] == [{"id": 51}]
 
 
 def test_elasticsearch_rejects_partial_results(monkeypatch):

@@ -71,6 +71,21 @@ def search_products(
     return ok(search_service.products(engine, q, include_categories, pagination, sort, category_id, brand))
 
 
+@router.get("/search/storefront/products")
+def search_storefront_products(
+    pagination: Annotated[Pagination, Depends()],
+    q: str = Query(max_length=150),
+    include_categories: bool = True,
+    sort: Literal["rank", "low", "high", "sale", "new", "id"] = "rank",
+    category_id: int | None = Query(default=None, gt=0),
+    brand: str | None = Query(default=None, max_length=150),
+    engine: Engine = Depends(get_db_engine),
+):
+    return ok(search_service.products(
+        engine, q, include_categories, pagination, sort, category_id, brand, storefront=True,
+    ))
+
+
 @router.get("/search/stores")
 def search_stores(
     pagination: Annotated[Pagination, Depends()],

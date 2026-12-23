@@ -1,16 +1,17 @@
 # 쇼핑몰 상품 검색
 
-쇼핑몰 상품 검색은 MariaDB에서 직접 조회하고, 검색된 상품의 최신 정보를 응답에 담아 돌려줍니다.
+판매 페이지의 메인 검색은 `PRODUCT_SEARCH_BACKEND=elasticsearch` 설정 시 Elasticsearch에서 상품을 찾고 MariaDB에서 최신 재고를 읽습니다. 메인 검색의 기본값과 매장 재고·상품 Q&A의 상품 검색은 MariaDB입니다.
 (#81 서버 검색 전환, #88 단어 분리·혜택 표시 검색 추가, 검색 결과 상품 정보 포함)
 
 ## API
 
-`GET /api/v1/user/search/products`
+- 판매 페이지 메인 검색 `GET /api/v1/user/search/storefront/products`
+- 매장 재고·상품 Q&A 검색 `GET /api/v1/user/search/products`
 
 | 파라미터 | 기본값 | 설명 |
 | --- | --- | --- |
 | `q` | (필수) | 검색어, 최대 150자. 빈 값이나 공백만 보내면 빈 결과 반환 |
-| `include_categories` | `true` | `true`면 분류명과 혜택 표시도 검색, `false`면 브랜드·상품명만 검색 |
+| `include_categories` | `true` | `true`면 분류명과 혜택 표시도 검색하며, Elasticsearch는 색인된 성분도 검색. `false`면 브랜드·상품명만 검색 |
 | `sort` | `rank` | `rank`(진열 순위), `low`/`high`(판매가), `sale`(할인율), `new`(상품 ID 내림차순), `id`(상품 ID 오름차순) |
 | `category_id` | 없음 | 지정한 분류와 바로 아래 분류로 결과 제한. 대표 분류와 추가 진열 분류 모두 확인 |
 | `brand` | 없음 | 브랜드명이 정확히 같은 상품으로 결과 제한 |
