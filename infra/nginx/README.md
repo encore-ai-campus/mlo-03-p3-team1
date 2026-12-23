@@ -166,7 +166,7 @@ curl --noproxy '*' -fsS https://admin.omni.o-r.kr/admin/analytics | grep 'omni-a
 
 1. 관리자 HTTPS 확인 후 두 Nginx에 2절을 다시 적용한다. 기존 링크를 유지할 때는 `--legacy redirect`를 선택한다. www의 `/admin`과 하위 경로를 쿼리까지 보존해 관리자로 302 이동한다. 기존 경로를 막기로 했다면 `--legacy block`으로 404를 반환한다.
 2. 프론트엔드 작업은 항상 분리 빌드(`frontend/shop/dist`)를 www에 배포한다. 예전 `OMNI_SPLIT_FRONTEND` 환경변수는 더 쓰지 않는다. 사용자 배포 전과 대기 서버 전환 직전에 관리자 두 서버와 HTTPS의 HTML 일치 여부를 검사한다.
-3. 프론트엔드 작업은 PR의 `🛍️ Shop`·`🛠️ Admin` 라벨로 배포할 앱을 고른다([라벨 기준](../jenkins/frontend/README.md)). 관리자를 배포하면 `frontend/admin/dist`를 두 서버에 먼저 배포하고, 두 서버와 관리자 HTTPS의 HTML이 이번 빌드와 일치해야 사용자 루트 배포로 넘어간다. 쇼핑몰은 선택한 색상의 사용자 루트에 배포한다. 3절의 관리자 전용 수동 작업은 최초 준비나 별도 복구에 사용한다. 기존 통합 빌드의 해시 자산은 롤백 유효 기간을 고려해 별도로 관리한다.
+3. 프론트엔드 작업은 PR의 `🛍️ Shop`·`🛠️ Admin`·`🏭 Warehouse` 라벨로 배포할 앱을 고른다([라벨 기준](../jenkins/frontend/README.md)). 관리자를 배포하면 `frontend/admin/dist`를 두 서버에 먼저 배포하고, 두 서버와 관리자 HTTPS의 HTML이 이번 빌드와 일치해야 사용자 루트 배포로 넘어간다. 쇼핑몰은 선택한 색상의 사용자 루트에 배포한다. 3절의 관리자 전용 수동 작업은 최초 준비나 별도 복구에 사용한다. 기존 통합 빌드의 해시 자산은 롤백 유효 기간을 고려해 별도로 관리한다.
 
 ## 복구
 

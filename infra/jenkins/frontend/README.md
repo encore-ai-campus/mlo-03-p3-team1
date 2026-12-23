@@ -1,8 +1,8 @@
 # 프론트엔드 Jenkins 자동 배포
 
-배포 전에 [Nginx 전환 절차](../../nginx/README.md)에 따라 두 서버의 관리자 전용 루트와 관리자 HTTPS를 준비합니다. 쇼핑몰과 관리자는 PR의 앱 라벨(`🛍️ Shop`, `🛠️ Admin`)로 따로 배포합니다. 쇼핑몰은 색상 라벨의 서버에 Blue-Green으로, 관리자는 전환 없이 두 서버에 함께 배포합니다.
+배포 전에 [Nginx 전환 절차](../../nginx/README.md)에 따라 두 서버의 관리자 전용 루트와 관리자 HTTPS를 준비합니다. 쇼핑몰, 관리자, 가상 물류센터는 PR의 앱 라벨(`🛍️ Shop`, `🛠️ Admin`, `🏭 Warehouse`)로 따로 배포합니다. 쇼핑몰은 색상 라벨의 서버에 Blue-Green으로, 관리자와 가상 물류센터는 전환 없이 두 서버에 함께 배포합니다.
 
-쇼핑몰(`frontend/shop`)과 관리자(`frontend/admin`)는 독립 앱입니다. www에는 `frontend/shop/dist`, 관리자 호스트에는 `frontend/admin/dist`를 배포합니다(#110 이후 통합 빌드와 `OMNI_SPLIT_FRONTEND`는 쓰지 않습니다). 관리자만 복구할 때는 `infra/jenkins/frontend/admin/Jenkinsfile`로 수동 실행합니다. 자동 작업과 수동 작업은 동시에 실행하지 않습니다.
+쇼핑몰(`frontend/shop`), 관리자(`frontend/admin`), 가상 물류센터(`frontend/warehouse`)는 독립 앱입니다. www에는 `frontend/shop/dist`, 관리자 호스트에는 `frontend/admin/dist`와 `frontend/warehouse/dist`(`/warehouse/`)를 배포합니다(#110 이후 통합 빌드와 `OMNI_SPLIT_FRONTEND`는 쓰지 않습니다). 관리자만 복구할 때는 `infra/jenkins/frontend/admin/Jenkinsfile`로 수동 실행합니다. 자동 작업과 수동 작업은 동시에 실행하지 않습니다.
 
 GitHub PR이 `main`에 머지되면 Jenkins 작업 `mlo-01/frontend`(`192.168.0.251:8080`)가 머지된 PR의 라벨을 확인합니다.
 라벨에 맞는 Nginx 서버에 Vue 빌드 결과를 배포하고, 필요하면 HAProxy(`192.168.0.124`) 트래픽을 전환합니다.
@@ -12,6 +12,7 @@ GitHub PR이 `main`에 머지되면 Jenkins 작업 `mlo-01/frontend`(`192.168.0.
 | `🖥️ Frontend` + `🛍️ Shop` + 색상 | 쇼핑몰만. 색상 서버에 배포 (관리자 빌드·배포·확인 없음) |
 | `🖥️ Frontend` + `🛠️ Admin` | 관리자만. 두 서버에 배포, 쇼핑몰 배포·트래픽 전환 없음. 색상 라벨은 보지 않음 |
 | `🖥️ Frontend` + `🛍️ Shop` + `🛠️ Admin` + 색상 | 관리자 배포 → 쇼핑몰 색상 서버 배포 |
+| `🖥️ Frontend` + `🏭 Warehouse` | 가상 물류센터만. 두 서버의 관리자 호스트 `/warehouse/`에 배포. 색상 라벨은 보지 않음. 다른 앱 라벨과 함께 쓰면 마지막에 배포 |
 | `🖥️ Frontend` + 색상 (앱 라벨 없음) | 예전 방식 그대로 관리자 + 쇼핑몰 모두 배포 |
 | 그 외 (`🖥️ Frontend` 없음, `🛍️ Shop`인데 색상 없음 등) | 해당 앱은 빌드·배포하지 않음. 배포할 앱이 없으면 빌드 설명에 `Frontend 배포 라벨 없음 · 배포 생략` 표시 |
 
@@ -61,6 +62,8 @@ PR마다 따로 판단하므로 다른 PR의 라벨이 섞이지 않습니다. �
 | `Jenkinsfile` | PR 라벨 조회, Vue 빌드, Nginx 배포·검증, HAProxy 트래픽 전환 |
 | `test_labels.py` | `Jenkinsfile`의 라벨 판단 코드를 꺼내 실행하는 테스트 (`python infra/jenkins/frontend/test_labels.py`) |
 | `admin/deploy.groovy` | 자동·수동 작업 공용 관리자 파일 해시 생성 및 대기 → 활성 서버 게시 |
+| `warehouse/deploy.groovy`, `warehouse/publish.sh` | 가상 물류센터 해시 목록 생성 및 대기 → 활성 서버 게시 |
+| `warehouse/test_publish.sh` | `bash infra/jenkins/frontend/warehouse/test_publish.sh`로 실행하는 게시·복구 테스트 |
 | `test_pipeline.groovy` | 저장소 루트에서 `groovy infra/jenkins/frontend/test_pipeline.groovy`로 실행하는 Jenkins 단계 모의 테스트 |
 | `test_check_admin.sh` | `bash infra/jenkins/frontend/test_check_admin.sh`로 실행하는 관리자 구버전 차단 테스트 |
 
@@ -73,6 +76,7 @@ PR마다 따로 판단하므로 다른 PR의 라벨이 섞이지 않습니다. �
    - Node.js 20.19+, 22.12+, 24+ 중 하나를 찾습니다. 없으면 Node 22.24.0을 내려받아 SHA-256을 확인한 뒤 사용합니다.
    - 쇼핑몰을 배포할 때: `frontend/shop`에서 `npm ci` 후 쇼핑몰 홈의 초기화와 렌더링을 테스트하고 `npm run build`를 실행합니다.
    - 관리자를 배포할 때: `frontend/admin`에서 `npm ci`·`npm run build`를 실행합니다.
+   - 가상 물류센터를 배포할 때: `frontend/warehouse`에서 `npm ci`·`npm test`·`npm run build -- --base=/warehouse/`를 실행합니다. Vitest가 Node 20을 지원하지 않아 이 빌드는 Node 22.12 이상만 씁니다.
    - `frontend/shop/dist/index.html` 끝에 `<!-- omni <릴리스> -->`를 붙이고, 이 파일의 SHA-256을 `HTML_HASH`로 기록합니다.
    - 업로드할 때는 `index.html`을 `omni-<릴리스>.html`이라는 이름으로 보냅니다.
 5. **Deploy admin** (관리자 배포 시) 단계에서 대기 서버와 활성 서버에 차례로 `frontend/admin/dist`를 배포합니다. 두 서버와 `https://admin.omni.o-r.kr/`의 HTML을 이번 빌드의 릴리스 표시가 들어간 HTML과 비교합니다. 실패 시 쇼핑몰 배포와 트래픽 전환을 중단합니다. 이미 성공한 관리자 배포는 유지되므로 실패 원인을 해결한 뒤 다시 실행해 버전을 맞춥니다.
@@ -87,8 +91,23 @@ PR마다 따로 판단하므로 다른 PR의 라벨이 섞이지 않습니다. �
 
 7. **빌드 설명 기록**: 두 서버를 모두 배포하면 빌드 설명에 배포 서버와 배포 후 응답 서버를 남깁니다. HAProxy 상태를 읽지 못하면 `확인 불가 (서버)`로 남깁니다.
    - 예: `PR #38 -> mlo-01-vue-blue, mlo-01-vue-green (배포) | mlo-01-vue-blue (서버)`
+8. **Deploy warehouse** (가상 물류센터 배포 시): 아래 [가상 물류센터 배포](#가상-물류센터-배포) 참고
 
-배포는 기존 파일을 지우지 않고 덮어쓰기만 합니다. 저장소에서 삭제한 파일은 서버에 그대로 남습니다.
+쇼핑몰과 관리자 배포는 기존 파일을 지우지 않고 덮어쓰기만 합니다. 저장소에서 삭제한 파일은 서버에 그대로 남습니다.
+
+### 가상 물류센터 배포
+
+관리자 루트 아래 `warehouse/` 폴더에 게시하며 주소는 `https://admin.omni.o-r.kr/warehouse/`입니다. 기존 관리자 호스트를 쓰므로 DNS·인증서·Nginx·HAProxy 설정은 바꾸지 않습니다. 관리자 배포는 이 폴더를 건드리지 않습니다.
+
+1. 대기 서버, 활성 서버 순서로 올린 파일의 해시와 개수를 확인합니다.
+2. 새 폴더를 완성한 뒤 이름을 바꿔 기존 폴더와 교체합니다. 열려 있는 화면을 위해 이전 `assets/` 파일은 남깁니다.
+3. 서버 안에서 모든 파일의 응답을 비교하고, 실패하면 그 서버를 이전 폴더로 되돌립니다. 첫 배포였다면 폴더를 지웁니다.
+4. 두 서버가 끝나면 HTTPS 주소의 HTML을 이번 빌드와 비교합니다.
+
+- 활성 서버에서 실패하면 대기 서버에는 새 버전이 남습니다. 원인을 해결하고 다시 실행해 버전을 맞춥니다.
+- 이 단계는 마지막에 실행하므로 실패해도 끝난 쇼핑몰·관리자 배포는 유지됩니다. 다만 빌드가 실패로 기록되어 다음 빌드에서 같은 PR의 앱을 모두 다시 배포합니다.
+- 이전 버전으로 되돌리려면 되돌리는 PR에 `🖥️ Frontend` + `🏭 Warehouse`를 붙여 머지합니다.
+- 센터 운영 모드를 쓰려면 두 FastAPI 서버의 `.env`에 같은 `WAREHOUSE_ADMIN_KEY`, `ADMIN_API_TOKEN`이 있어야 합니다. 자유 플레이는 주소를 아는 누구나 열 수 있습니다.
 
 ### 서버 번호 파일 (`server_number.txt`)
 
@@ -126,7 +145,7 @@ curl -s http://192.168.0.125/ | grep -o '<!-- omni [^ ]* -->'     # 배포된 �
 ```
 
 - 도메인(`https://www.omni.o-r.kr/`)으로 접속하면 현재 활성 서버가, IP로 접속하면 그 서버가 응답합니다.
-- 검사 범위에 배포 라벨 조합이 있는 PR이 없으면 `Vue build`, `Deploy admin`, `Deploy labelled servers`를 모두 건너뜁니다. 배포하지 않는 앱의 단계만 건너뛰기도 합니다.
+- 검사 범위에 배포 라벨 조합이 있는 PR이 없으면 `Vue build`, `Deploy admin`, `Deploy labelled servers`, `Deploy warehouse`를 모두 건너뜁니다. 배포하지 않는 앱의 단계만 건너뛰기도 합니다.
 
 ## 변경 이력
 
@@ -140,6 +159,7 @@ curl -s http://192.168.0.125/ | grep -o '<!-- omni [^ ]* -->'     # 배포된 �
 | 2026-12-21 | – | 빌드 실패·불안정·중단 시 Discord 알림, 30분 타임아웃 추가 (`test_pipeline.groovy`에 알림 검증 추가) |
 | 2026-12-22 | #116 | #110 프론트 독립 앱 분리에 맞춰 `frontend/shop`·`frontend/admin`에서 각자 빌드·배포 (통합 빌드와 `OMNI_SPLIT_FRONTEND` 제거) |
 | 2026-12-22 | – | `🛍️ Shop`·`🛠️ Admin` 라벨로 쇼핑몰·관리자 배포 분리. 앱 라벨이 없으면 예전처럼 둘 다 배포 |
+| 2026-12-23 | – | `🏭 Warehouse` 라벨로 가상 물류센터를 관리자 호스트 `/warehouse/`에 배포 |
 
 ### Jenkins 작업 설정 되돌리기
 

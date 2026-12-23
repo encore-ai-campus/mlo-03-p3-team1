@@ -119,6 +119,7 @@ PR에는 변경 내용에 맞는 작업 영역 라벨을 모두 지정한다. �
 | `🖥️ Frontend` | Vue 프론트엔드 개발 (쇼핑몰·관리자 공통) |
 | `🛍️ Shop` | 고객 쇼핑몰 (`frontend/shop`) |
 | `🛠️ Admin` | 관리자 사이트 (`frontend/admin`) |
+| `🏭 Warehouse` | 3D 가상 물류센터 (`frontend/warehouse`) |
 | `🗄️ Database` | MariaDB, ERD, SQL |
 | `🏗️ Infra` | 서버 및 인프라 구성 |
 | `📊 Metadata` | 데이터 명세 및 관리 |
@@ -128,16 +129,18 @@ PR에는 변경 내용에 맞는 작업 영역 라벨을 모두 지정한다. �
 | `🔵 Blue` | 무중단 배포의 Blue 환경 |
 | `🟢 Green` | 무중단 배포의 Green 환경 |
 
-- 프론트엔드 PR은 `🖥️ Frontend`에 바뀐 앱의 라벨(`🛍️ Shop`, `🛠️ Admin`)을 함께 붙인다. 두 앱을 모두 바꾸면 둘 다 붙인다.
-- `🛍️ Shop`·`🛠️ Admin`은 프론트엔드 배포 대상도 정한다([프론트엔드 Jenkins 배포](../infra/jenkins/frontend/README.md)).
+- 프론트엔드 PR은 `🖥️ Frontend`에 바뀐 앱의 라벨(`🛍️ Shop`, `🛠️ Admin`, `🏭 Warehouse`)을 함께 붙인다. 여러 앱을 바꾸면 모두 붙인다.
+- `🛍️ Shop`·`🛠️ Admin`·`🏭 Warehouse`는 프론트엔드 배포 대상도 정한다([프론트엔드 Jenkins 배포](../infra/jenkins/frontend/README.md)).
   - `🖥️ Frontend` + `🛍️ Shop` + `🔵 Blue`/`🟢 Green`: 쇼핑몰만 색상 서버에 배포
   - `🖥️ Frontend` + `🛠️ Admin`: 관리자만 두 서버에 배포 (색상 라벨 불필요)
+  - `🖥️ Frontend` + `🏭 Warehouse`: 가상 물류센터만 두 서버에 배포 (색상 라벨 불필요)
   - 앱 라벨 없이 `🖥️ Frontend` + 색상: 예전처럼 쇼핑몰과 관리자 모두 배포
 
 | 날짜 | 변경 |
 |---|---|
 | 2026-12-22 | 프론트엔드 독립 앱 분리(#110)에 맞춰 `🛍️ Shop`, `🛠️ Admin` 라벨 추가 (#117) |
 | 2026-12-22 | `🛍️ Shop`·`🛠️ Admin` 라벨로 쇼핑몰·관리자 배포 분리 |
+| 2026-12-23 | 가상 물류센터 배포용 `🏭 Warehouse` 라벨 추가 |
 
 ## 6. 잘못된 커밋 메시지 예시
 
