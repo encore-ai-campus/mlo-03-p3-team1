@@ -2,11 +2,13 @@
 import { computed, ref } from 'vue'
 import { adminToken } from '../shared/admin_api'
 import { accessError, authorize, options, registerProduct, republish } from './product_api'
+import { disclosureFields, emptyDisclosure } from './disclosure_fields'
 
 function emptyForm() {
   return {
     source_goods_no: '', product_name: '', brand_name: '', category_id: '',
     image_url: '', flags: '', list_price: '', sale_price: '', warehouse_id: '', quantity: 0,
+    disclosure: emptyDisclosure(),
   }
 }
 
@@ -29,7 +31,7 @@ async function submit() {
     result.value = result.value ? await republish(result.value.product_id) : await registerProduct(form.value)
   } catch (e) {
     if (e.status === 401) options.value = null
-    error.value = e.status === 422 ? '입력한 값과 이미지 주소를 확인해 주세요.'
+    error.value = e.status === 422 ? '입력한 값과 이미지 주소, 상품정보제공고시를 확인해 주세요.'
       : e.status ? e.message : '서버 응답을 확인하지 못했습니다. 상품 코드를 유지한 채 다시 시도해 주세요.'
   } finally {
     busy.value = false
@@ -79,6 +81,13 @@ function reset() {
         <label class="wide">상품 태그 (선택)
           <input v-model.trim="form.flags" maxlength="200" placeholder="쉼표로 구분해 입력하세요. 예) 세일,증정">
         </label>
+        <h2 class="wide">상품정보제공고시</h2>
+        <small class="wide">13개 항목을 모두 입력해 주세요. 해당하지 않는 항목은 ‘해당 없음’으로 입력합니다.</small>
+        <label v-for="f in disclosureFields" :key="f.key" :class="{ wide: f.long }">{{ f.label }}
+          <textarea v-if="f.long" v-model.trim="form.disclosure[f.key]" required rows="3"
+                    :maxlength="f.max" :placeholder="f.placeholder"></textarea>
+          <input v-else v-model.trim="form.disclosure[f.key]" required :maxlength="f.max" :placeholder="f.placeholder">
+        </label>
       </fieldset>
       <div class="panel pad stock">
         <fieldset :disabled="busy || !!result">
@@ -118,7 +127,8 @@ function reset() {
 .stock .action { margin-top:8px }
 .registration label { gap:8px; font-weight:600; min-width:0 }
 .registration :is(input,select) { width:100%; height:42px; font-weight:400 }
-.registration :is(input,select):focus { outline:2px solid var(--blue); outline-offset:1px }
+.registration textarea { width:100%; padding:10px; border:1px solid #ccd7e6; border-radius:8px; color:inherit; font:inherit; font-weight:400; line-height:1.6; resize:vertical }
+.registration :is(input,select,textarea):focus { outline:2px solid var(--blue); outline-offset:1px }
 .registration .action:hover { background:#195015 }
 .registration button:disabled { opacity:.55; cursor:default }
 .registration p { line-height:1.6; margin:0 }
@@ -126,5 +136,6 @@ function reset() {
 .credentials { display:grid; grid-template-columns:1fr 90px; gap:10px }
 [role=alert] { color:#b03222 }
 [role=status] { padding:12px; background:#edf8e9; border-radius:8px }
+@media(min-width:901px) { .stock { position:sticky; top:20px } }
 @media(max-width:600px) { .registration .fields { grid-template-columns:1fr } }
 </style>

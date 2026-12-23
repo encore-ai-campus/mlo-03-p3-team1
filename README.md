@@ -280,7 +280,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 입출고 내역 / 재고 현황 | `/admin/network/movements`, `/admin/network/stock` | `NetworkPage`, `StockOverview` | 전국 물류 네트워크와 동일 (입출고 내역은 모의 데이터) |
 | 주문 관리 | `/admin/orders` | `OrdersPage` | `GET /orders`, `POST /orders/{order_id}/stage`, `POST /orders/{order_id}/claim` |
 | 문의 관리 | `/admin/inquiries` | `InquiriesPage` | `GET /inquiries`, `GET /inquiries/{inquiry_id}`, `POST /inquiries/{inquiry_id}/answer` |
-| 상품 등록 | `/admin/products` | `ProductRegistration` | `GET /products/options`, `POST /products`, 발행 미확인 시 `POST /products/{product_id}/publish` |
+| 상품 등록 | `/admin/products` | `ProductRegistration` | `GET /products/options`, 상품정보제공고시 13개 항목을 포함해 `POST /products`, 발행 미확인 시 `POST /products/{product_id}/publish` |
 | 데이터 분석 요약 | `/admin/analytics` | `AnalyticsPage` | 미연동 (`/analytics/*` 연동 예정) |
 | 지도 연동 관제 | `/admin/analytics/monitor` | `MonitorPage` | 미연동 (`/analytics/*` 연동 예정) |
 | 운영 계획 | `/admin/analytics/plan` | `PlanPage` | 없음 (화면 내 계산) |
@@ -380,8 +380,8 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |
 | GET | `/options` | 하위 카테고리와 입고 가능한 물류센터 조회 | - |
-| POST | `(기본 경로)` | 상품·재고 등록 후 Kafka 발행 (201 `product_id`, `published`, 코드 중복 409) | `source_goods_no`, `brand_name`, `product_name`, `category_id`, `list_price`, `sale_price`, `warehouse_id`, `quantity`, 선택 `image_url`, `flags` |
-| POST | `/{product_id}/publish` | OMNI 상품 재조회 후 메시지 재발행 (`product_id`, `published`) | `product_id` |
+| POST | `(기본 경로)` | 상품·재고·상품정보제공고시 등록 후 상품과 고시를 Kafka 메시지 하나로 발행 (201 `product_id`, `published`, 코드 중복 409) | `source_goods_no`, `brand_name`, `product_name`, `category_id`, `list_price`, `sale_price`, `warehouse_id`, `quantity`, `disclosure`(고시 13개 항목, 모두 필수), 선택 `image_url`, `flags` |
+| POST | `/{product_id}/publish` | OMNI 상품과 고시 재조회 후 메시지 재발행 (`product_id`, `published`) | `product_id` |
 
 **관리자 · 재고 관리 — `/api/v1/admin/inventory`**
 

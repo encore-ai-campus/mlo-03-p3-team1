@@ -1,5 +1,6 @@
 from sqlalchemy import bindparam, text
 
+from .catalog_repository import DISCLOSURE_FIELDS
 from .inventory_repository import CENTERS, change_stock
 
 
@@ -17,7 +18,7 @@ def options(conn):
 
 
 def insert_product(conn, data):
-    params = data.model_dump(mode="json")
+    params = data.model_dump(mode="json", exclude={"disclosure"})
     pid = conn.execute(text("""
         INSERT INTO products (source, source_goods_no, brand_name, product_name, category_id,
                               list_price, sale_price, image_url, flags, collected_at)
@@ -29,6 +30,10 @@ def insert_product(conn, data):
         INSERT INTO product_category_links (product_id, category_id, collected_at)
         VALUES (:pid, :category_id, CURRENT_TIMESTAMP)
     """), params)
+    conn.execute(text(f"""
+        INSERT INTO product_disclosures (product_id, {", ".join(DISCLOSURE_FIELDS)})
+        VALUES (:pid, {", ".join(":" + field for field in DISCLOSURE_FIELDS)})
+    """), {"pid": pid, **data.disclosure.model_dump()})
     conn.execute(text("INSERT INTO product_stock (product_id, quantity) VALUES (:pid, 0)"), params)
     if data.quantity:
         change_stock(conn, [(data.warehouse_id, pid, data.quantity)], "입고")
@@ -42,12 +47,21 @@ def insert_product(conn, data):
 
 def verified_product(conn, pid):
     # 재발행 시점에는 재고가 이미 이동했을 수 있어 현재 수량은 이벤트에 포함하지 않는다.
-    return conn.execute(text("""
+    row = conn.execute(text(f"""
         SELECT p.product_id, p.source, p.source_goods_no, p.brand_name, p.product_name,
-               p.category_id, p.list_price, p.sale_price, p.image_url, p.flags
+               p.category_id, p.list_price, p.sale_price, p.image_url, p.flags,
+               d.product_id AS disclosure_id, {", ".join("d." + field for field in DISCLOSURE_FIELDS)}
         FROM products p
         JOIN product_category_links l ON l.product_id=p.product_id AND l.category_id=p.category_id
+        LEFT JOIN product_disclosures d ON d.product_id=p.product_id
         JOIN product_stock s ON s.product_id=p.product_id
         WHERE p.product_id=:pid AND p.source='OMNI'
           AND s.quantity=(SELECT SUM(w.quantity) FROM warehouse_stock w WHERE w.product_id=p.product_id)
     """), {"pid": pid}).mappings().first()
+    if row is None:
+        return None
+    event = dict(row)
+    disclosure = {field: event.pop(field) for field in DISCLOSURE_FIELDS}
+    # 고시가 없는 기존 상품도 재발행할 수 있도록 null로 보낸다.
+    event["disclosure"] = disclosure if event.pop("disclosure_id") is not None else None
+    return event

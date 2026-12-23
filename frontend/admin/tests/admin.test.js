@@ -320,3 +320,16 @@ test('계획 미집계와 예정 없음 구분, 완료된 7일 출고량으로 �
   assert.equal(rows.reduce((sum,r) => sum+r.outbound,0),3)
   assert.deepEqual(replenishment({},[],[],now),[])
 })
+
+test('상품 등록은 제공고시 13개 항목을 백엔드 스키마와 같은 이름·길이로 함께 보낸다', async () => {
+  const { disclosureFields, emptyDisclosure } = await import('../src/products/disclosure_fields.js')
+  const schema = readFileSync(new URL('../../../backend/app/schemas/admin/product.py', import.meta.url), 'utf8')
+    .split('class ProductDisclosure(BaseModel):')[1].split('class ProductCreate')[0]
+  const limits = Object.fromEntries([...schema.matchAll(/(\w+): str = Field\(min_length=1, max_length=(\d+)\)/g)]
+    .map(([, key, max]) => [key, Number(max)]))
+  assert.equal(disclosureFields.length, 13)
+  assert.deepEqual(Object.fromEntries(disclosureFields.map(f => [f.key, f.max])), limits)
+  assert.equal(emptyDisclosure().customized_seller, '해당 없음')
+  assert.equal(emptyDisclosure().ingredients, '')
+  assert.notEqual(emptyDisclosure(), emptyDisclosure())
+})
