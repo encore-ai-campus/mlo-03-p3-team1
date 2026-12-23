@@ -252,7 +252,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 공통 (헤더 로그아웃) | - | `BeautyShop` | `POST /auth/logout` |
 | 공통 (찜·장바구니 변경) | - | `BeautyShop` | 로그인 시 `POST /auth/preferences`, 비로그인 시 브라우저에 저장 |
 | 홈 | `/` | `BeautyShop` | 공통 API만 사용 |
-| 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 검색어 입력 시 `GET /search/products` |
+| 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 메인 상품 검색어 입력 시 `GET /search/storefront/products` |
 | 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products/{pid}/stats`로 상품정보 제공고시 13개 항목과 집계 표시(예시로 생성한 고시에만 예시 안내 표시), `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`; 상품 정보 좌측 정렬, 단가·수량·합계 구분, 담기 성공 안내 1초 표시, 리뷰 쓰기는 배송 완료된 주문 상세로 이동(없으면 `GET /auth/session`으로 재확인) |
 | 브랜드관, 최근 본 상품 | `/?page={화면명}` | `BeautyShop` | 공통 API만 사용 |
 | 랭킹, 신상품, 세일, 뷰티 추천 | - | `BeautyShop` | 임시 비활성화 (`catalog.js`의 `pausedMenus`) |
@@ -322,7 +322,8 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | GET | `/products/{pid}/stats` | | 상품 리뷰·찜·재고 수와 상품정보 제공고시 조회 | `pid` | `reviews`, `reviews_capped`(수집 리뷰 수가 999에서 잘렸으면 `true`), `likes`, `stock`, `disclosure`(고시 13개 항목과 예시 여부 `is_example`, 미등록 시 `null`), 상품이 없으면 `data: null` |
 | GET | `/products/{pid}/reviews` | | 상품 회원 리뷰 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `average`, `items` |
 | GET | `/products/{pid}/questions` | | 공개 상품 Q&A 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `items` |
-| GET | `/search/products` | | 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` (default MariaDB; optional ES with current MariaDB stock; ES errors 503, result window over 10,000 returns 400) |
+| GET | `/search/products` | | 매장 재고·상품 Q&A 등 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` (MariaDB) |
+| GET | `/search/storefront/products` | | 판매 페이지 메인 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` (기본 MariaDB, ES 사용 시 MariaDB 현재 재고 포함, ES 오류 503, 10,000건 조회 범위 초과 400) |
 | GET | `/search/stores` | | DB 오프라인 매장 검색 (코드·이름·주소·권역·시, `stock_product_id`가 있으면 그 상품 매장 재고 많은 순) | `q`, `region`, `city`, `stock_product_id`, `page`, `page_size` | `items`(매장 ID `ST-…`), `total`, `page`, `page_size` |
 | GET | `/search/faq` | | 자주 묻는 질문 검색 | `q` | 질문·답변 목록 |
 | GET | `/store-stock/stores` | | 쇼핑몰 매장 목록 (관심·선호 매장 선택과 재고 조회 공통) | - | 매장 목록 |
