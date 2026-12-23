@@ -43,6 +43,16 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 ## 동작 확인
 
+### 관리자 상품 등록
+
+백엔드 각 인스턴스에 기존 MariaDB 연결 변수(`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`), `ADMIN_API_TOKEN`, `KAFKA_BOOTSTRAP_SERVERS`(브로커의 호스트와 포트, 여러 개는 쉼표로 구분)를 설정합니다. 기존 `add_product` 토픽에 쓰기 권한이 필요합니다.
+
+`/admin/products`에서 토큰 확인 후 하위 카테고리와 입고할 물류센터 한 곳을 선택합니다. 상품 코드는 `OMNI` 출처 안에서 고유합니다. 상품, 카테고리 연결, 총재고, 거점 재고를 한 트랜잭션으로 저장하고 수량이 양수일 때 입고 이력도 남깁니다.
+
+커밋 후 상품과 카테고리 연결, 총재고와 거점 재고 합계를 확인하고 상품 ID를 키로 UTF-8 JSON을 발행합니다. 본문에는 `product_id`, `source`, `source_goods_no`, `brand_name`, `product_name`, `category_id`, `list_price`, `sale_price`, `image_url`, `flags`가 들어갑니다.
+
+`published=false`이면 상품은 이미 저장됐습니다. 브로커와 재고 상태를 확인한 뒤 화면의 **메시지만 다시 발행** 또는 관리자 토큰을 포함한 `POST /api/v1/admin/products/{product_id}/publish`로 재시도합니다. 영구 재시도 큐는 없으며 응답 유실 시 중복 전달될 수 있으므로 소비자는 상품 ID로 중복을 처리합니다.
+
 ### 사용자 매장 재고 조회
 
 MariaDB의 `warehouse`와 `warehouse_stock`이 준비된 환경에서 백엔드의 `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`를 설정합니다. 기존 DB 연결을 재사용하며 두 테이블에 대한 읽기 권한이 필요합니다.

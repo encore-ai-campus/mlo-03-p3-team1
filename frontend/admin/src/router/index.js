@@ -26,6 +26,14 @@ export default createRouter({
           component: () => import('../inquiries/InquiriesPage.vue'),
         },
         {
+          path: 'products', name: 'products',
+          component: () => import('../products/ProductRegistration.vue'),
+          beforeEnter: async () => {
+            const { authorize } = await import('../products/product_api')
+            await authorize()
+          },
+        },
+        {
           // 데이터 분석 하위 탭: 분석 요약, 지도 연동 관제, 운영 계획 그리드
           path: 'analytics',
           component: () => import('../analytics/AnalyticsLayout.vue'),

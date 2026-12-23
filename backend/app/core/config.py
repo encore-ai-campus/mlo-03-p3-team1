@@ -15,6 +15,7 @@ class Settings:
     order_stage_interval_seconds: int
     # 관리자 인증 구현 전 임시 보호용 토큰이다. 비어 있으면 관리자 주문 API를 거부한다.
     admin_api_token: str
+    kafka_bootstrap_servers: str
 
 
 @lru_cache
@@ -28,4 +29,5 @@ def get_settings() -> Settings:
         db_password=os.getenv("DB_PASSWORD", ""),
         order_stage_interval_seconds=max(0, int(os.getenv("ORDER_STAGE_INTERVAL_SECONDS", "1800"))),
         admin_api_token=os.getenv("ADMIN_API_TOKEN", ""),
+        kafka_bootstrap_servers=os.getenv("KAFKA_BOOTSTRAP_SERVERS", "").strip(),
     )
