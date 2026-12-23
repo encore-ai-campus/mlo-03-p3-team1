@@ -71,13 +71,15 @@ DISCLOSURE_FIELDS = (
 )
 
 
-def read_stats(connection, pid):
+def read_stats(connection, pid, detail=None):
+    # 등록 이벤트에는 고시의 예시 여부가 없으므로 origin은 원본에서 확인한다.
+    fields = "" if detail else ", " + ", ".join("d." + field for field in DISCLOSURE_FIELDS)
     row = connection.execute(text(f"""
         SELECT CAST(COALESCE(p.review_count,0)+(SELECT COUNT(*) FROM reviews WHERE product_id=:pid) AS UNSIGNED) AS reviews,
                COALESCE(p.review_count_capped,0) AS reviews_capped,
                (SELECT COUNT(*) FROM wishlists WHERE product_id=:pid) AS likes,
                CAST(COALESCE((SELECT st.quantity FROM {ONLINE_STOCK} st WHERE st.product_id=:pid),0) AS UNSIGNED) AS stock,
-               d.product_id AS disclosure_id, d.origin, {", ".join("d." + field for field in DISCLOSURE_FIELDS)}
+               d.product_id AS disclosure_id, d.origin{fields}
         FROM products p
         LEFT JOIN product_disclosures d ON d.product_id=p.product_id
         WHERE p.product_id=:pid
@@ -85,7 +87,11 @@ def read_stats(connection, pid):
     if row is None:
         return None
     stats = _product(row)
-    disclosure = {field: stats.pop(field) for field in DISCLOSURE_FIELDS}
+    if detail:
+        stats["product"] = detail["product"]
+        disclosure = dict(detail["disclosure"])
+    else:
+        disclosure = {field: stats.pop(field) for field in DISCLOSURE_FIELDS}
     # 관리자가 직접 입력한 고시가 아니면 쇼핑몰에서 예시 안내를 붙인다.
     disclosure["is_example"] = stats.pop("origin") != "ADMIN"
     stats["disclosure"] = disclosure if stats.pop("disclosure_id") is not None else None

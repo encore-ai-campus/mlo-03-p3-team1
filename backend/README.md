@@ -57,6 +57,12 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 발행된 메시지는 [Kafka → MongoDB 컨슈머](../infra/consumer/README.md)가 MongoDB에 저장합니다. 로컬 `.env`에 실제 브로커 주소를 넣고 상품을 등록하면 운영 토픽으로 발행되므로 주의합니다.
 
+### 쇼핑몰 상품 상세 조회
+
+FastAPI 서버의 `.env`에 컨슈머와 같은 `MONGO_HOST`, `MONGO_PORT`, `MONGO_DB`, `MONGO_COLLECTION`, `MONGO_AUTH_SOURCE`와 읽기 권한이 있는 `MONGO_USER`, `MONGO_PASSWORD`를 설정합니다. API에는 Kafka 구독 설정이 필요하지 않습니다.
+
+`GET /api/v1/user/products/{pid}/stats`는 `value.product_id`가 일치하는 가장 최근 수신 `add_product` 이벤트에서 상품 정보와 고시를 읽습니다. 응답의 `data.product`로 MongoDB 조회 성공을 확인할 수 있습니다. 설정이 없거나 문서가 누락·불완전하거나 연결에 실패하면 기존 MariaDB 응답을 유지합니다. 재고·리뷰·찜 집계와 고시의 예시 여부는 MariaDB에서 확인합니다. 상품 가격과 고시 변경은 새 이벤트가 저장돼야 상세 화면에 반영됩니다.
+
 ### 사용자 매장 재고 조회
 
 MariaDB의 `warehouse`와 `warehouse_stock`이 준비된 환경에서 백엔드의 `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`를 설정합니다. 기존 DB 연결을 재사용하며 두 테이블에 대한 읽기 권한이 필요합니다.

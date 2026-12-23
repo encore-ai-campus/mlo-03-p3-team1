@@ -6,6 +6,15 @@ import { categories, products, byId, storeList, stores, storeRegions, gyeonggiCi
 import {orderStatus, koreaDay} from '../src/services/account.js'
 import {storeDisplayName} from '../src/services/store_stock.js'
 import { fetchProductStats } from '../src/services/product_board.js'
+import { productDisplay } from '../src/services/catalog.js'
+
+test('상세 응답의 가격과 허용된 상품 이미지로 표시 정보를 다시 계산한다', () => {
+  const image = 'https://www.omni.o-r.kr/product-images/detail.jpg'
+  const display = productDisplay({ list: 10000, price: 7500, image })
+  assert.equal(display.sale, 25)
+  assert.equal(display.photo.backgroundImage, 'url("' + image + '")')
+  assert.equal(productDisplay({ image: 'https://example.com/other.jpg' }).photo.backgroundImage, 'none')
+})
 
 test('선택한 상품 상세에서만 고시를 받아오고 조회 오류와 미등록을 구분한다', async t => {
   t.mock.method(globalThis, 'fetch', async url => {

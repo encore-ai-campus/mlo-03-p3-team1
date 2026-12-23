@@ -1,4 +1,5 @@
 from ...repositories.catalog_repository import read_catalog, read_questions, read_reviews, read_stats, read_stock
+from ...repositories.mongo_product_repository import read_product_detail
 
 
 def load_catalog(engine):
@@ -7,8 +8,9 @@ def load_catalog(engine):
 
 
 def load_stats(engine, pid):
+    detail = read_product_detail(pid)
     with engine.begin() as connection:
-        return read_stats(connection, pid)
+        return read_stats(connection, pid, detail)
 
 
 def load_stock(engine, ids):

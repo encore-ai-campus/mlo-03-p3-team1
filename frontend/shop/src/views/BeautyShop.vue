@@ -16,7 +16,7 @@ import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
 import { useSearch } from '../services/search'
-import { products, byId, stores, storeList as branches, storeRegions, storesReady, loadStores, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, ratingScore, reviewCount, shippingFee, benefitBadges, fetchStock, createStockTracker } from '../services/catalog'
+import { products, byId, stores, storeList as branches, storeRegions, storesReady, loadStores, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, ratingScore, reviewCount, shippingFee, benefitBadges, fetchStock, createStockTracker, productDisplay } from '../services/catalog'
 import { storeDisplayName, storeLocation, useStockRequest } from '../services/store_stock'
 import '../styles/shop.css'
 import '../styles/play.css'
@@ -108,8 +108,11 @@ async function detailStats(id){
   const ticket=stockTracker.begin([id])
   try{
     const data = await fetchProductStats(id)
-    if (request !== detailRequest) return
-    const { disclosure: info, ...summary } = data || {}
+    if (request !== detailRequest || panel.value !== '상품 상세' || current.value.id !== id) return
+    const { disclosure: info, product, ...summary } = data || {}
+    if (product?.id === id) {
+      current.value = { ...current.value, ...product, ...productDisplay(product) }
+    }
     if (data) stats.value[id] = summary
     if(Number.isInteger(data?.stock))stockTracker.apply(stocks.value,ticket,{[id]:data.stock})
     disclosure.value = info
