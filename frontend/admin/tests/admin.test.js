@@ -7,9 +7,22 @@ import { arrivalPlan, roadTurn, routeLength, travel } from '../src/network/drive
 import { filterMovements, koreaDate, movements, summarizeMovements } from '../src/network/movements.js'
 import { direction, filterPlaces, findPlace, places, placesIn, positions, regionForFeature, regionOf, regions, routes } from '../src/network/routes.js'
 import { visibleTiles } from '../src/network/detail_tiles.js'
-import { areaOf, filterByProduct, networkData, palette } from '../src/network/warehouse.js'
+import { areaOf, filterByProduct, networkData, palette, regionalStock } from '../src/network/warehouse.js'
 import korea from '../src/network/korea.json' with { type: 'json' }
 import { facilities, getFacility } from '../src/shared/simulation.js'
+
+test('권역 도넛은 중앙센터와 매장을 한 번씩 세고 상태가 없는 거점도 포함한다', () => {
+  const totals = regionalStock([
+    { id:'DC-01', status:'정상' }, { area:1, status:'재고 부족' },
+    { area:1 }, { area:2, status:'재고 과잉' }, { area:2, status:'배송 지연' },
+  ])
+  assert.equal(totals.get('DC-01').total, 3)
+  assert.deepEqual(totals.get('DC-01').counts, {
+    '정상':1, '재고 부족':1, '재고 과잉':0, '배송 지연':0, '미집계':1,
+  })
+  assert.equal(totals.get('DC-02').total, 2)
+  assert.equal(regionalStock([]).size, 0)
+})
 
 test('도착 예정 시간과 지연 분은 잔여 거리와 계획 시각을 기준으로 계산한다', () => {
   const now = Date.UTC(2026,11,21,14,30)

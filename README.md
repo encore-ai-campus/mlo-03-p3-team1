@@ -278,7 +278,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 | 화면 | 경로 | 컴포넌트 | 호출 API |
 | --- | --- | --- | --- |
-| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `InventoryFilter`, `FacilityDialog` | `GET /warehouses/locations`, 조회 키 입력 시 `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock` |
+| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(권역별 거점 상태 비율·개별 거점 적재율 도넛), `InventoryFilter`, `FacilityDialog` | `GET /warehouses/locations`, 조회 키 입력 시 `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock` |
 | 입출고 내역 / 재고 현황 | `/admin/network/movements`, `/admin/network/stock` | `NetworkPage`, `StockOverview` | 전국 물류 네트워크와 동일 (입출고 내역은 모의 데이터) |
 | 주문 관리 | `/admin/orders` | `OrdersPage` | `GET /orders`, `POST /orders/{order_id}/stage`, `POST /orders/{order_id}/claim` |
 | 문의 관리 | `/admin/inquiries` | `InquiriesPage` | `GET /inquiries`, `GET /inquiries/{inquiry_id}`, `POST /inquiries/{inquiry_id}/answer` |
