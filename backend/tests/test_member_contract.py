@@ -154,3 +154,10 @@ def test_admin_routes_stay_protected(client, monkeypatch, path):
         assert client.get(f"/api/v1/admin/{path}").status_code == 401
     finally:
         get_settings.cache_clear()
+
+
+def test_logout_database_conflict_is_409():
+    response, _ = post("logout", overrides={
+        "DELETE FROM user_sessions": IntegrityError("DELETE", {}, Exception("conflict"))})
+    assert response.status_code == 409 and response.json()["error"]["code"] == "CONFLICT"
+    assert "set-cookie" not in response.headers

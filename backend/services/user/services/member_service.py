@@ -4,7 +4,7 @@ from argon2.exceptions import VerifyMismatchError
 
 from common.core.exceptions import InvalidRequestException
 from common.member.repository import Members
-from common.member.service import Unauthorized, digest, member_session
+from common.member.service import Unauthorized, digest, member_session, member_transaction
 
 from ..repositories import member_repository as repository
 from .auth_service import hasher
@@ -35,8 +35,8 @@ def current(engine, token):
 
 
 def logout(engine, token):
-    with engine.begin() as connection:
-        repository.end(Members(connection), digest(token))
+    with member_transaction(engine) as member:
+        repository.end(member, digest(token))
 
 
 def withdraw(engine, token, body):
