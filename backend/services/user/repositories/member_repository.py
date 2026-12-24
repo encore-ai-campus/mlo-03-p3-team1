@@ -46,7 +46,10 @@ def preferences(member, data):
     current = member.saved_items()
     check_stores(member, (set(data.favorites) - set(current["favorites"]))
                       | ({a.store for a in data.alerts} - {a["store"] for a in current["alerts"]}))
-    if data.name != member.run("SELECT nickname FROM users WHERE user_id=:uid").scalar():
+    nickname, preferred = member.run("SELECT nickname,preferred_store_id FROM users WHERE user_id=:uid").one()
+    # 기본 매장은 요청에서 빠져 있어도 관심 매장에 남긴다.
+    favorites = set(data.favorites) | ({preferred} if preferred else set())
+    if data.name != nickname:
         member.run("UPDATE users SET nickname=:name WHERE user_id=:uid", name=data.name)
         member.event("회원정보 수정")
     if current["addresses"] != [a.model_dump() for a in data.addresses]:
@@ -64,7 +67,7 @@ def preferences(member, data):
                         ON DUPLICATE KEY UPDATE quantity=:qty""", pid=pid, qty=qty)
     for old, new, table, column in (
         (set(current["likes"]), set(data.likes), "wishlists", "product_id"),
-        (set(current["favorites"]), set(data.favorites), "user_favorite_stores", "store_id"),
+        (set(current["favorites"]), favorites, "user_favorite_stores", "store_id"),
     ):
         # 테이블 및 컬럼명은 위 고정 목록으로만 결정한다.
         for key in old-new:

@@ -73,7 +73,9 @@ def test_preferences_check_only_newly_added_stores(monkeypatch):
     monkeypatch.setattr(repo, "saved_items", lambda: current)
     checked = []
     monkeypatch.setattr(member_repository, "check_stores", lambda member, ids: checked.append(set(ids)))
-    monkeypatch.setattr(repo, "run", MagicMock())
+    run = MagicMock()
+    run.return_value.one.return_value = ("", None)  # 저장된 이름, 기본 매장
+    monkeypatch.setattr(repo, "run", run)
     member_repository.preferences(repo, Preferences(
         user_id=1, revision=0, name="", cart={}, likes=[], addresses=[],
         favorites=["ST-OLD", "ST-A"], alerts=[{"id": 1, "store": "ST-OLD"}, {"id": 2, "store": "ST-B"}]))

@@ -333,7 +333,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | GET | `/auth/orders/search` | 🔒 | 내 주문 검색 | `start`, `end`, `keyword`, `status`, `claims`, `page`, `page_size` | `items`, `total`, `page`, `page_size` |
 | POST | `/auth/logout` | | 로그아웃, 쿠키 삭제 | - | `null` |
 | POST | `/auth/withdraw` | 🔒 | 회원탈퇴 | `password` | `null` |
-| POST | `/auth/preferences` | 🔒 | 이름·찜·장바구니·배송지·관심 매장·재입고 알림 저장 (매장 ID는 DB 매장 `ST-…`, 없는 매장은 400) | `name`, `cart`, `likes`, `favorites`, `alerts`, `addresses` | `revision` |
+| POST | `/auth/preferences` | 🔒 | 이름·찜·장바구니·배송지·관심 매장·재입고 알림 저장 (매장 ID는 DB 매장 `ST-…`, 없는 매장은 400, 기본 매장은 빠져 있어도 관심 매장에 유지) | `name`, `cart`, `likes`, `favorites`, `alerts`, `addresses` | `revision` |
 | POST | `/auth/profile` | 🔒 | 회원정보 수정 (`preferred_store_id`는 DB 매장 `ST-…`) | `name`, `age`, `gender`, `preferred_store_id` | 회원 정보 |
 | POST | `/auth/password` | 🔒 | 비밀번호 변경 후 전체 로그아웃 | `current`, `new_password` | `null` |
 | POST | `/auth/checkout` | 🔒 | 장바구니 주문 (배송지 권역 물류센터 한 곳에서 출고, 보낼 센터가 없으면 409) | `address`, `amount`, `method` | 회원 정보 |
