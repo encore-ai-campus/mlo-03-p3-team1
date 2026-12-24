@@ -1,0 +1,46 @@
+# 백엔드를 바꾼 PR과 main 푸시에서 테스트 전체를 실행한다.
+# 서비스 간 직접 import와 공통 코드의 서비스 역참조도 여기에서 잡는다. (backend/tests/test_module_boundaries.py)
+# 테스트는 가짜 DB를 쓰므로 운영 DB 접속 정보나 Secret이 필요 없다.
+name: Backend tests
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "docs/product_category.txt" # 상품 적재 테스트가 읽는 파일
+      - ".github/workflows/backend_tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "docs/product_category.txt" # 상품 적재 테스트가 읽는 파일
+      - ".github/workflows/backend_tests.yml"
+
+permissions:
+  contents: read
+
+# 같은 PR에 새 커밋이 올라오면 이전 실행을 멈춘다. main은 커밋마다 끝까지 실행한다.
+concurrency:
+  group: backend-tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14" # 배포 서버(deploy_backend.sh)와 같은 버전
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: 패키지 설치
+        run: python -m pip install -r requirements-dev.txt
+      - name: 테스트
+        run: python -m pytest

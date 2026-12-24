@@ -203,6 +203,8 @@ python -m pytest
 
 `tests/test_module_boundaries.py`는 서비스끼리, 그리고 `common/`이 서비스를 import하지 않는지 검사합니다.
 
+PR에서 `backend/`를 바꾸면 GitHub Actions([backend_tests.yml](../.github/workflows/backend_tests.yml))가 Python 3.14에서 같은 테스트를 모두 실행하고, 결과를 PR 화면에 표시합니다. 테스트는 가짜 DB를 쓰므로 운영 DB에 접속하지 않습니다.
+
 헬스 체크와 앱 구동에 필요한 코드 외에는 파일별 역할만 주석으로 작성했습니다.
 DB 연동 시 PyMySQL과 SQLAlchemy Core를 사용합니다. 서비스가 `engine.begin()`으로
 트랜잭션을 열고 같은 연결을 각 Repository에 전달합니다.
