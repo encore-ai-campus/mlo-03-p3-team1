@@ -166,6 +166,6 @@
 - 주문마다 `products`에 주문 상품의 최신 상품 정보(위 상품 정보와 같은 모양)를 담습니다. 상품 테이블에 없는 상품은 빠지고 `items`(상품 ID → 수량)에만 남습니다.
 
 ## 참고
-- 구현은 [상품 검색 서비스](../backend/app/services/user/search_service.py), [상품 조회 쿼리](../backend/app/repositories/catalog_repository.py), [주문 검색 쿼리](../backend/app/repositories/member_repository.py)에 있습니다.
+- 구현은 [상품 검색 서비스](../backend/services/search/services/search_service.py), [상품 조회 쿼리](../backend/services/search/repositories/catalog_search_repository.py), [주문 검색 쿼리](../backend/services/order/repositories/checkout_repository.py)에 있습니다.
 - 첫 화면에서 상품 전체를 받는 구조(카테고리 목록, 장바구니, 찜, 최근 본 상품 등)는 그대로입니다.
-- [상품 API 테스트](../backend/tests/user/test_products.py)
+- [상품 검색 테스트](../backend/services/search/tests/test_search.py)

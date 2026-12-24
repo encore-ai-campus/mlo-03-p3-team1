@@ -147,17 +147,23 @@ HAProxy에서도 각 서버의 8000번 포트로 `GET /health`를 요청합니�
 
 | 경로 | 역할 |
 | --- | --- |
-| `app/main.py`, `app/api/router.py` | 앱 생성 및 라우터 등록 |
-| `app/api/health.py` | HAProxy 헬스 체크 |
-| `app/api/{user,admin}/` | 사용자와 관리자 API |
-| `app/schemas/{user,admin}/` | Pydantic 요청 및 응답 검증 |
-| `app/services/{user,admin,shared}/` | 업무 규칙과 트랜잭션, 공통 처리 |
-| `app/repositories/` | 사용자와 관리자가 공유하는 SQL |
-| `app/consumers/` | API와 별도로 실행하는 Kafka → MongoDB 컨슈머 ([설치·운영](../infra/consumer/README.md)) |
-| `app/database/` | MariaDB 연결 및 커넥션 풀 |
-| `app/core/`, `app/middleware/`, `app/common/` | 설정, 인증, 요청 처리 및 공통 도구 |
+| `app/main.py` | 모든 서비스의 라우터를 모아 앱 하나로 실행 |
+| `app/consumers/` | 운영 서비스가 실행하는 Kafka → MongoDB 컨슈머 연결 파일 ([설치·운영](../infra/consumer/README.md)) |
+| `common/` | 두 서비스 이상이 함께 쓰는 코드: 앱 생성, 헬스 체크, 설정·예외·권한(`core/`), DB 연결(`database/`), 회원 세션(`member/`), 재고 원장·조회(`stock/`), 상품 조회, 주문 단계 |
+| `services/user/` | 회원가입·로그인, 회원정보, 배송지·장바구니·찜·관심 매장 저장 |
+| `services/product/` | 상품 조회, 리뷰·문의, 관리자 상품 등록·문의 답변, Kafka 컨슈머 |
+| `services/search/` | 상품·매장·FAQ 검색, Elasticsearch |
+| `services/order/` | 결제, 취소·반품·교환 신청, 주문 검색, 관리자 주문 관리 |
+| `services/inventory/` | 온라인·매장 재고, 관리자 재고·거점, 물류 네트워크 |
+| `services/analytics/` | 데이터 분석 |
 | `sql/`, `scripts/`, `tests/` | 스키마와 초기 데이터, 더미 데이터 생성, 테스트 |
 | `sql/modules/` | 기능 모듈별 테이블 정의 (물류 네트워크, 데이터 분석, 모의 결제, 클레임 처리 상태) |
+
+각 서비스 폴더는 `router.py`(API 등록), `main.py`(그 서비스만 실행하는 앱), `api/`, `schemas/`, `services/`, `repositories/`, `tests/`로 이루어집니다.
+
+- 서비스끼리 import하지 않습니다. 함께 쓰는 코드는 `common/`에 두고, `common/`은 `services/`와 `app/`을 import하지 않습니다.
+- 운영은 `app.main:app` 하나로 실행합니다. 서비스 하나만 로컬에서 확인하려면 `backend/`에서 `python -m uvicorn services.order.main:app --port 8001`처럼 실행합니다.
+- 패키지의 `__init__.py`에는 import를 넣지 않습니다. Kafka 컨슈머 환경에는 FastAPI와 SQLAlchemy가 없습니다.
 
 ## 상품 카탈로그 데이터 (올리브영 HAR)
 
@@ -195,7 +201,7 @@ python -m pytest
 
 `requirements-dev.txt`에는 컨슈머용 `requirements-consumer.txt`도 포함됩니다. API 서버에는 `requirements.txt`만 설치합니다.
 
-`tests/test_module_boundaries.py`는 물류 네트워크와 데이터 분석 모듈이 서로 import하지 않는지 검사합니다.
+`tests/test_module_boundaries.py`는 서비스끼리, 그리고 `common/`이 서비스를 import하지 않는지 검사합니다.
 
 헬스 체크와 앱 구동에 필요한 코드 외에는 파일별 역할만 주석으로 작성했습니다.
 DB 연동 시 PyMySQL과 SQLAlchemy Core를 사용합니다. 서비스가 `engine.begin()`으로

@@ -2,6 +2,8 @@
 
 2026-12-24 작성, 같은 날 사용자 승인 (A안: `services/` + `common/`, 폴더 분리까지만)
 
+> 진행 상황: 2026-12-24에 분류 담당자가 1~3단계를 `refactor/backend-service-split` 브랜치에서 한 번에 진행했다. 2단계는 서비스별 커밋으로 나눴고, 관리자 API가 하나인 order·analytics는 `api/admin.py`, 둘 이상인 product·inventory는 원래 파일명을 쓴다.
+
 ## 1. 목적
 
 2026-12-24 회의에서 백엔드를 사용자·상품·검색·주문·재고로 나누기로 했다.
@@ -188,7 +190,7 @@ services/order/
 
 ### 옮기지 않는 파일
 
-설명 주석만 있는 자리표시 파일 71개(`carts.py`, `payment_repository.py`, `services/shared/*` 등)는 옮기지 않고 3단계에서 삭제한다. 삭제 직전에 여전히 주석뿐인지, 다른 브랜치에서 작업 중인지 확인한다. 주석뿐인 테스트 파일은 이번에 삭제하지 않는다.
+설명 주석만 있는 자리표시 파일 71개(`carts.py`, `payment_repository.py`, `services/shared/*` 등)는 옮기지 않고 3단계에서 삭제한다. 삭제 직전에 여전히 주석뿐인지, 다른 브랜치에서 작업 중인지 확인한다. 주석뿐인 테스트 파일은 이번에 삭제하지 않는다. `scripts/seed_{admin,inventory,orders,products,users}.py` 5개도 주석뿐이지만 README에 생성 예정으로 적혀 있어 남긴다.
 
 ## 9. 작업 순서
 
