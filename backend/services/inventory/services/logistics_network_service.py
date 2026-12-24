@@ -7,8 +7,8 @@ from common.enums import FacilityType
 # 회의록 결정: 상세 화면 진입은 중앙·지역 물류센터에 한정한다.
 DETAIL_VIEW_FACILITY_TYPES = {FacilityType.CENTRAL_DC, FacilityType.REGIONAL_DC}
 from common.core.exceptions import InvalidRequestException, NotFoundException
-from ...repositories import logistics_network_repository as repository
-from ...schemas.admin.logistics_network import (
+from ..repositories import logistics_network_repository as repository
+from ..schemas.logistics_network import (
     FacilityDetailResponse,
     FacilityMarkerResponse,
     FacilitySummaryResponse,

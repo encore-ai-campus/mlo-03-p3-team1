@@ -1,11 +1,11 @@
 # [기능 A 소유] Level 1. 전국 물류 네트워크 API·서비스 테스트입니다.
 import pytest
 
-from app.api.admin.logistics_network import get_logistics_network_service
+from services.inventory.api.logistics_network import get_logistics_network_service
 from common.core.exceptions import InvalidRequestException, NotFoundException
 from app.main import app
-from app.repositories import logistics_network_repository as repository
-from app.services.admin.logistics_network_service import LogisticsNetworkService
+from services.inventory.repositories import logistics_network_repository as repository
+from services.inventory.services.logistics_network_service import LogisticsNetworkService
 
 BASE_URL = "/api/v1/admin/logistics-network"
 

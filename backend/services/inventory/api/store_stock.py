@@ -5,7 +5,7 @@ from sqlalchemy import Engine
 
 from common.response import ok
 from common.database.dependencies import get_db_engine
-from ...services.user import store_stock_service
+from ..services import store_stock_service
 
 router = APIRouter(prefix="/store-stock", tags=["store-stock"])
 

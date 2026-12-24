@@ -8,7 +8,7 @@ from sqlalchemy import Engine
 from common.enums import FacilityType
 from common.response import ApiResponse, ok
 from common.database.dependencies import get_db_engine
-from ...schemas.admin.logistics_network import (
+from ..schemas.logistics_network import (
     FacilityDetailResponse,
     FacilityMarkerResponse,
     FacilitySummaryResponse,
@@ -16,7 +16,7 @@ from ...schemas.admin.logistics_network import (
     TransportRouteResponse,
     VehicleResponse,
 )
-from ...services.admin.logistics_network_service import LogisticsNetworkService
+from ..services.logistics_network_service import LogisticsNetworkService
 
 router = APIRouter()
 

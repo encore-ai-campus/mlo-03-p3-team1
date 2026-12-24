@@ -13,7 +13,7 @@ from common.stock.ledger import (
 )
 from scripts.rebalance_stock import CENTERS, MISMATCH, capacity, plan
 
-SQL = Path(__file__).resolve().parents[2] / "sql/modules/stock_movement.sql"
+SQL = Path(__file__).resolve().parents[3] / "sql/modules/stock_movement.sql"
 
 
 @pytest.fixture

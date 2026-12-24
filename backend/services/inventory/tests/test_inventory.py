@@ -3,10 +3,10 @@
 import pytest
 from sqlalchemy import create_engine, text
 
-from app.api.admin.inventory import get_inventory_service
+from services.inventory.api.inventory import get_inventory_service
 from common.core.config import get_settings
 from app.main import app
-from app.services.admin.inventory_service import AdminInventoryService
+from services.inventory.services.inventory_service import AdminInventoryService
 
 BASE = "/api/v1/admin/inventory"
 TOKEN = "test-admin-token"

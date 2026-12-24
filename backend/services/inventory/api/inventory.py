@@ -7,9 +7,9 @@ from sqlalchemy import Engine
 
 from common.response import ApiResponse, ok
 from common.database.dependencies import get_db_engine
-from ...schemas.admin.inventory import (AdjustmentRequest, Movement, ReceiptRequest, StockChangeResult,
+from ..schemas.inventory import (AdjustmentRequest, Movement, ReceiptRequest, StockChangeResult,
                                         TransferRequest)
-from ...services.admin.inventory_service import AdminInventoryService
+from ..services.inventory_service import AdminInventoryService
 
 router = APIRouter()
 

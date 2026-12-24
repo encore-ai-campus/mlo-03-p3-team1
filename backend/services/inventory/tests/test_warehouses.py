@@ -4,7 +4,7 @@ from sqlalchemy import create_engine, text
 
 from common.database.dependencies import get_db_engine
 from app.main import app
-from app.services.admin.warehouse_service import status
+from services.inventory.services.warehouse_service import status
 from scripts.seed_warehouses import distribute
 from scripts.set_warehouse_key import save_key
 

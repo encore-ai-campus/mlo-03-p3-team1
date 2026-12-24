@@ -8,8 +8,8 @@ from sqlalchemy import Engine
 from common.response import ApiResponse, ok
 from common.core.exceptions import AppException
 from common.database.dependencies import get_db_engine
-from ...schemas.admin.warehouse import Distribution, Item, Location, Product, Warehouse
-from ...services.admin.warehouse_service import WarehouseService
+from ..schemas.warehouse import Distribution, Item, Location, Product, Warehouse
+from ..services.warehouse_service import WarehouseService
 
 
 class InventoryAccessError(AppException):
