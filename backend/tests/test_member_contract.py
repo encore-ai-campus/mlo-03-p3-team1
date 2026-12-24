@@ -30,6 +30,9 @@ class Result:
     def first(self):
         return self._row
 
+    def one(self):
+        return self._row
+
     def scalars(self):
         return self
 
@@ -60,6 +63,8 @@ class Connection:
             return Result(scalar=5)
         if "password_hash FROM users" in sql:
             return Result(row=Row())
+        if "SELECT nickname,preferred_store_id FROM users" in sql:
+            return Result(row=("", None))
         return Result()
 
     def ran(self, part):
