@@ -45,9 +45,9 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
 2. 직전 성공 빌드 이후 `main`에 들어온 커밋(최대 20개)을 GitHub API
    `GET /repos/{저장소}/commits/{커밋}/pulls`로 조회해 머지된 PR과 라벨을 찾습니다.
    공개 저장소라 인증 없이 호출합니다 (IP당 시간당 60회 제한).
-3. 라벨로 배포 대상을 정하고, 대상이 있으면 `python3 -m compileall`로 문법을 검사하고
+3. 라벨로 배포 대상을 정하고, 대상이 있으면 `python3 -m compileall`로 `app`, `common`, `services`의 문법을 검사하고
    전환 스크립트 테스트(`tests/`)를 실행합니다. 테스트가 실패하면 배포하지 않습니다.
-4. `backend/`를 `tests`, `.env` 를 제외하고 `backend_release.tar.gz`로 묶습니다.
+4. `backend/`를 테스트(모든 `tests` 폴더와 `conftest.py`), `.env` 를 제외하고 `backend_release.tar.gz`로 묶습니다.
 5. 배포 전에 HAProxy stats(`http://192.168.0.124:9000/stats;csv`)에서 `fastapi-server`의 활성 서버(`MAINT`가 아닌 서버)를 확인해
    배포 순서를 정합니다. 활성 서버가 한 대가 아니면 배포하지 않고 실패합니다.
 6. 배포 전에 대상 서버의 SSH 포트(22) 연결을 확인합니다. 실패하면 10초 간격으로 최대 6번 시도하고,
@@ -98,9 +98,14 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 
 ### 2. Jenkins
 
-작업 `mlo-01/backend`의 Pipeline script에 `Jenkinsfile` 내용을 넣어 두었습니다 (2026-12-17).
-`Jenkinsfile`을 수정하면 Jenkins 작업에도 같은 내용을 반영해야 합니다.
+작업 `mlo-01/backend`는 **Pipeline script from SCM**으로 저장소의 `Jenkinsfile`을 읽습니다 (2026-12-24 설정 확인).
 
+| 항목 | 값 |
+| --- | --- |
+| Definition | Pipeline script from SCM |
+| Script Path | `infra/jenkins/backend/Jenkinsfile` |
+
+- `Jenkinsfile`을 바꾸려면 수정한 뒤 PR로 `main`에 머지합니다. Jenkins 화면에 따로 붙여 넣지 않습니다.
 - 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper, Credentials Binding (모두 설치되어 있음)
 - 사용 Credential: `github-credentials` (기존 등록된 저장소 체크아웃용), `discord-webhook-url` (실패 알림용)
 - 빌드가 실패·불안정·중단(30분 타임아웃 포함)으로 끝나면 `post { unsuccessful }`에서 Discord로 알립니다.
