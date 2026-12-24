@@ -29,16 +29,22 @@ test -f .env || cp .env.example .env
 ```
 
 앱이 시작할 때 `backend/.env`를 자동으로 읽습니다. 이미 설정된 환경변수가 우선합니다.
-로컬에서는 다음 명령으로 실행합니다.
+로컬에서는 `backend`에서 각 명령을 별도 터미널로 실행합니다.
 
 ```sh
 uvicorn app.main:app
+python -m app.api.user.product  # 127.0.0.1:8002
 ```
 
-두 FastAPI 서버에서는 HAProxy가 8000번 포트에 접속할 수 있도록 실행합니다.
+사용자 상품 목록·온라인 재고·상세 통계·리뷰·공개 문의는 상품 앱에서만 제공합니다. 검색, 매장 재고, 관리자 상품 등록은 기존 앱에 남습니다.
+
+### 배포 전 확인
+
+기존 Jenkins 배포 스크립트는 기본 앱만 기동합니다. 배포 전에 Blue와 Green 각각에 상품 프로세스의 기동·재시작·롤백과 8002 헬스 체크를 구성해야 합니다. HAProxy에서 일반 `/api/` 규칙보다 먼저 `path /api/v1/user/products` 또는 `path_beg /api/v1/user/products/`에 해당하는 요청을 같은 활성 색상의 8002로 전달합니다. 두 앱의 실행 명령은 다음과 같습니다.
 
 ```sh
 uvicorn app.main:app --host 0.0.0.0 --port 8000
+uvicorn app.api.user.product.main:app --host 0.0.0.0 --port 8002
 ```
 
 ## 동작 확인
@@ -138,10 +144,11 @@ GET /<인덱스명>/_search
 
 ```sh
 curl -i http://127.0.0.1:8000/health
+curl -i http://127.0.0.1:8002/health
 ```
 
 정상 응답은 HTTP 200과 `{"status":"ok"}`입니다.
-HAProxy에서도 각 서버의 8000번 포트로 `GET /health`를 요청합니다.
+HAProxy에서도 각 서버의 8000번과 8002번 포트로 `GET /health`를 요청합니다.
 
 ## 디렉터리 구성
 

@@ -26,7 +26,7 @@ npm run dev -- --port 5175
 **입고·출고를 등록하면 연결된 DB의 재고와 쇼핑몰 주문 가능 수량이 바로 바뀝니다.**
 
 1. `backend/.env`의 DB 접속 정보와 `WAREHOUSE_ADMIN_KEY`, `ADMIN_API_TOKEN`을 채웁니다. 두 키가 비어 있으면 연결할 수 없습니다.
-2. 백엔드를 8000번 포트로 실행합니다. 다른 포트면 화면을 실행할 때 `OMNI_DEV_API_PORT`로 지정합니다. 공유 DB를 쓰는 로컬 백엔드는 `ORDER_STAGE_INTERVAL_SECONDS=0`으로 두어 주문 단계 자동 진행을 끄는 것을 권장합니다.
+2. 기본 API(8000)와 상품 API(8002)를 실행합니다. 포트를 바꾸면 각각 `OMNI_DEV_API_PORT`, `OMNI_DEV_PRODUCT_API_PORT`로 지정합니다. 공유 DB를 쓰는 로컬 백엔드는 `ORDER_STAGE_INTERVAL_SECONDS=0`으로 두어 주문 단계 자동 진행을 끄는 것을 권장합니다.
 3. `/?center=DC-01`에 접속해 재고 조회 키(`WAREHOUSE_ADMIN_KEY`)와 관리자 토큰(`ADMIN_API_TOKEN`)을 입력합니다. 저장하지 않으므로 새로고침하면 다시 입력합니다.
 
 ## 테스트와 빌드

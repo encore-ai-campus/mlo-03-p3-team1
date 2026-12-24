@@ -12,7 +12,7 @@ npm ci
 npm run dev
 ```
 
-개발 주소는 `http://localhost:5173/`입니다. `/api/v1/` 요청은 로컬 FastAPI 8000 포트로 전달됩니다. `.env.development.local`의 `OMNI_DEV_API_PORT`로 대상 포트를 지정할 수 있습니다. 브라우저에 노출할 인증정보를 환경변수에 넣지 않습니다.
+개발 주소는 `http://localhost:5173/`입니다. `/api/v1/user/products`와 하위 경로는 로컬 8002, 그 외 `/api/v1/` 요청은 8000으로 전달됩니다. 브라우저에 노출할 인증정보를 환경변수에 넣지 않습니다.
 
 ```sh
 npm test
@@ -66,7 +66,7 @@ SPA 경로는 Nginx에서 `try_files $uri $uri/ /index.html`로 처리하고 `/a
 - 회원 API의 profile은 나이·성별·기본 매장, password는 비밀번호 변경과 전체 로그아웃, direct-checkout은 단일 상품 주문을 처리합니다.
 - 주문일과 주문번호는 UTC 주문 시각을 한국 시간으로 변환해 표시합니다. 주문 기본키는 유지합니다.
 - 관심 매장은 관리자 ST 코드를 사용합니다. IP 근사 위치는 사용자 동의 시 ipapi.co를 통해 조회합니다.
-- 개발 API 포트는 frontend/shop/.env.development.local의 OMNI_DEV_API_PORT로 변경할 수 있습니다. 기본값은 8000입니다.
+- `.env.development.local`에서 `OMNI_DEV_API_PORT`(기본 8000), `OMNI_DEV_PRODUCT_API_PORT`(상품 8002)를 변경할 수 있습니다.
 
 ## 리뷰·메뉴
 

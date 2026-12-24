@@ -243,6 +243,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 > 프론트엔드 코드 기준이며, 화면이나 API 호출이 바뀌면 같은 PR에서 함께 수정합니다. ([작성 규칙](AGENTS.md#화면api-명세-관리))
 > API 경로는 `/api/v1/user`(쇼핑몰), `/api/v1/admin`(관리자)을 생략해 적고, 상세는 [2-7 API 명세](#2-7-api-명세)를 참고합니다.
+> 쇼핑몰과 물류센터에서 호출하는 `/api/v1/user/products` 및 하위 경로는 상품 서버(8002)로 전달합니다. 검색·매장 재고·관리자 상품 API는 기존 서버(8000)를 사용합니다.
 
 **쇼핑몰** — 독립 진입점 `frontend/shop/src/main.js`, 라우터 `frontend/shop/src/router/index.js`. 모든 화면이 `/` 경로를 쓰고 쿼리로 구분합니다. (`frontend/shop/src/`)
 
@@ -297,7 +298,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 ### 2-7 API 명세
 
-> 백엔드 코드 기준이며, 실제로 등록된 API만 적습니다. 전체 요청·응답 스키마는 백엔드 실행 후 `http://127.0.0.1:8000/docs`에서 확인합니다.
+> 백엔드 코드 기준이며, 실제로 등록된 API만 적습니다. 사용자 `/api/v1/user/products`와 하위 경로 5개 API의 스키마는 `http://127.0.0.1:8002/docs`, 그 외 API는 `http://127.0.0.1:8000/docs`에서 확인합니다. 두 서버 모두 `GET /health`를 제공합니다.
 
 **공통 규칙**
 
@@ -469,12 +470,16 @@ cd backend
 python -m pip install -r requirements.txt
 cp .env.example .env   # 처음 한 번 (DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD)
 uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+# 별도 터미널에서 backend 디렉터리 기준으로 실행 (상품 API, 127.0.0.1:8002)
+python -m app.api.user.product
 ```
 
 동작 확인: 정상 응답은 HTTP 200과 `{"status":"ok"}`입니다.
 
 ```sh
 curl -i http://127.0.0.1:8000/health
+curl -i http://127.0.0.1:8002/health
 ```
 
 ### 프론트엔드 실행
@@ -491,7 +496,7 @@ npm run dev
 
 가상 물류센터는 `frontend/warehouse`에서 같은 명령으로 실행합니다. 기본 포트가 고객 사이트와 같은 5173이므로 함께 실행할 때는 `npm run dev -- --port 5175`처럼 포트를 지정합니다. 운영에는 `🖥️ Frontend` + `🏭 Warehouse` 라벨로 배포합니다.
 
-센터 운영 모드(`/?center=DC-01`~`DC-05`)는 실제 재고를 사용합니다. 백엔드를 8000번 포트(다른 포트면 `OMNI_DEV_API_PORT`)로 실행하고, 시작 화면에 백엔드 `.env`의 `WAREHOUSE_ADMIN_KEY`(재고 조회 키)와 `ADMIN_API_TOKEN`(관리자 토큰)을 입력합니다. **입고·출고를 등록하면 연결된 DB의 재고와 쇼핑몰 주문 가능 수량이 바로 바뀝니다.**
+센터 운영 모드(`/?center=DC-01`~`DC-05`)는 실제 재고를 사용합니다. 기본 API(8000)와 상품 API(8002)를 실행하고, 시작 화면에 백엔드 `.env`의 `WAREHOUSE_ADMIN_KEY`(재고 조회 키)와 `ADMIN_API_TOKEN`(관리자 토큰)을 입력합니다. **입고·출고를 등록하면 연결된 DB의 재고와 쇼핑몰 주문 가능 수량이 바로 바뀝니다.**
 
 자세한 구성은 [고객 README](frontend/shop/README.md), [관리자 README](frontend/admin/README.md), [가상 물류센터 README](frontend/warehouse/README.md)를 참고합니다.
 
