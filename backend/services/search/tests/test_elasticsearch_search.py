@@ -4,8 +4,8 @@ import pytest
 
 from common.database.dependencies import get_db_engine
 from app.main import app
-from app.repositories import elasticsearch_product_repository as repository
-from app.services.user import search_service
+from services.search.repositories import elasticsearch_product_repository as repository
+from services.search.services import search_service
 
 
 def test_only_storefront_route_uses_elasticsearch_with_current_mariadb_stock(client, fake_engine, monkeypatch):

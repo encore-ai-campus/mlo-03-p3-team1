@@ -1,7 +1,7 @@
 from sqlalchemy import text
 
 from app.main import app
-from app.services.user import search_service
+from services.search.services import search_service
 from common.database.dependencies import get_db_engine
 from common.search import literal_contains_pattern
 

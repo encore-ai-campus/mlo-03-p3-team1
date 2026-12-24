@@ -1,5 +1,5 @@
-from app.common.product_search import MIN_GRAM, MAX_GRAM, search_query
-from app.core.elasticsearch import es_request
+from services.search.product_search import MIN_GRAM, MAX_GRAM, search_query
+from services.search.elasticsearch import es_request
 
 def index_mapping():
     search_field = {

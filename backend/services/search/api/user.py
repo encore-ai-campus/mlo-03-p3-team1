@@ -7,7 +7,7 @@ from common.database.dependencies import get_db_engine
 from common.pagination import Pagination
 from common.response import ok
 
-from ...services.user import search_service
+from ..services import search_service
 
 router = APIRouter()
 

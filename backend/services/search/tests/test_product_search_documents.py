@@ -3,7 +3,7 @@ import json
 import pytest
 from sqlalchemy import create_engine, text
 
-from app.repositories.product_search_document_repository import build_document, save_documents
+from services.search.repositories.product_search_document_repository import build_document, save_documents
 from scripts import index_product_search_documents as indexer
 
 
