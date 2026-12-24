@@ -1,5 +1,5 @@
 # [기능 B 소유] Level 4. 데이터 분석 관리자 API입니다.
-# 경로 접두사 /api/v1/admin/analytics 는 api/admin/router.py에서 등록합니다.
+# 경로 접두사 /api/v1/admin/analytics 는 이 서비스의 router.py에서 등록합니다.
 from datetime import date
 from typing import Annotated
 

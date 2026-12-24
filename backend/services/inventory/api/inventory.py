@@ -1,5 +1,5 @@
 # 관리자 재고 입고·조정·이동과 재고 이동 이력 조회 API입니다.
-# 경로 접두사 /api/v1/admin/inventory 와 관리자 토큰 검증은 api/admin/router.py에서 등록합니다.
+# 경로 접두사 /api/v1/admin/inventory 와 관리자 토큰 검증은 이 서비스의 router.py에서 등록합니다.
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query

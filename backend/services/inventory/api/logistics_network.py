@@ -1,5 +1,5 @@
 # [기능 A 소유] Level 1. 전국 물류 네트워크 관리자 API입니다.
-# 경로 접두사 /api/v1/admin/logistics-network 는 api/admin/router.py에서 등록합니다.
+# 경로 접두사 /api/v1/admin/logistics-network 는 이 서비스의 router.py에서 등록합니다.
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query

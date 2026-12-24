@@ -142,7 +142,8 @@ def test_duplicate_cancel_is_conflict():
         "INSERT INTO order_claims": IntegrityError("INSERT", {}, Exception("duplicate")),
     })
     assert response.status_code == 409
-    assert not connection.ran("UPDATE order_payments")
+    # 클레임 저장이 실패하면 재고 복원과 환불까지 가지 않는다.
+    assert "INSERT INTO order_claims" in connection.calls[-1]
 
 
 @pytest.mark.parametrize("path", ["products/options", "orders", "inquiries", "inventory/movements"])

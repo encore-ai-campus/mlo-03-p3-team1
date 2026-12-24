@@ -1,5 +1,5 @@
 # 전체 주문 조회 및 상태 관리 API를 정의합니다.
-# 경로 접두사 /api/v1/admin/orders 와 관리자 토큰 검증은 api/admin/router.py에서 등록합니다.
+# 경로 접두사 /api/v1/admin/orders 와 관리자 토큰 검증은 이 서비스의 router.py에서 등록합니다.
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
