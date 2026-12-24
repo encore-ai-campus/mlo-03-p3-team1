@@ -1,6 +1,6 @@
 from sqlalchemy import bindparam, text
 
-from services.product.repositories.catalog_repository import DISCLOSURE_FIELDS
+from .catalog_repository import DISCLOSURE_FIELDS
 from common.stock.ledger import CENTERS, change_stock
 
 

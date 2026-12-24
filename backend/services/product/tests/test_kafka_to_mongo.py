@@ -5,7 +5,7 @@ import pytest
 from confluent_kafka import Consumer, KafkaException, Producer, TopicPartition
 from pymongo.errors import AutoReconnect, BulkWriteError, OperationFailure
 
-from app.consumers import kafka_to_mongo as worker
+from services.product.consumers import kafka_to_mongo as worker
 
 
 class FakeCollection:

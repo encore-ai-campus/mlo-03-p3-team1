@@ -2,8 +2,8 @@
 from sqlalchemy import Engine
 
 from common.core.exceptions import ConflictException, NotFoundException
-from ...repositories import inquiry_repository as repository
-from ...schemas.admin.inquiry import AdminInquiryResponse, AnswerResponse
+from ..repositories import inquiry_repository as repository
+from ..schemas.inquiry import AdminInquiryResponse, AnswerResponse
 
 
 class AdminInquiryService:

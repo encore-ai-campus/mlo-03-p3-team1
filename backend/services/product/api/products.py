@@ -5,8 +5,8 @@ from sqlalchemy import Engine
 
 from common.response import ApiResponse, ok
 from common.database.dependencies import get_db_engine
-from ...schemas.admin.product import ProductCreate, ProductOptions, ProductResult
-from ...services.admin import product_service
+from ..schemas.product import ProductCreate, ProductOptions, ProductResult
+from ..services import product_service
 
 router = APIRouter()
 Database = Annotated[Engine, Depends(get_db_engine)]
