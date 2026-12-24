@@ -6,7 +6,8 @@ from sqlalchemy import Engine
 from common.response import ok
 from common.pagination import Pagination
 from common.database.dependencies import get_db_engine
-from ...services.user.catalog_service import load_catalog, load_questions, load_reviews, load_stats, load_stock
+from services.product.services.catalog_service import load_catalog, load_questions, load_reviews, load_stats
+from services.inventory.services.product_stock_service import load_stock
 from ...services.user import search_service
 
 from .auth import router as auth_router

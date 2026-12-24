@@ -1,7 +1,7 @@
 from sqlalchemy import bindparam, text
 
-from .catalog_repository import DISCLOSURE_FIELDS
-from .inventory_repository import CENTERS, change_stock
+from services.product.repositories.catalog_repository import DISCLOSURE_FIELDS
+from common.stock.ledger import CENTERS, change_stock
 
 
 def options(conn):

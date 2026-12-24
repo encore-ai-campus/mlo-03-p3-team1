@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from common.core.exceptions import ConflictException, InvalidRequestException
-from app.repositories.inventory_repository import (
+from common.stock.ledger import (
     REASONS, change_stock, pick_center, region_of, restore_order, ship_order,
 )
 from scripts.rebalance_stock import CENTERS, MISMATCH, capacity, plan

@@ -16,7 +16,7 @@ from pymongo import MongoClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
 
-from app.repositories.catalog_repository import DISCLOSURE_FIELDS
+from services.product.repositories.catalog_repository import DISCLOSURE_FIELDS
 
 TOPIC = "add_product"
 PRODUCT_FIELDS = (

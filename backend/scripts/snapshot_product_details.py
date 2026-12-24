@@ -9,9 +9,9 @@ from pymongo import UpdateOne
 from sqlalchemy import text
 
 from common.database.connection import get_engine
-from app.repositories.catalog_repository import DISCLOSURE_FIELDS, read_catalog, read_questions, read_reviews
-from app.repositories.mongo_product_repository import SNAPSHOT_KIND, snapshot_collection
-from app.repositories.store_stock_repository import STORE_TYPE, read_stores
+from services.product.repositories.catalog_repository import DISCLOSURE_FIELDS, read_catalog, read_questions, read_reviews
+from services.product.repositories.mongo_product_repository import SNAPSHOT_KIND, snapshot_collection
+from common.stock.queries import STORE_TYPE, read_stores
 
 
 def examples(product, sub, disclosure):

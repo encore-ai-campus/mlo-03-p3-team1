@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 from common.core.config import get_settings
 from common.core.exceptions import AppException, ConflictException, InvalidRequestException
-from ...repositories import order_repository
+from common import order_progress
 from ...repositories.member_repository import Members
 from ...schemas.user.member import Preferences
 from .auth_service import hasher
@@ -61,7 +61,7 @@ def session(engine, token, body=None, operation=None):
                     return None
                 raise Unauthorized("다시 로그인해 주세요.")
             # 조회·클레임·리뷰가 같은 단계를 보도록 회원 요청마다 시간 경과분을 먼저 반영한다.
-            order_repository.progress_by_elapsed_time(
+            order_progress.progress_by_elapsed_time(
                 connection, get_settings().order_stage_interval_seconds, repo.uid)
             if operation == "withdraw":
                 row = repo.current_credentials()

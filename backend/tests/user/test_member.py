@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from common.core.exceptions import ConflictException, InvalidRequestException
 from common.database.dependencies import get_db_engine
 from app.main import app
-from app.repositories import inventory_repository
+from common.stock import ledger
 from app.repositories.member_repository import Members
 from app.schemas.user.member import Address, Alert, Checkout, Claim, Preferences, Profile, Review, Revision
 from app.services.user.member_service import digest
@@ -123,7 +123,7 @@ def record_shipping(monkeypatch, calls, error=None):
         if error:
             raise error
         return "DC-1"
-    monkeypatch.setattr(inventory_repository, "ship_order", ship)
+    monkeypatch.setattr(ledger, "ship_order", ship)
 
 
 def test_direct_checkout_keeps_cart_uses_database_price_and_records_mock_payment(monkeypatch):
@@ -166,7 +166,7 @@ def test_checkout_payment_method_defaults_to_card_and_rejects_unknown():
 def test_cancel_restores_stock_and_refunds_but_return_does_not(monkeypatch):
     db = CheckoutConnection(stage=0)
     restored = []
-    monkeypatch.setattr(inventory_repository, "restore_order",
+    monkeypatch.setattr(ledger, "restore_order",
                         lambda connection, order_id, reason: restored.append((order_id, reason)))
     repo = Members(db)
     repo.uid = 1
@@ -204,7 +204,7 @@ def test_member_request_applies_elapsed_order_progress_for_own_orders(monkeypatc
     calls = []
     monkeypatch.setattr(Members, "identify", lambda self, token: setattr(self, "uid", 5) or 5)
     monkeypatch.setattr(Members, "read", lambda self: {"user_id": self.uid})
-    monkeypatch.setattr(member_service.order_repository, "progress_by_elapsed_time",
+    monkeypatch.setattr(member_service.order_progress, "progress_by_elapsed_time",
                         lambda conn, interval, user_id=None: calls.append(user_id))
     assert member_service.session(fake_engine, "token") == {"user_id": 5}
     assert calls == [5]
@@ -213,7 +213,7 @@ def test_member_request_applies_elapsed_order_progress_for_own_orders(monkeypatc
 def test_guest_session_does_not_touch_orders(monkeypatch, fake_engine):
     from app.services.user import member_service
     monkeypatch.setattr(Members, "identify", lambda self, token: None)
-    monkeypatch.setattr(member_service.order_repository, "progress_by_elapsed_time",
+    monkeypatch.setattr(member_service.order_progress, "progress_by_elapsed_time",
                         lambda *args, **kwargs: pytest.fail("비회원 요청은 주문을 갱신하지 않는다"))
     assert member_service.session(fake_engine, "") is None
 

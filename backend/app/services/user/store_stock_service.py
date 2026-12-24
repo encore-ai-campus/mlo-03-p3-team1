@@ -1,7 +1,7 @@
 from sqlalchemy import Engine
 
 from common.core.exceptions import NotFoundException
-from ...repositories.store_stock_repository import (
+from common.stock.queries import (
     read_stock_by_product,
     read_stock_by_store,
     read_stores,

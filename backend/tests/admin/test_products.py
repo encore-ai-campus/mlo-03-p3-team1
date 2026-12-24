@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from common.core.config import get_settings
 from common.database.dependencies import get_db_engine
 from app.main import app
-from app.repositories.catalog_repository import DISCLOSURE_FIELDS
+from services.product.repositories.catalog_repository import DISCLOSURE_FIELDS
 from app.schemas.admin.product import ProductDisclosure
 from app.services.admin import product_service
 

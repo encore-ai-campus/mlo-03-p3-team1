@@ -247,8 +247,9 @@ def test_stock_is_cast_to_integer_for_mariadb():
     # MariaDB의 COALESCE(INT UNSIGNED, 0)는 DECIMAL이라 JSON에 "456"처럼 문자열로 나간다.
     # SQLite 테스트로는 재현되지 않으므로 SQL에 CAST가 있는지 확인한다.
     import inspect
-    from app.repositories import catalog_repository
-    assert "CAST(COALESCE(st.quantity,0) AS UNSIGNED) AS stock" in catalog_repository.PRODUCT_SELECT
+    from common.product_queries import PRODUCT_SELECT
+    from services.product.repositories import catalog_repository
+    assert "CAST(COALESCE(st.quantity,0) AS UNSIGNED) AS stock" in PRODUCT_SELECT
     assert "AS UNSIGNED) AS stock" in inspect.getsource(catalog_repository.read_stats)
 
 
@@ -269,11 +270,11 @@ def test_product_stock_rejects_invalid_or_too_many_ids(client, ids):
 
 
 def test_products_include_rating_as_integer_percent(client, catalog_engine):
-    from app.repositories.catalog_repository import PRODUCT_SELECT
+    from common.product_queries import PRODUCT_SELECT
     # MariaDB DECIMAL은 JSON 문자열이 되므로 반올림한 정수로 보낸다.
     assert "CAST(ROUND(rating_pct) AS UNSIGNED) AS rating" in PRODUCT_SELECT
     with catalog_engine.begin() as conn:
-        from app.repositories.catalog_repository import read_products
+        from common.product_queries import read_products
         products = {p["id"]: p for p in read_products(conn, [1, 2, 3])}
     assert (products[1]["rating"], products[2]["rating"], products[3]["rating"]) == (92, None, 80)
 
@@ -322,14 +323,14 @@ def test_same_time_and_text_reviews_stay_separate(client, catalog_engine):
     ("ab@example.com", "a***"), ("abc@example.com", "a***"), ("abcd@example.com", "ab***"), ("alice@example.com", "al***"),
 ])
 def test_mask_author_shows_at_most_two_letters_and_never_whole_short_id(email, shown):
-    from app.repositories.catalog_repository import mask_author
+    from services.product.repositories.catalog_repository import mask_author
     assert mask_author(email) == shown
 
 
 def test_snapshot_detail_never_uses_sql(client, catalog_engine, monkeypatch):
     from unittest.mock import Mock
     from pymongo.errors import ServerSelectionTimeoutError
-    from app.repositories import mongo_product_repository as mongo
+    from services.product.repositories import mongo_product_repository as mongo
     from scripts.snapshot_product_details import snapshot
 
     with catalog_engine.connect() as connection:
@@ -364,7 +365,7 @@ def test_snapshot_detail_never_uses_sql(client, catalog_engine, monkeypatch):
 def test_mongo_product_detail_and_fallback(client, catalog_engine, monkeypatch):
     from unittest.mock import Mock
     from pymongo.errors import ServerSelectionTimeoutError
-    from app.repositories import mongo_product_repository as mongo
+    from services.product.repositories import mongo_product_repository as mongo
 
     collection = Mock()
     monkeypatch.setattr(mongo, "product_collection", lambda: collection)

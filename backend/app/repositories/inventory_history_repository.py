@@ -1,4 +1,4 @@
-# 재고 이동 이력(stock_movements) 조회 SQL입니다. 재고 변경은 inventory_repository.change_stock만 합니다.
+# 재고 이동 이력(stock_movements) 조회 SQL입니다. 재고 변경은 common.stock.ledger.change_stock만 합니다.
 from sqlalchemy import bindparam, text
 
 

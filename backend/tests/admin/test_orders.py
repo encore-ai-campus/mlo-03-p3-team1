@@ -7,7 +7,8 @@ import pytest
 from app.api.admin.orders import get_order_service
 from common.core.config import get_settings
 from app.main import app
-from app.repositories import order_repository as repository
+from common import order_progress
+from services.order.repositories import order_repository as repository
 from app.services.admin.order_service import AdminOrderService
 
 BASE_URL = "/api/v1/admin/orders"
@@ -27,7 +28,7 @@ def admin_env(monkeypatch, fake_engine):
     get_settings.cache_clear()
     app.dependency_overrides[get_order_service] = lambda: AdminOrderService(fake_engine)
     progressed = []
-    monkeypatch.setattr(repository, "progress_by_elapsed_time",
+    monkeypatch.setattr(order_progress, "progress_by_elapsed_time",
                         lambda conn, interval, user_id=None: progressed.append(interval))
     yield progressed
     get_settings.cache_clear()
@@ -186,7 +187,7 @@ def test_cannot_request_beyond_final_stage(client, admin_env):
 
 def test_elapsed_progress_sql_only_moves_forward_without_claims():
     db = MagicMock()
-    repository.progress_by_elapsed_time(db, 600, user_id=3)
+    order_progress.progress_by_elapsed_time(db, 600, user_id=3)
     sql, params = str(db.execute.call_args.args[0]), db.execute.call_args.args[1]
     assert "LEAST(3" in sql and "o.stage<LEAST" in sql
     assert "NOT EXISTS (SELECT 1 FROM order_claims" in sql
@@ -196,5 +197,5 @@ def test_elapsed_progress_sql_only_moves_forward_without_claims():
 
 def test_elapsed_progress_disabled_when_interval_zero():
     db = MagicMock()
-    assert repository.progress_by_elapsed_time(db, 0) == 0
+    assert order_progress.progress_by_elapsed_time(db, 0) == 0
     db.execute.assert_not_called()

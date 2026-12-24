@@ -3,9 +3,10 @@ from secrets import token_hex
 from sqlalchemy import bindparam, text
 
 from common.search import literal_contains_pattern, split_keywords
-from . import inventory_repository, order_repository
-from .catalog_repository import read_products
-from .store_stock_repository import STORE_TYPE
+from common.stock import ledger
+from services.order.repositories import order_repository
+from common.product_queries import read_products
+from common.stock.queries import STORE_TYPE
 from common.core.exceptions import ConflictException, InvalidRequestException
 
 
@@ -238,7 +239,7 @@ class Members:
             self.run("""INSERT INTO order_items(user_id,order_id,product_id,quantity,unit_price)
                         VALUES(:uid,:oid,:pid,:qty,:price)""", oid=oid, pid=pid, qty=qty, price=price)
         # 배송지 권역 우선으로 고른 한 물류센터에서 출고한다. 재고가 모자라면 409로 주문 전체가 롤백된다.
-        inventory_repository.ship_order(self.db, oid, {pid: qty for pid, qty, _ in items}, data.address.zip)
+        ledger.ship_order(self.db, oid, {pid: qty for pid, qty, _ in items}, data.address.zip)
         # 결제대행 연동 전 모의 결제: 항상 승인하고 결제수단과 무작위 승인번호만 남긴다.
         self.run("""INSERT INTO order_payments(user_id,order_id,method,approval_no,amount)
                     VALUES(:uid,:oid,:method,:approval,:amount)""",

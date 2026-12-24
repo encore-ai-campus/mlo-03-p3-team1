@@ -2,27 +2,8 @@
 # 주문 단계는 0 접수, 1 준비, 2 배송, 3 완료이며 앞으로만 진행합니다.
 from sqlalchemy import text
 
-from . import inventory_repository
-
-FINAL_STAGE = 3
-
-# 취소·반품·교환 클레임이 있는 주문은 단계를 진행하지 않는다.
-_CLAIM = """EXISTS (SELECT 1 FROM order_claims c
-              WHERE c.user_id=o.user_id AND c.order_id=o.order_id)"""
-_NO_CLAIM = "NOT " + _CLAIM
-
-
-def progress_by_elapsed_time(connection, interval_seconds, user_id=None):
-    # 접수 시각부터 지난 시간으로 도달해야 할 단계를 계산하고, 현재 단계보다 높을 때만 올린다.
-    # 관리자가 수동으로 앞당긴 단계는 낮추지 않는다.
-    if interval_seconds <= 0:
-        return 0
-    target = f"LEAST({FINAL_STAGE}, FLOOR(TIMESTAMPDIFF(SECOND, o.created_at, NOW()) / :interval))"
-    owner = "AND o.user_id=:uid" if user_id is not None else ""
-    return connection.execute(text(f"""
-        UPDATE orders o SET o.stage={target}
-        WHERE o.stage<{FINAL_STAGE} AND o.stage<{target} AND {_NO_CLAIM} {owner}
-    """), {"interval": interval_seconds, "uid": user_id}).rowcount
+from common.order_progress import CLAIM_EXISTS, FINAL_STAGE, NO_CLAIM
+from common.stock import ledger
 
 
 def find_orders(connection, stage=None, limit=50, offset=0, claim_status=None):
@@ -48,7 +29,7 @@ def find_orders(connection, stage=None, limit=50, offset=0, claim_status=None):
 
 def find_order_state(connection, order_id):
     return connection.execute(text(f"""
-        SELECT o.stage, {_CLAIM} AS claimed FROM orders o
+        SELECT o.stage, {CLAIM_EXISTS} AS claimed FROM orders o
         WHERE o.order_id=:oid FOR UPDATE
     """), {"oid": order_id}).mappings().first()
 
@@ -57,7 +38,7 @@ def advance_one_stage(connection, order_id, expected_stage):
     # 화면에서 본 단계와 현재 단계가 같을 때만 한 단계 올려 중복 클릭과 동시 변경을 막는다.
     return connection.execute(text(f"""
         UPDATE orders o SET o.stage=o.stage+1
-        WHERE o.order_id=:oid AND o.stage=:expected AND o.stage<{FINAL_STAGE} AND {_NO_CLAIM}
+        WHERE o.order_id=:oid AND o.stage=:expected AND o.stage<{FINAL_STAGE} AND {NO_CLAIM}
     """), {"oid": order_id, "expected": expected_stage}).rowcount
 
 
@@ -78,7 +59,7 @@ def resolve_claim(connection, order_id, status):
 
 def restore_stock(connection, order_id, reason):
     # 주문으로 나간 재고를 출고한 물류센터로 되돌린다. 주문 취소(취소 복구)와 반품 완료(반품 복구) 때 한 번만 호출한다.
-    inventory_repository.restore_order(connection, order_id, reason)
+    ledger.restore_order(connection, order_id, reason)
 
 
 def refund_payment(connection, order_id):
