@@ -11,7 +11,7 @@ from pathlib import Path
 
 from sqlalchemy import text
 
-from app.database.connection import get_engine
+from common.database.connection import get_engine
 
 
 MANUFACTURERS = (

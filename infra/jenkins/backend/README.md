@@ -72,7 +72,7 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
 ```text
 /home/test/omni_backend/
 ├── current -> releases/<릴리스>
-├── releases/<빌드번호-커밋>/   # app/, requirements.txt, venv -> shared/venvs/<해시>, .env -> shared/.env
+├── releases/<빌드번호-커밋>/   # app/, common/, services/, requirements.txt, venv -> shared/venvs/<해시>, .env -> shared/.env
 ├── incoming/                  # Jenkins 전송 파일 (성공 시 삭제)
 └── shared/
     ├── .env                   # DB 접속 정보 (권한 600, Git에 올리지 않음)

@@ -9,7 +9,7 @@ DB 담당자 검토 후 신규 테이블이 필요할 때만 sql/modules/users.s
 검증은 SHOW CREATE TABLE users 및 SHOW INDEX FROM users 로 이메일 고유 제약을 확인합니다.
 문제 발생 시 이전 애플리케이션으로 복귀하고 계정 데이터는 보존합니다.
 운영 전 HTTPS, 가입 요청 빈도 제한, 개인정보 처리 안내 및 이메일 인증 정책을 확인합니다.
-로컬 검증은 python -m pytest tests/user/test_auth.py 로 인메모리 DB에서 실행합니다.
+로컬 검증은 python -m pytest services/user/tests/test_auth.py 로 인메모리 DB에서 실행합니다.
 
 ## 회원 API
 

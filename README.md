@@ -161,20 +161,18 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 ```text
 .
 ├── backend/                    # FastAPI 백엔드
-│   ├── app/
-│   │   ├── main.py             # 앱 생성, .env 로드, 라우터 등록
-│   │   ├── api/                # health.py, user/, admin/ 라우터
-│   │   ├── schemas/            # user/, admin/ Pydantic 요청·응답 모델
-│   │   ├── services/           # user/, admin/, shared/ 업무 규칙과 트랜잭션
-│   │   ├── repositories/       # 사용자·관리자가 공유하는 SQL
-│   │   ├── consumers/          # API와 별도로 실행하는 Kafka 컨슈머
-│   │   ├── database/           # MariaDB 연결과 커넥션 풀
-│   │   ├── core/               # 설정, 인증, 권한, 예외, 로깅
-│   │   ├── middleware/         # 요청 ID, 요청 로깅
-│   │   └── common/             # 상태값 enum, 페이지네이션, 공통 응답
+│   ├── app/                    # main.py(모든 서비스를 앱 하나로 실행), consumers/(컨슈머 실행 연결)
+│   ├── common/                 # 여러 서비스가 함께 쓰는 설정, DB 연결, 회원 세션, 재고, 상품 조회
+│   ├── services/               # 담당 서비스별 API, 스키마, 업무 규칙, SQL, 테스트
+│   │   ├── user/               # 회원, 배송지, 장바구니·찜·관심 매장 저장
+│   │   ├── product/            # 상품, 리뷰, 문의, 상품 등록, Kafka 컨슈머
+│   │   ├── search/             # 상품·매장·FAQ 검색, Elasticsearch
+│   │   ├── order/              # 결제, 취소·반품·교환, 주문 관리
+│   │   ├── inventory/          # 재고, 매장 재고, 물류센터, 물류 네트워크
+│   │   └── analytics/          # 데이터 분석
 │   ├── sql/                    # 01_database ~ 05_seed 스키마 SQL
 │   ├── scripts/                # 더미 데이터 생성 스크립트
-│   └── tests/                  # user/, admin/ API 테스트
+│   └── tests/                  # 서비스에 속하지 않는 공통·스크립트 테스트
 ├── frontend/
 │   ├── shop/                   # 고객용 Vue 앱·package.json·lockfile·설정·README
 │   │   ├── src/                # views, components, services, router, styles, data

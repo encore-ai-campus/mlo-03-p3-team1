@@ -102,8 +102,8 @@
 
 ## 구현 위치
 
-- [검색 API](../backend/app/api/user/router.py#L61)
-- [검색어 분리 및 패턴 처리](../backend/app/common/search.py)
-- [검색 서비스](../backend/app/services/user/search_service.py#L27)
-- [검색 조건 및 페이지 쿼리](../backend/app/repositories/catalog_repository.py#L129)
-- [상품 정보 및 진열 분류 조회](../backend/app/repositories/catalog_repository.py#L21)
+- [검색 API](../backend/services/search/api/user.py#L15)
+- [검색어 분리 및 패턴 처리](../backend/common/search.py)
+- [검색 서비스](../backend/services/search/services/search_service.py#L39)
+- [검색 조건 및 페이지 쿼리](../backend/services/search/repositories/catalog_search_repository.py#L29)
+- [상품 정보 및 진열 분류 조회](../backend/common/product_queries.py#L30)
