@@ -8,11 +8,11 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import StaticPool
 
 from common.enums import FacilityType
-from app.repositories import analytics_repository as repository
-from app.schemas.admin.analytics import AnalyticsFilter
-from app.services.admin.analytics_service import AnalyticsService
+from services.analytics.repositories import analytics_repository as repository
+from services.analytics.schemas.admin import AnalyticsFilter
+from services.analytics.services.analytics_service import AnalyticsService
 
-SQL_PATH = Path(__file__).resolve().parents[2] / "sql" / "modules" / "analytics.sql"
+SQL_PATH = Path(__file__).resolve().parents[3] / "sql" / "modules" / "analytics.sql"
 DAY = date(2026, 12, 1)
 
 

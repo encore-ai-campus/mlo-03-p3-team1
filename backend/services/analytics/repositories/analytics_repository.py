@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy import Connection, Date, bindparam, text
 
-from ..schemas.admin.analytics import AnalyticsFilter
+from ..schemas.admin import AnalyticsFilter
 
 # 컬럼명은 코드 상수만 사용한다. 사용자 입력은 모두 바인드 매개변수로 전달한다.
 _FACILITY_FILTER = """

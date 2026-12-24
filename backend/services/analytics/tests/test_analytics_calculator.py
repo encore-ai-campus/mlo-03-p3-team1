@@ -3,7 +3,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app.services.admin import analytics_calculator as calc
+from services.analytics.services import analytics_calculator as calc
 
 
 def test_safe_ratio_handles_zero_denominator():

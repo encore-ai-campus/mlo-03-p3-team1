@@ -3,12 +3,12 @@ from datetime import date
 
 import pytest
 
-from app.api.admin.analytics import get_analytics_service
+from services.analytics.api.admin import get_analytics_service
 from common.core.exceptions import InvalidRequestException
 from app.main import app
-from app.repositories import analytics_repository as repository
-from app.schemas.admin.analytics import AnalyticsFilter
-from app.services.admin.analytics_service import AnalyticsService
+from services.analytics.repositories import analytics_repository as repository
+from services.analytics.schemas.admin import AnalyticsFilter
+from services.analytics.services.analytics_service import AnalyticsService
 
 BASE_URL = "/api/v1/admin/analytics"
 PERIOD = {"start_date": "2026-12-01", "end_date": "2026-12-18"}

@@ -9,7 +9,7 @@ from sqlalchemy import Engine
 from common.enums import FacilityType
 from common.response import ApiResponse, ok
 from common.database.dependencies import get_db_engine
-from ...schemas.admin.analytics import (
+from ..schemas.admin import (
     AnalyticsFilter,
     AnalyticsResult,
     AnalyticsSummary,
@@ -20,7 +20,7 @@ from ...schemas.admin.analytics import (
     FacilityProductivityItem,
     ReplenishmentEfficiencyItem,
 )
-from ...services.admin.analytics_service import AnalyticsService
+from ..services.analytics_service import AnalyticsService
 
 router = APIRouter()
 

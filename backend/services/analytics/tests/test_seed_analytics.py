@@ -5,10 +5,10 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import StaticPool
 
-from app.schemas.admin.analytics import AnalyticsFilter
-from app.services.admin.analytics_service import AnalyticsService
+from services.analytics.schemas.admin import AnalyticsFilter
+from services.analytics.services.analytics_service import AnalyticsService
 from scripts import seed_analytics as seed
-from tests.admin.test_analytics_repository import run_ddl
+from services.analytics.tests.test_analytics_repository import run_ddl
 
 END = date(2026, 12, 18)
 DAYS = 30
