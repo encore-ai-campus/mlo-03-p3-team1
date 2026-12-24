@@ -101,6 +101,18 @@ class ParseAndBuildTest(unittest.TestCase):
         self.assertIn("server Fastapi-01 192.168.0.127:8000 check disabled\t# blue\n", candidate)
         self.assertIn("server Fastapi-02 192.168.0.128:8000 check # green\n", candidate)
 
+    def test_ignores_other_service_on_same_server(self):
+        # 같은 서버의 다른 포트에서 실행하는 검색 서비스(search-server)는 전환 대상이 아니며 그대로 둔다.
+        search = (f"\nbackend search-server\n    option httpchk GET /health\n"
+                  f"    server Search-Primary {GREEN}:8001 check\n"
+                  f"    server Search-Backup {BLUE}:8001 check backup\n")
+        for text in (SAMPLE_CFG + search, search + SAMPLE_CFG):
+            lines, servers, active = self.sw.parse_servers(text)
+            self.assertEqual(active, BLUE)
+            candidate = self.sw.build_candidate(lines, servers, active, GREEN)
+            self.assertEqual(self.sw.parse_servers(candidate)[2], GREEN)
+            self.assertIn(search, candidate)
+
     def test_rejects_unexpected_config(self):
         ok = {"Fastapi-01": (f"{BLUE}:8000", "check"), "Fastapi-02": (f"{GREEN}:8000", "check disabled")}
         cases = {
@@ -109,6 +121,8 @@ class ParseAndBuildTest(unittest.TestCase):
             "서버 누락": (fastapi_block(**{"Fastapi-01": ok["Fastapi-01"]}), "두 대가 모두"),
             "backup 옵션": (fastapi_block(**{**ok, "Fastapi-02": (f"{GREEN}:8000", "check disabled backup")}), "지원하지 않는 server 옵션"),
             "다른 백엔드에 FastAPI": (fastapi_block(**ok) + f"backend other\n    server x {BLUE}:8000\n", "밖에서"),
+            "다른 백엔드에 포트 없는 FastAPI": (fastapi_block(**ok) + f"backend other\n    server x {BLUE}\n", "밖에서"),
+            "다른 백엔드에 포트 범위": (fastapi_block(**ok) + f"backend other\n    server-template x 2 {BLUE}:8000-8001\n", "밖에서"),
             "이름 불일치": (fastapi_block(**ok).replace("Fastapi-02", "api2"), "이름이 다릅니다"),
             "포트 불일치": (fastapi_block(**ok).replace("128:8000", "128:9000"), "예상하지 못한"),
             "default-server": (fastapi_block(**ok).replace("    server Fastapi-01", "    default-server inter 2s\n    server Fastapi-01"), "지원하지 않는 설정"),
