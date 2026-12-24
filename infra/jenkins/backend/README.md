@@ -45,9 +45,9 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
 2. 직전 성공 빌드 이후 `main`에 들어온 커밋(최대 20개)을 GitHub API
    `GET /repos/{저장소}/commits/{커밋}/pulls`로 조회해 머지된 PR과 라벨을 찾습니다.
    공개 저장소라 인증 없이 호출합니다 (IP당 시간당 60회 제한).
-3. 라벨로 배포 대상을 정하고, 대상이 있으면 `python3 -m compileall`로 문법을 검사하고
+3. 라벨로 배포 대상을 정하고, 대상이 있으면 `python3 -m compileall`로 `app`, `common`, `services`의 문법을 검사하고
    전환 스크립트 테스트(`tests/`)를 실행합니다. 테스트가 실패하면 배포하지 않습니다.
-4. `backend/`를 `tests`, `.env` 를 제외하고 `backend_release.tar.gz`로 묶습니다.
+4. `backend/`를 테스트(모든 `tests` 폴더와 `conftest.py`), `.env` 를 제외하고 `backend_release.tar.gz`로 묶습니다.
 5. 배포 전에 HAProxy stats(`http://192.168.0.124:9000/stats;csv`)에서 `fastapi-server`의 활성 서버(`MAINT`가 아닌 서버)를 확인해
    배포 순서를 정합니다. 활성 서버가 한 대가 아니면 배포하지 않고 실패합니다.
 6. 배포 전에 대상 서버의 SSH 포트(22) 연결을 확인합니다. 실패하면 10초 간격으로 최대 6번 시도하고,

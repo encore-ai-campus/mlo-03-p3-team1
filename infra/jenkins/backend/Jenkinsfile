@@ -238,7 +238,7 @@ PY
         stage('문법 검사') {
             when { expression { return env.DEPLOY_TARGETS ? true : false } }
             steps {
-                sh 'python3 -m compileall -q backend/app'
+                sh 'python3 -m compileall -q backend/app backend/common backend/services'
             }
         }
 
@@ -270,7 +270,8 @@ PY
                     mkdir -p "$PACKAGE_DIR"
 
                     tar -czf "$PACKAGE_DIR/backend_release.tar.gz" \
-                        --exclude='./tests' \
+                        --exclude='tests' \
+                        --exclude='conftest.py' \
                         --exclude='./.env' \
                         --exclude='__pycache__' \
                         --exclude='*.pyc' \
