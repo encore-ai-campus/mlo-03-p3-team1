@@ -8,8 +8,8 @@ from dotenv import load_dotenv
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.database.connection import get_engine
-from app.repositories.product_search_document_repository import read_document, read_documents, save_documents
+from common.database.connection import get_engine
+from services.search.repositories.product_search_document_repository import read_document, read_documents, save_documents
 
 BATCH_SIZE = 500
 PRODUCT_IDS = text("""

@@ -7,9 +7,9 @@ from uuid import uuid4
 
 from dotenv import load_dotenv
 
-from app.common.search import split_keywords
-from app.database.connection import get_engine
-from app.repositories.product_search_document_repository import read_document, read_saved_document
+from common.search import split_keywords
+from common.database.connection import get_engine
+from services.search.repositories.product_search_document_repository import read_document, read_saved_document
 from scripts.product_search_es import es_request, index_mapping, search_query
 
 ROOT = Path(__file__).resolve().parents[1]

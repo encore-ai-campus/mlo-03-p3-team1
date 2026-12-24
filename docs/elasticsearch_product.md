@@ -11,12 +11,12 @@
 | 파일 | 역할 |
 | --- | --- |
 | `backend/sql/modules/product_search_documents.sql` | 상품당 한 행을 보관할 MariaDB 검색용 테이블의 생성 SQL |
-| `backend/app/repositories/product_search_document_repository.py` | 원본 상품·분류 정보를 결합해 검색 문서를 만들고, 물리 테이블에 저장하거나 다시 읽음 |
+| `backend/services/search/repositories/product_search_document_repository.py` | 원본 상품·분류 정보를 결합해 검색 문서를 만들고, 물리 테이블에 저장하거나 다시 읽음 |
 | `backend/scripts/build_product_search_documents.py` | 원본 상품에서 검색 문서를 만들어 `product_search_documents`를 채움 |
 | `backend/scripts/index_product_search_documents.py` | 검색용 테이블만 읽어 새 ES 테스트 인덱스를 만들고 문서를 일괄 적재 |
 | `backend/scripts/product_search_es.py` | ES 필드와 분석기 설정인 **매핑**(`index_mapping()`), ES 연결(`es_request()`), 테스트 검색 쿼리(`search_query()`)를 정의 |
 | `backend/scripts/check_elasticsearch_product_search.py` | 상품 한 건으로 색인과 검색이 되는지 빠르게 확인. `--from-table`로 물리 테이블 경로도 확인 가능 |
-| `backend/tests/test_product_search_documents.py` | 문서 저장 형식, 물리 테이블만 읽는 적재 경로, ES 일괄 적재 실패 처리를 검증 |
+| `backend/services/search/tests/test_product_search_documents.py` | 문서 저장 형식, 물리 테이블만 읽는 적재 경로, ES 일괄 적재 실패 처리를 검증 |
 
 ## 팀원이 실행하는 순서
 
@@ -51,7 +51,7 @@ MariaDB 원본 상품·분류·혜택·상품 카드 정보
     → FastAPI가 ES에서 상품 검색·정렬·페이지 조회
 ```
 
-[카탈로그 저장소](../backend/app/repositories/catalog_repository.py)의 `read_catalog()`가 사용하는 상품·분류·진열 정보의 결합 방식을 참고한다. 여러 진열 분류는 배열로 만든다. 상품 카드에 리뷰·찜 집계가 필요하면 각각 상품별로 집계한 뒤 합친다. `product_search_documents`는 `product_id`를 기본 키로 두고, 검색 문서 JSON과 갱신 시각을 저장하는 안으로 시작한다.
+[카탈로그 저장소](../backend/services/product/repositories/catalog_repository.py)의 `read_catalog()`가 사용하는 상품·분류·진열 정보의 결합 방식을 참고한다. 여러 진열 분류는 배열로 만든다. 상품 카드에 리뷰·찜 집계가 필요하면 각각 상품별로 집계한 뒤 합친다. `product_search_documents`는 `product_id`를 기본 키로 두고, 검색 문서 JSON과 갱신 시각을 저장하는 안으로 시작한다.
 
 물리 테이블을 갱신하는 작업이 원본 테이블을 읽고, **ES 적재 작업의 읽기 대상은 `product_search_documents` 한 곳**으로 둔다. 고객의 검색 요청에서는 **ES 인덱스**에서 검색 결과를 조회한다. 재고 수량과 예약 정보는 검색 문서에서 제외한다.
 
@@ -189,15 +189,15 @@ GET /products_v1/_search
 
 ### 기존 검색과 맞출 조건
 
-- 기존과 같이 공백 기준으로 최대 10단어를 사용한다. 단어마다 `bool.filter` 조건을 하나씩 넣어 모든 단어가 포함되도록 한다. 공백 검색은 FastAPI에서 즉시 빈 페이지를 반환한다. [기존 검색어 처리](../backend/app/common/search.py) · [Boolean 쿼리](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-bool-query)
+- 기존과 같이 공백 기준으로 최대 10단어를 사용한다. 단어마다 `bool.filter` 조건을 하나씩 넣어 모든 단어가 포함되도록 한다. 공백 검색은 FastAPI에서 즉시 빈 페이지를 반환한다. [기존 검색어 처리](../backend/common/search.py) · [Boolean 쿼리](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-bool-query)
 - `include_categories=false`에서는 `search_name.grams`를 조회한다. `brand`와 `category_id`가 들어오면 각각 `brand_name`, `category_ids`에 정확 일치 필터를 추가한다.
 - 1글자 또는 12글자를 넘는 단어는 정규화한 원문 필드의 `wildcard`로 처리하는 안을 검증한다. 검색어에 들어 있는 ES 패턴 특수문자는 리터럴로 처리하고, 이 경로의 지연 시간은 별도로 기록한다. [Wildcard 쿼리](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-wildcard-query)
 - FastAPI는 ES의 `_source`를 기존 `data.items` 형식으로 변환한다. 예를 들어 `product_name`은 `name`, `sale_price`는 `price`, `review_total`은 `reviews`, `wishlist_count`는 `likes`, `product_category_links`는 `links`에 대응한다. `data.total`은 `hits.total.value`에서 가져온다. 첫 적용에서는 `from/size`로 페이지를 유지한다. 기본 10,000건 범위를 넘는 페이지가 필요해지면 `search_after`와 커서 방식 전환을 검토한다. [검색 페이지네이션](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results)
 
 ## 3. 재고 조회와 인덱스 갱신
 
-- **판매 사이트 상품 검색**에서 ES는 상품 ID·상품 정보·건수를 반환한다. 기존 화면이 사용하는 `items[].stock`은 현재 페이지의 상품 ID를 모아 MariaDB의 기존 온라인 재고 조회로 한 번에 읽어 응답에 합친다. 이 조회는 매칭과 정렬이 끝난 뒤 품절 표시와 구매 버튼 상태를 위해 사용한다. [온라인 재고 조회 코드](../backend/app/repositories/catalog_repository.py)
-- **매장 재고 찾기**에서 키워드로 상품을 찾는 부분은 같은 ES 상품 검색을 사용한다. 선택한 매장의 상품별 수량과 상품별 보유 매장 목록은 기존 매장 재고 API에서 조회한다. 이 API는 MariaDB의 `warehouse_stock`에서 오프라인 매장의 재고를 읽는다. 매장 재고를 ES에서 검색하는 별도 요구가 생기면 `매장 ID × 상품 ID` 단위의 별도 인덱스를 검토한다. [매장 재고 API](../backend/app/api/user/store_stock.py)
+- **판매 사이트 상품 검색**에서 ES는 상품 ID·상품 정보·건수를 반환한다. 기존 화면이 사용하는 `items[].stock`은 현재 페이지의 상품 ID를 모아 MariaDB의 기존 온라인 재고 조회로 한 번에 읽어 응답에 합친다. 이 조회는 매칭과 정렬이 끝난 뒤 품절 표시와 구매 버튼 상태를 위해 사용한다. [온라인 재고 조회 코드](../backend/common/stock/queries.py)
+- **매장 재고 찾기**에서 키워드로 상품을 찾는 부분은 같은 ES 상품 검색을 사용한다. 선택한 매장의 상품별 수량과 상품별 보유 매장 목록은 기존 매장 재고 API에서 조회한다. 이 API는 MariaDB의 `warehouse_stock`에서 오프라인 매장의 재고를 읽는다. 매장 재고를 ES에서 검색하는 별도 요구가 생기면 `매장 ID × 상품 ID` 단위의 별도 인덱스를 검토한다. [매장 재고 API](../backend/services/inventory/api/store_stock.py)
 - 초기 적재는 MariaDB 스냅샷을 기준으로 물리 테이블을 채우고, ES 적재 작업이 그 테이블을 읽어 색인한다. 원본 상품 수, 물리 테이블 행 수, ES 문서 수를 비교한다.
 - 상품명·가격·혜택·분류 등 검색 문서 필드가 바뀌면 해당 상품의 물리 테이블 행을 갱신한 뒤 ES에 다시 적재한다. 삭제된 상품은 ES 문서에서도 제거한다. 전체 재적재 시에는 새 인덱스를 검증한 후 조회용 별칭 `products_read`를 교체한다. [인덱스 별칭](https://www.elastic.co/docs/manage-data/data-store/aliases)
 

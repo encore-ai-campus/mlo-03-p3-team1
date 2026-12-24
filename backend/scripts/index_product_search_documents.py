@@ -9,8 +9,8 @@ from uuid import uuid4
 from dotenv import load_dotenv
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.database.connection import get_engine
-from app.repositories.product_search_document_repository import read_saved_document, read_saved_documents
+from common.database.connection import get_engine
+from services.search.repositories.product_search_document_repository import read_saved_document, read_saved_documents
 from scripts.product_search_es import es_request, index_mapping
 
 BATCH_SIZE = 500

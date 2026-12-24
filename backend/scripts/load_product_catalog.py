@@ -208,7 +208,7 @@ def apply_to_database(categories: list[Category], rows: list[dict]) -> dict[str,
 
     load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
-    from app.database.connection import get_engine
+    from common.database.connection import get_engine
 
     with get_engine().begin() as conn:
         return load(conn, categories, rows)

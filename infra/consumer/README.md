@@ -1,6 +1,6 @@
 # Kafka → MongoDB 컨슈머
 
-`add_product` 메시지를 읽어 MongoDB에 저장하는 상시 실행 서비스입니다. 코드는 [`backend/app/consumers/kafka_to_mongo.py`](../../backend/app/consumers/kafka_to_mongo.py)이고, FastAPI 서버에서 API와 별도의 systemd 서비스 `omni_mongo_consumer`로 실행합니다.
+`add_product` 메시지를 읽어 MongoDB에 저장하는 상시 실행 서비스입니다. 코드는 [`backend/services/product/consumers/kafka_to_mongo.py`](../../backend/services/product/consumers/kafka_to_mongo.py)에 있고, FastAPI 서버에서 API와 별도의 systemd 서비스 `omni_mongo_consumer`가 연결 파일(`python -m app.consumers.kafka_to_mongo`)로 실행합니다.
 
 ## 저장 방식
 

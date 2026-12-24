@@ -9,23 +9,23 @@
 | Level 1. 전국 물류 네트워크 | 지도에서 물류 거점, 재고 상태, 운송 경로, 이동 중인 차량 확인 |
 | Level 4. 데이터 분석 | 물류센터별 생산성, 배송 지연, 재고 조달 효율, 수요 예측, 이상 상황 분석 |
 
-두 기능은 하나의 FastAPI 앱(`backend/app`)에서 함께 동작합니다.
+두 기능은 하나의 FastAPI 앱(`backend/app/main.py`)에서 함께 동작합니다. 2026-12-24 서비스별 폴더 분리로 기능 A는 `services/inventory`, 기능 B는 `services/analytics`에 있습니다([설계](superpowers/specs/2026-12-24-backend-service-split-design.md)). 아래 경로는 `backend/` 기준입니다.
 서로의 작업에 영향을 주지 않도록 **파일 소유권**, **import 경계**, **공통 계약**을 정합니다.
 
 ## 1. 파일 소유권
 
 | 계층 | 기능 A: 물류 네트워크 | 기능 B: 데이터 분석 |
 | --- | --- | --- |
-| API | `app/api/admin/logistics_network.py` | `app/api/admin/analytics.py` |
-| 스키마 | `app/schemas/admin/logistics_network.py` | `app/schemas/admin/analytics.py` |
-| 서비스 | `app/services/admin/logistics_network_service.py` | `app/services/admin/analytics_service.py`, `analytics_calculator.py` |
-| Repository | `app/repositories/logistics_network_repository.py` | `app/repositories/analytics_repository.py` |
+| API | `services/inventory/api/logistics_network.py` | `services/analytics/api/admin.py` |
+| 스키마 | `services/inventory/schemas/logistics_network.py` | `services/analytics/schemas/admin.py` |
+| 서비스 | `services/inventory/services/logistics_network_service.py` | `services/analytics/services/analytics_service.py`, `analytics_calculator.py` |
+| Repository | `services/inventory/repositories/logistics_network_repository.py` | `services/analytics/repositories/analytics_repository.py` |
 | SQL (테이블 초안) | `backend/sql/modules/logistics_network.sql` | `backend/sql/modules/analytics.sql` |
-| 테스트 | `backend/tests/admin/test_logistics_network.py` | `backend/tests/admin/test_analytics*.py` |
+| 테스트 | `services/inventory/tests/test_logistics_network.py` | `services/analytics/tests/test_analytics*.py` |
 | API 경로 | `/api/v1/admin/logistics-network/*` | `/api/v1/admin/analytics/*` |
 
 - 각 개발자는 **자기 소유 파일만** 수정합니다. 엔드포인트 추가도 소유 파일 안에서만 합니다.
-- 파일이 커지면 같은 이름의 패키지(예: `app/services/admin/logistics_network/`)로 나눠도 됩니다. 이때 경계 테스트의 파일 목록도 함께 수정합니다.
+- 파일이 커지면 같은 이름의 패키지(예: `services/inventory/services/logistics_network/`)로 나눠도 됩니다. 이때 경계 테스트의 파일 목록도 함께 수정합니다.
 
 ## 2. 공통 계층 (함께 소유)
 
@@ -33,25 +33,24 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `app/main.py`, `app/api/router.py` | 앱 생성, 예외 처리기·라우터 등록 |
-| `app/api/admin/router.py` | 두 기능 라우터 등록 (이미 등록되어 있어 보통 수정할 일이 없습니다) |
-| `app/common/enums.py` | 공유 값: `FacilityType`(CENTRAL_DC, REGIONAL_DC, HUB, TERMINAL, STORE — 2026-12-18 회의록 기준), `AlertLevel`(NORMAL, WARNING, CRITICAL), `TransportType` |
-| `app/core/config.py` | 환경변수 설정 (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`) |
-| `app/core/exceptions.py` | `AppException`, `InvalidRequestException`(400), `NotFoundException`(404), `ConflictException`(409) |
-| `app/common/response.py` | 공통 성공 응답 `ApiResponse`, `ok()` |
-| `app/database/connection.py`, `dependencies.py` | MariaDB 엔진(지연 생성), `get_db_engine` 의존성 |
-| `backend/tests/conftest.py` | `client`, `fake_engine` 픽스처 |
+| `common/app_factory.py`, `app/main.py` | 앱 생성, 예외 처리기·라우터 등록 (각 기능의 API는 자기 서비스의 `router.py`에서 등록) |
+| `common/enums.py` | 공유 값: `FacilityType`(CENTRAL_DC, REGIONAL_DC, HUB, TERMINAL, STORE — 2026-12-18 회의록 기준), `AlertLevel`(NORMAL, WARNING, CRITICAL), `TransportType` |
+| `common/core/config.py` | 환경변수 설정 (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`) |
+| `common/core/exceptions.py` | `AppException`, `InvalidRequestException`(400), `NotFoundException`(404), `ConflictException`(409) |
+| `common/response.py` | 공통 성공 응답 `ApiResponse`, `ok()` |
+| `common/database/connection.py`, `dependencies.py` | MariaDB 엔진(지연 생성), `get_db_engine` 의존성 |
+| `backend/conftest.py` | `client`, `fake_engine` 픽스처 |
 
 ## 3. import 경계
 
 - 기능 A 파일은 기능 B 파일을 import하지 않습니다. 반대도 같습니다.
-- 두 기능은 **공통 계층**(`core`, `common`, `database`)과 **DB 테이블**로만 연결됩니다.
+- 두 기능은 **공통 계층**(`common`)과 **DB 테이블**로만 연결됩니다.
 - `backend/tests/test_module_boundaries.py`가 이 규칙을 검사합니다. 위반하면 테스트가 실패합니다.
 
 ### 데이터 분석이 물류 네트워크 데이터를 쓰는 방법
 
 - 두 기능을 잇는 키는 **`facility_id`(문자열, 예: `DC-001`)** 입니다. 데이터 분석은 물류 네트워크의 스키마 클래스를 가져다 쓰지 않고 이 값으로만 시설을 참조합니다.
-- 시설 유형처럼 두 기능이 같은 값을 써야 하면 `app/common/enums.py`에 둡니다.
+- 시설 유형처럼 두 기능이 같은 값을 써야 하면 `common/enums.py`에 둡니다.
 - 데이터 분석은 물류 네트워크의 서비스를 호출하지 않습니다. 데이터는 다음 중 하나로 읽습니다.
   1. **분석 전용 집계 테이블**(Spark Batch Gold 결과 등, 기능 B 소유)을 조회한다. (권장)
   2. 기능 A 소유 테이블을 `analytics_repository.py`에서 **읽기 전용(SELECT)** 으로 조회한다.
@@ -113,7 +112,7 @@ API(라우터) → 서비스 → Repository → MariaDB
 | GET | `/demand-forecast?horizon_days=&sku_id=` | 시설별 일자 실제 수요 + 예측 수요 | `start_date~end_date`(최대 90일)는 과거 실적, `end_date` 다음 날부터 `horizon_days`(1~30, 기본 7)일 예측. 최근 7일 이동평균 |
 | GET | `/anomalies` | 이상 상황 (심각도·최신순) | 아래 기준 |
 
-이상 감지 기준 (`services/admin/analytics_calculator.py` 상수, 팀 합의 후 조정):
+이상 감지 기준 (`services/analytics/services/analytics_calculator.py` 상수, 팀 합의 후 조정):
 
 | 유형 | 기준 | 심각도 |
 | --- | --- | --- |

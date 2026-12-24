@@ -218,8 +218,8 @@ def apply_to_database(rows: dict[str, list[dict]], start_date: date, end_date: d
     from sqlalchemy import inspect, text
 
     load_dotenv(Path(__file__).resolve().parents[1] / ".env")
-    from app.core.config import get_settings
-    from app.database.connection import get_engine
+    from common.core.config import get_settings
+    from common.database.connection import get_engine
 
     settings = get_settings()
     engine = get_engine()
