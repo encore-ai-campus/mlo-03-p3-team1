@@ -6,7 +6,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.pool import StaticPool
 
-from app.main import app
 from common.database.dependencies import get_db_engine
 
 
@@ -23,14 +22,22 @@ def fake_engine() -> FakeEngine:
 
 
 @pytest.fixture
-def client():
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
+def target_app():
+    # 기본은 통합 앱이다. 서비스 단독 앱으로 검사하려면 그 서비스의 tests/conftest.py에서 바꾼다.
+    # 다른 서비스의 import 오류가 단독 테스트에 번지지 않도록 여기서 불러온다.
+    from app.main import app
+    return app
 
 
 @pytest.fixture
-def catalog_engine():
+def client(target_app):
+    with TestClient(target_app) as test_client:
+        yield test_client
+    target_app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def catalog_engine(target_app):
     engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
 
     @event.listens_for(engine, "connect")
@@ -91,6 +98,6 @@ def catalog_engine():
             (3, '2026-12-02', 1, NULL, '배송', '1:1 문의', '내용3', NULL, NULL, 0)"""))
         conn.execute(text("INSERT INTO wishlists VALUES (1)"))
         conn.execute(text("INSERT INTO product_category_links VALUES (1, 103, 1), (1, 1101, 2), (3, 1101, 1)"))
-    app.dependency_overrides[get_db_engine] = lambda: engine
+    target_app.dependency_overrides[get_db_engine] = lambda: engine
     yield engine
     engine.dispose()

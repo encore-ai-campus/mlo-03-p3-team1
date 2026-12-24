@@ -1,8 +1,8 @@
 from sqlalchemy import text
 
-from app.main import app
 from common.database.dependencies import get_db_engine
 from common.search import literal_contains_pattern
+from services.search.main import app
 from services.search.services import search_service
 
 
