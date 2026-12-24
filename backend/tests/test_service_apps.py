@@ -1,4 +1,5 @@
 # 서비스별 앱과 통합 앱(app.main)이 정해진 API만 갖는지 검사합니다.
+import warnings
 from importlib import import_module
 
 import pytest
@@ -100,3 +101,13 @@ def test_combined_app_has_every_api_once():
     names = [api for name in EXPECTED for api in expected(name)]
     assert len(names) == len(set(names)) == 57
     assert operations(app) == set(names) | {"GET /health"}
+
+
+@pytest.mark.parametrize("module", ["app.main", *(f"services.{name}.main" for name in EXPECTED)])
+def test_no_api_is_registered_twice(module, monkeypatch):
+    # 같은 API를 두 번 등록해도 OpenAPI에서는 하나로 합쳐지므로, 명세를 새로 만들 때 나오는 중복 경고로 확인한다.
+    target = import_module(module).app
+    monkeypatch.setattr(target, "openapi_schema", None)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="Duplicate Operation ID")
+        target.openapi()

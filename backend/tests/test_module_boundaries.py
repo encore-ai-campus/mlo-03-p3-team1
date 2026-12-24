@@ -78,6 +78,27 @@ def violations(relative_path: str, modules: list[str]) -> list[str]:
     return found
 
 
+def has_import(source: str) -> bool:
+    return any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in ast.walk(ast.parse(source)))
+
+
+@pytest.mark.parametrize("source, expected", [
+    ("# 상품 서비스", False),
+    ("from .router import router", True),
+    ("import fastapi", True),
+])
+def test_import_in_package_init_is_detected(source, expected):
+    assert has_import(source) is expected
+
+
+def test_package_init_files_have_no_imports():
+    # Kafka 컨슈머 환경에는 FastAPI·SQLAlchemy가 없어, 패키지 초기화 파일에서 import하면 컨슈머가 시작되지 않는다.
+    paths = [path for folder in ("app", "common", "services") for path in (BACKEND_DIR / folder).rglob("__init__.py")]
+    assert paths, "검사할 파일이 없습니다."
+    errors = [path.relative_to(BACKEND_DIR).as_posix() for path in paths if has_import(path.read_text(encoding="utf-8"))]
+    assert not errors, "__init__.py에는 import를 넣지 않습니다: " + ", ".join(errors)
+
+
 def test_relative_import_is_resolved():
     source = "from ...order.repositories import order_repository"
     assert "services.order.repositories.order_repository" in imported_modules("services/user/services/a.py", source)
