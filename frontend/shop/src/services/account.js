@@ -23,6 +23,7 @@ export function reviewableOrder(orders, reviews, productId) {
 export function reviewBlockedReason(orders, reviews, productId) {
   if (reviews.some(r => r.id === productId)) return '이미 리뷰를 썼어요. 마이페이지의 리뷰에서 고칠 수 있어요.'
   const bought = orders.filter(order => order.items[productId] && !order.cancelled)
+  if (!bought.length) return '구매 이력이 없습니다.'
   // 신청이 거절된 주문도 서버가 리뷰를 받지 않는다. 배송을 기다리는 다른 주문이 있으면 배송 완료 안내가 맞다.
   if (bought.length && bought.every(order => order.claim)) return '반품·교환을 신청한 주문은 리뷰를 쓸 수 없어요.'
   return '이 상품을 주문하고 배송이 완료되면 리뷰를 쓸 수 있어요.'

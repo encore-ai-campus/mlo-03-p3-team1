@@ -1,8 +1,10 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, PositiveInt, SecretStr
+from pydantic import BaseModel, Field, PositiveInt, SecretStr, field_validator
 
 from common.member.schemas import Address, Revision, Store
+
+from .auth import validate_new_password
 
 
 class Withdrawal(BaseModel):
@@ -32,4 +34,9 @@ class Profile(Revision):
 
 class PasswordChange(Revision):
     current: SecretStr = Field(max_length=128)
-    new_password: SecretStr = Field(min_length=15, max_length=128)
+    new_password: SecretStr
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_password(cls, password: SecretStr) -> SecretStr:
+        return validate_new_password(password)

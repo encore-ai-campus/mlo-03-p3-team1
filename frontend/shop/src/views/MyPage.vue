@@ -6,7 +6,7 @@ import AddressLookup from '../components/AddressLookup.vue'
 import {regionalStores} from '../services/regions'
 import { computed, ref, watch } from 'vue'
 import { byId, stores, gyeonggiCities, rememberProducts } from '../services/catalog'
-import { sections, koreaDay } from '../services/account'
+import { sections, koreaDay, orderLabel } from '../services/account'
 import { useSearch } from '../services/search'
 import OrderDetail from './OrderDetail.vue'
 import OrderHistory from './OrderHistory.vue'
@@ -55,6 +55,18 @@ watch(()=>props.account.questions.length,(n,old)=>{
 const address = ref({ recipient:'', zip:'', street:'', detail:'' })
 const edit = ref(-1)
 const editingReview = ref(null)
+const deletingReview = ref(null)
+const reviewQuery = ref('')
+const reviewOrderNumber = order => {
+  const found = props.orders.find(item => item.id === order)
+  return found ? orderLabel(found).number : String(order)
+}
+const visibleReviews = computed(() => {
+  const query = reviewQuery.value.trim().toLocaleLowerCase()
+  return !query ? account.value.reviews : account.value.reviews.filter(review =>
+    [review.body, byId[review.id]?.name, reviewOrderNumber(review.order)]
+      .some(value => String(value || '').toLocaleLowerCase().includes(query)))
+})
 const confirmed = ref(false)
 
 const maxStores=ref(50)
@@ -91,6 +103,7 @@ function ask() {
     product:topic.value?product.value:null,public:topic.value&&isPublic.value})
 }
 function favorite(i) {
+  if (i === account.value.preferred_store_id) return
   account.value.favorites=account.value.favorites.includes(i)?account.value.favorites.filter(n=>n!==i):[...account.value.favorites,i]
 }
 </script>
@@ -101,6 +114,7 @@ function favorite(i) {
     <form v-if="!user" @submit.prevent="signIn">
       <label>이메일<input type="email" autocomplete="username" v-model="email" required maxlength="254" placeholder="이메일 주소를 입력해 주세요"></label>
       <label>비밀번호<input type="password" autocomplete="current-password" v-model="password" required maxlength="128" placeholder="비밀번호"></label>
+      <p class="hint">신규 가입 비밀번호는 영문·특수문자 포함 8자 이상입니다.</p>
       <p v-if="error" role="alert">{{error}}</p>
       <button class="primary" :disabled="busy">{{busy?'로그인 중…':'로그인'}}</button>
       <button class="acBtn full" type="button" @click="$emit('go','회원가입')">이메일로 회원가입</button>
@@ -147,8 +161,8 @@ function favorite(i) {
           <button class="acBtn" @click="$emit('go',user?backToList:'로그인')">{{user?'목록으로':'로그인'}}</button>
         </div>
       </template>
-      <template v-else-if="!user && !['마이페이지','좋아요','주문/배송 조회','취소/반품/교환 내역','거래증빙서류 확인'].includes(page)">
-        <div class="acEmpty">로그인 후 이용할 수 있어요.<button class="primary" @click="$emit('go','로그인')">로그인</button></div>
+      <template v-else-if="!user && !['마이페이지','좋아요'].includes(page)">
+        <div class="acEmpty">{{['주문/배송 조회','취소/반품/교환 내역'].includes(page)?'로그인 후 주문 내역을 확인할 수 있어요.':'로그인 후 이용할 수 있어요.'}}<button class="primary" @click="$emit('go','로그인')">로그인</button></div>
       </template>
       <template v-else-if="page==='마이페이지'">
         <OrderHistory :page="page" :orders="orders.slice(0,3)"
@@ -160,16 +174,24 @@ function favorite(i) {
       <OrderHistory @detail="(...args)=>$emit('detail',...args)" v-else-if="sections.쇼핑활동.slice(0,2).includes(page)" :page="page" :orders="orders" />
       <template v-else-if="page==='좋아요'">
         <p class="acEmpty" v-if="!likes.length">좋아요를 누른 상품이 없어요.</p>
-        <div class="acLine" v-for="id in likes" :key="id">
-          <button @click="$emit('product',byId[id])"><span class="pack" :style="byId[id].photo"></span>{{byId[id].name}}</button>
+        <div class="acLine favoriteRow" v-for="id in likes.filter(id=>byId[id])" :key="id">
+          <button class="favoriteProduct" @click="$emit('product',byId[id])"><span class="pack" :style="byId[id].photo"></span><span>{{byId[id].name}}</span></button>
           <button class="acBtn" @click="$emit('like',id)">삭제</button>
         </div>
       </template>
       <template v-else-if="page==='리뷰'">
         <p class="acEmpty" v-if="!account.reviews.length">배송 완료된 상품의 리뷰를 작성해 보세요.</p>
         <button class="acBtn" @click="$emit('go','주문/배송 조회')">구매 상품 보기</button>
-        <article v-for="r in account.reviews" :key="r.order+'-'+r.id" class="acRecord">
-          <b>{{byId[r.id]?.name || '상품 정보 없음'}}</b>
+        <label v-if="account.reviews.length" class="reviewSearch">내 리뷰 검색<input type="search" v-model="reviewQuery" placeholder="내 리뷰, 상품명, 주문번호 검색" aria-label="내 리뷰, 상품명, 주문번호 검색"></label>
+        <p v-if="account.reviews.length && !visibleReviews.length" class="acEmpty">검색 결과가 없어요.</p>
+        <article v-for="r in visibleReviews" :key="r.order+'-'+r.id" class="acRecord">
+          <div class="reviewProductRow">
+            <button v-if="byId[r.id]" class="reviewProductLink" @click="$emit('product',byId[r.id])">
+              <span class="pack" :style="byId[r.id].photo"></span><b>{{byId[r.id].name}}</b>
+            </button>
+            <b v-else>상품 정보 없음</b>
+          </div>
+          <small>주문번호 {{reviewOrderNumber(r.order)}}</small>
           <ReviewStars :model-value="r.stars" />
           <template v-if="editingReview?.order===r.order && editingReview?.id===r.id">
             <ReviewForm :review="editingReview" :save="saveReview" :busy="busy" @close="editingReview=null" />
@@ -178,7 +200,12 @@ function favorite(i) {
             <p>{{r.body}}</p>
             <div class="acFilters">
               <button class="acBtn" :disabled="busy || !!editingReview" @click="editingReview={...r}">리뷰 수정</button>
-              <button class="acBtn" :disabled="busy || !!editingReview" @click="$emit('action','review',{...r,remove:true})">리뷰 삭제</button>
+              <button class="acBtn" :disabled="busy || !!editingReview" @click="deletingReview={order:r.order,id:r.id}">리뷰 삭제</button>
+            </div>
+            <div v-if="deletingReview?.order===r.order && deletingReview?.id===r.id" class="reviewDeleteConfirm" role="group" aria-label="리뷰 삭제 확인">
+              <p>정말 삭제할까요?</p>
+              <button class="acBtn" @click="deletingReview=null">취소</button>
+              <button class="acBtn" :disabled="busy" @click="$emit('action','review',{...r,remove:true});deletingReview=null">삭제</button>
             </div>
           </template>
         </article>
@@ -192,13 +219,14 @@ function favorite(i) {
             <button @click="address={...a};edit=i">수정</button><button @click="account.addresses.splice(i,1)">삭제</button>
           </div>
         </div>
+        <h4>내 배송지 추가</h4>
         <form @submit.prevent="addAddress">
           <label>받는 분<input v-model="address.recipient" maxlength="30" required></label>
-          <AddressLookup @select="data=>{address.zip=data.zonecode;address.street=data.address;address.detail=''}" />
+          <AddressLookup auto-open @select="data=>{address.zip=data.zonecode;address.street=data.address;address.detail=''}" />
           <label>우편번호<input v-model="address.zip" pattern="[0-9]{5}" maxlength="5" inputmode="numeric" required></label>
           <label>기본주소<input v-model="address.street" maxlength="120" required></label>
           <label>상세주소<input v-model="address.detail" maxlength="100"></label>
-          <button class="primary">{{edit<0?'배송지 추가':'배송지 수정 완료'}}</button>
+          <button class="primary">{{edit<0?'내 배송지 추가':'배송지 수정 완료'}}</button>
         </form>
       </template>
       <template v-else-if="page==='관심 매장 관리'">
@@ -212,7 +240,7 @@ function favorite(i) {
         <p v-else-if="storesFailed" role="alert">매장 검색에 실패했어요. <button class="acBtn" @click="retryStores">다시 시도</button></p>
         <p v-else-if="region&&!matching.length">해당 권역에 일치하는 매장이 없어요.</p>
         <div class="acLine" v-for="{name:v,i,code} in filter.trim() ? matching : matching.slice(0,maxStores)" :key="i">
-          <button @click="$emit('store',i)">{{v}} · {{code}} {{i===store?'· 선택됨':''}}</button>
+          <button :disabled="i===account.preferred_store_id" :aria-pressed="account.favorites.includes(i)" @click="favorite(i)">{{v}} · {{code}}</button>
           <button class="acBtn" :disabled="i===account.preferred_store_id" :aria-pressed="account.favorites.includes(i)" @click="favorite(i)">{{i===account.preferred_store_id?'기본 매장':account.favorites.includes(i)?'관심 해제':'관심 등록'}}</button>
         </div>
         <button v-if="moreStores && !searchingStores && !storesFailed" class="acBtn" @click="loadStores">매장 더 보기</button>

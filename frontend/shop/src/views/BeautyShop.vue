@@ -420,8 +420,16 @@ async function writeReview(p){
   if(!user.value)return go('로그인')
   const order=find()
   if(order)return router.push({path:'/',query:{page:'주문 상세',order,review:p.id}})
-  toast(reviewBlockedReason(orders.value,account.value.reviews,p.id))
+  const reason=reviewBlockedReason(orders.value,account.value.reviews,p.id)
+  if(reason==='구매 이력이 없습니다.'){
+    reviewNotice.value=reason
+    clearTimeout(reviewNoticeTimer)
+    reviewNoticeTimer=setTimeout(()=>{reviewNotice.value=''},3000)
+  }else toast(reason)
 }
+const reviewNotice=ref('')
+let reviewNoticeTimer
+onUnmounted(()=>clearTimeout(reviewNoticeTimer))
 function show(page,p=current.value,value='',hash=''){
   router.push({path:'/',query:{page,id:p.id,lookup:value||undefined,mode:page==="매장 재고 찾기" && panel.value==="상품 상세"?"product":undefined},hash})
 }
@@ -885,7 +893,7 @@ watch(stockView,view=>{
         </div>
         <ProductDisclosure :info="disclosure" :state="disclosureState" @retry="detailStats(current.id)" />
         <template v-if="disclosureState === 'ready'">
-          <ProductReviews :key="'reviews-'+current.id" :product="current" :summary="stats[current.id]||current" @write="writeReview(current)" />
+          <ProductReviews :key="'reviews-'+current.id" :product="current" :summary="stats[current.id]||current" :notice="reviewNotice" @write="writeReview(current)" />
           <ProductQuestions :key="'questions-'+current.id" :product="current" @ask="askAbout(current)" />
         </template>
         <ProductGuide />
