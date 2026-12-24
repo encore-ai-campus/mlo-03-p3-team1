@@ -1,9 +1,9 @@
 from sqlalchemy import text
 
 from app.main import app
-from services.search.services import search_service
 from common.database.dependencies import get_db_engine
 from common.search import literal_contains_pattern
+from services.search.services import search_service
 
 
 def test_product_search_passes_keyword_and_pagination_to_repository(client, fake_engine, monkeypatch):

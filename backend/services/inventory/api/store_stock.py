@@ -3,8 +3,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path
 from sqlalchemy import Engine
 
-from common.response import ok
 from common.database.dependencies import get_db_engine
+from common.response import ok
+
 from ..services import store_stock_service
 
 router = APIRouter(prefix="/store-stock", tags=["store-stock"])

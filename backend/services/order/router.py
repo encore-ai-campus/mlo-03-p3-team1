@@ -1,9 +1,9 @@
 # 주문 서비스의 모든 API를 전체 경로로 등록합니다.
 from fastapi import APIRouter, Depends
 
-from .api.admin import router as orders_router
 from common.core.permissions import require_admin_token
 
+from .api.admin import router as orders_router
 from .api.user import router as user_router
 
 router = APIRouter()

@@ -5,9 +5,9 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
+from app.main import app
 from common.core.config import get_settings
 from common.database.dependencies import get_db_engine
-from app.main import app
 from services.product.repositories.catalog_repository import DISCLOSURE_FIELDS
 from services.product.schemas.product import ProductDisclosure
 from services.product.services import product_service

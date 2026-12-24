@@ -1,9 +1,10 @@
 import os
 
 from common.search import split_keywords
-from ..repositories.elasticsearch_product_repository import search_products as es_products, SearchUnavailable
 from common.stock.queries import read_stock, read_stock_by_product, read_stores
+
 from ..repositories.catalog_search_repository import search_product_ids
+from ..repositories.elasticsearch_product_repository import search_products as es_products, SearchUnavailable
 
 
 FAQ = (

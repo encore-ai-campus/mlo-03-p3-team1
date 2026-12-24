@@ -3,9 +3,9 @@ from datetime import date
 
 import pytest
 
-from services.analytics.api.admin import get_analytics_service
-from common.core.exceptions import InvalidRequestException
 from app.main import app
+from common.core.exceptions import InvalidRequestException
+from services.analytics.api.admin import get_analytics_service
 from services.analytics.repositories import analytics_repository as repository
 from services.analytics.schemas.admin import AnalyticsFilter
 from services.analytics.services.analytics_service import AnalyticsService

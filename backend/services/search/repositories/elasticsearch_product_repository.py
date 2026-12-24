@@ -3,9 +3,10 @@ import os
 import re
 from decimal import Decimal, ROUND_HALF_UP
 
-from ..product_search import search_query
-from ..elasticsearch import es_request
 from common.core.exceptions import AppException, InvalidRequestException
+
+from ..elasticsearch import es_request
+from ..product_search import search_query
 
 
 class SearchUnavailable(AppException):

@@ -2,8 +2,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import StaticPool
 
-from common.database.dependencies import get_db_engine
 from app.main import app
+from common.database.dependencies import get_db_engine
 from services.user.services.auth_service import hasher
 
 

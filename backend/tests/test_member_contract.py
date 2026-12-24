@@ -6,9 +6,9 @@ from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 
+from app.main import app
 from common.core.config import get_settings
 from common.database.dependencies import get_db_engine
-from app.main import app
 
 PASSWORD = "current password 1234"
 PASSWORD_HASH = PasswordHasher().hash(PASSWORD)

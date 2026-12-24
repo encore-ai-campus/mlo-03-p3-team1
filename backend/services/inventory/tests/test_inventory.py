@@ -3,9 +3,9 @@
 import pytest
 from sqlalchemy import create_engine, text
 
-from services.inventory.api.inventory import get_inventory_service
-from common.core.config import get_settings
 from app.main import app
+from common.core.config import get_settings
+from services.inventory.api.inventory import get_inventory_service
 from services.inventory.services.inventory_service import AdminInventoryService
 
 BASE = "/api/v1/admin/inventory"

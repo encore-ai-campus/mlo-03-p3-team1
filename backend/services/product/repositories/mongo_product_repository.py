@@ -7,6 +7,7 @@ from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
 from common.core.exceptions import AppException
+
 from .catalog_repository import DISCLOSURE_FIELDS
 
 logger = logging.getLogger(__name__)

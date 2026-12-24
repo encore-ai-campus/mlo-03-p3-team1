@@ -5,9 +5,9 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import StaticPool
 
+from scripts import seed_analytics as seed
 from services.analytics.schemas.admin import AnalyticsFilter
 from services.analytics.services.analytics_service import AnalyticsService
-from scripts import seed_analytics as seed
 from services.analytics.tests.test_analytics_repository import run_ddl
 
 END = date(2026, 12, 18)

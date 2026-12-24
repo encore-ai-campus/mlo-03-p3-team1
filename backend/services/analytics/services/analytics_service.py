@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import Engine
 
 from common.core.exceptions import InvalidRequestException
+
 from ..repositories import analytics_repository as repository
 from ..schemas.admin import (
     AnalyticsFilter,

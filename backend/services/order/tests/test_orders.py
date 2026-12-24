@@ -4,10 +4,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from services.order.api.admin import get_order_service
-from common.core.config import get_settings
 from app.main import app
 from common import order_progress
+from common.core.config import get_settings
+from services.order.api.admin import get_order_service
 from services.order.repositories import order_repository as repository
 from services.order.services.order_service import AdminOrderService
 

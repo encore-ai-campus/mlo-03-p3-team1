@@ -6,21 +6,20 @@ from pathlib import Path
 import pytest
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-APP_DIR = BACKEND_DIR / "app"
 
 MODULE_FILES = {
     "logistics_network": [
-        "api/admin/logistics_network.py",
-        "schemas/admin/logistics_network.py",
-        "services/admin/logistics_network_service.py",
-        "repositories/logistics_network_repository.py",
+        "services/inventory/api/logistics_network.py",
+        "services/inventory/schemas/logistics_network.py",
+        "services/inventory/services/logistics_network_service.py",
+        "services/inventory/repositories/logistics_network_repository.py",
     ],
     "analytics": [
-        "api/admin/analytics.py",
-        "schemas/admin/analytics.py",
-        "services/admin/analytics_service.py",
-        "services/admin/analytics_calculator.py",
-        "repositories/analytics_repository.py",
+        "services/analytics/api/admin.py",
+        "services/analytics/schemas/admin.py",
+        "services/analytics/services/analytics_service.py",
+        "services/analytics/services/analytics_calculator.py",
+        "services/analytics/repositories/analytics_repository.py",
     ],
 }
 
@@ -44,9 +43,8 @@ def imported_names(path: Path) -> list[str]:
 )
 def test_modules_do_not_import_each_other(owner, other):
     for relative_path in MODULE_FILES[owner]:
-        path = APP_DIR / relative_path
-        if not path.exists():
-            continue  # services/로 옮긴 파일은 아래 서비스 경계 검사가 확인한다.
+        path = BACKEND_DIR / relative_path
+        assert path.exists(), f"{relative_path} 파일이 없습니다."
         violations = [name for name in imported_names(path) if other in name]
         assert not violations, f"{relative_path}가 {other} 모듈을 import합니다: {violations}"
 
@@ -66,7 +64,7 @@ def imported_modules(relative_path: str, source: str) -> list[str]:
 
 
 def violations(relative_path: str, modules: list[str]) -> list[str]:
-    # common은 services·app을, 서비스는 다른 서비스를 import할 수 없다. app은 서비스의 router.py만 임시로 쓸 수 있다.
+    # common은 services·app을, 서비스는 다른 서비스와 app을 import할 수 없다.
     owner, *rest = Path(relative_path).parts
     found = []
     for module in modules:
@@ -75,7 +73,7 @@ def violations(relative_path: str, modules: list[str]) -> list[str]:
             found.append(module)
         elif owner == "services" and target == "services" and names[:1] != rest[:1]:
             found.append(module)
-        elif owner == "services" and target == "app" and rest[1:] != ["router.py"]:
+        elif owner == "services" and target == "app":
             found.append(module)
     return found
 
@@ -90,7 +88,7 @@ def test_relative_import_is_resolved():
     ("services/user/services/a.py", "services.user.repositories", True),
     ("services/user/services/a.py", "common.stock.ledger", True),
     ("services/user/services/a.py", "app.repositories", False),
-    ("services/user/router.py", "app.api.admin.orders", True),
+    ("services/user/router.py", "app.main", False),
     ("common/stock/ledger.py", "services.order", False),
     ("common/stock/ledger.py", "app.main", False),
 ])

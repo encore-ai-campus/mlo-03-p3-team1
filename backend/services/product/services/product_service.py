@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from common.core.config import get_settings
 from common.core.exceptions import ConflictException, InvalidRequestException, NotFoundException
+
 from ..repositories import product_repository as products
 
 logger = logging.getLogger(__name__)

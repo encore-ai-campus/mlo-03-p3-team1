@@ -1,7 +1,8 @@
 # 관리자 재고 입고·조정·이동과 이력 조회. 재고는 common.stock.ledger.change_stock 하나로만 바꾼다.
 from common.core.exceptions import InvalidRequestException, NotFoundException
-from ..repositories import inventory_history_repository as history
 from common.stock.ledger import CENTERS, change_stock
+
+from ..repositories import inventory_history_repository as history
 
 
 class AdminInventoryService:

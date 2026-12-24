@@ -5,9 +5,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy import Engine
 
+from common.database.dependencies import get_db_engine
 from common.enums import FacilityType
 from common.response import ApiResponse, ok
-from common.database.dependencies import get_db_engine
+
 from ..schemas.logistics_network import (
     FacilityDetailResponse,
     FacilityMarkerResponse,

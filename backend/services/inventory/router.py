@@ -1,13 +1,13 @@
 # 재고 서비스의 모든 API를 전체 경로로 등록합니다.
 from fastapi import APIRouter, Depends
 
-from .api.inventory import router as inventory_router
-from .api.logistics_network import router as logistics_network_router
-from .api.warehouses import router as warehouses_router
-from .api.store_stock import router as store_stock_router
 from common.core.permissions import require_admin_token
 
+from .api.inventory import router as inventory_router
+from .api.logistics_network import router as logistics_network_router
+from .api.store_stock import router as store_stock_router
 from .api.user import router as user_router
+from .api.warehouses import router as warehouses_router
 
 router = APIRouter()
 router.include_router(user_router, prefix="/api/v1/user")
