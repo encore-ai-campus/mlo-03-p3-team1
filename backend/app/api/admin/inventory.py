@@ -5,8 +5,8 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import Engine
 
-from ...common.response import ApiResponse, ok
-from ...database.dependencies import get_db_engine
+from common.response import ApiResponse, ok
+from common.database.dependencies import get_db_engine
 from ...schemas.admin.inventory import (AdjustmentRequest, Movement, ReceiptRequest, StockChangeResult,
                                         TransferRequest)
 from ...services.admin.inventory_service import AdminInventoryService

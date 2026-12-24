@@ -5,8 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy import Engine
 
-from ...common.response import ApiResponse, ok
-from ...database.dependencies import get_db_engine
+from common.response import ApiResponse, ok
+from common.database.dependencies import get_db_engine
 from ...schemas.admin.inquiry import AdminInquiryResponse, AnswerRequest, AnswerResponse
 from ...services.admin.inquiry_service import AdminInquiryService
 

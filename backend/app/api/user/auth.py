@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from ...core.exceptions import InvalidRequestException
+from common.core.exceptions import InvalidRequestException
 from ...schemas.user.member import Profile, PasswordChange, Withdrawal, Preferences, Inquiry, Claim, Review, Checkout, OrderSearch
 from ...services.user import member_service
 from ...repositories.member_repository import Members
@@ -10,8 +10,8 @@ from fastapi.routing import APIRoute
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
 
-from ...common.response import ApiResponse, ok
-from ...database.dependencies import get_db_engine
+from common.response import ApiResponse, ok
+from common.database.dependencies import get_db_engine
 from ...schemas.user.auth import SignupRequest
 from ...services.user.auth_service import signup
 

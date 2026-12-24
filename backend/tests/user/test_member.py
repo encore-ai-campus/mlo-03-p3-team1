@@ -4,8 +4,8 @@ import pytest
 from pydantic import ValidationError
 from fastapi.testclient import TestClient
 
-from app.core.exceptions import ConflictException, InvalidRequestException
-from app.database.dependencies import get_db_engine
+from common.core.exceptions import ConflictException, InvalidRequestException
+from common.database.dependencies import get_db_engine
 from app.main import app
 from app.repositories import inventory_repository
 from app.repositories.member_repository import Members

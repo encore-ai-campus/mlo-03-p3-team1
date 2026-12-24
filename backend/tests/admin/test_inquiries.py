@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.api.admin.inquiries import get_inquiry_service
-from app.core.config import get_settings
+from common.core.config import get_settings
 from app.main import app
 from app.repositories import inquiry_repository as repository
 from app.services.admin.inquiry_service import AdminInquiryService

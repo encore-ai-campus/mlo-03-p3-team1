@@ -5,7 +5,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from ...common.enums import AlertLevel, FacilityType
+from common.enums import AlertLevel, FacilityType
 
 
 class NetworkOverviewResponse(BaseModel):

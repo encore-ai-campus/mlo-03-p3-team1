@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.database.dependencies import get_db_engine
+from common.database.dependencies import get_db_engine
 from app.main import app
 from app.repositories import elasticsearch_product_repository as repository
 from app.services.user import search_service

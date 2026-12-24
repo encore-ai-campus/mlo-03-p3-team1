@@ -1,4 +1,4 @@
-from ...core.exceptions import NotFoundException
+from common.core.exceptions import NotFoundException
 from ...repositories import warehouse_repository as repo
 
 

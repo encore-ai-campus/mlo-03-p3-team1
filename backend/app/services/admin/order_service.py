@@ -1,8 +1,8 @@
 # 전체 주문 조회 및 상태 관리 업무 규칙과 트랜잭션을 관리합니다.
 from sqlalchemy import Engine
 
-from ...core.config import get_settings
-from ...core.exceptions import ConflictException, NotFoundException
+from common.core.config import get_settings
+from common.core.exceptions import ConflictException, NotFoundException
 from ...repositories import order_repository as repository
 from ...schemas.admin.order import AdminOrderResponse, ClaimResolveResponse, StageAdvanceResponse
 

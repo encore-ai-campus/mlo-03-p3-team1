@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import create_engine, text
 
-from app.core.exceptions import ConflictException, InvalidRequestException
+from common.core.exceptions import ConflictException, InvalidRequestException
 from app.repositories.inventory_repository import (
     REASONS, change_stock, pick_center, region_of, restore_order, ship_order,
 )

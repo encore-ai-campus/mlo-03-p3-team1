@@ -6,9 +6,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import Engine
 
-from ...common.enums import FacilityType
-from ...common.response import ApiResponse, ok
-from ...database.dependencies import get_db_engine
+from common.enums import FacilityType
+from common.response import ApiResponse, ok
+from common.database.dependencies import get_db_engine
 from ...schemas.admin.analytics import (
     AnalyticsFilter,
     AnalyticsResult,

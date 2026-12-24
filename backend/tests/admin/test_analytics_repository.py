@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import StaticPool
 
-from app.common.enums import FacilityType
+from common.enums import FacilityType
 from app.repositories import analytics_repository as repository
 from app.schemas.admin.analytics import AnalyticsFilter
 from app.services.admin.analytics_service import AnalyticsService

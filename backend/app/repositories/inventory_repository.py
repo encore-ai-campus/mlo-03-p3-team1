@@ -3,7 +3,7 @@ from collections import Counter, defaultdict
 
 from sqlalchemy import bindparam, text
 
-from ..core.exceptions import ConflictException, InvalidRequestException
+from common.core.exceptions import ConflictException, InvalidRequestException
 
 # 원장은 거점 재고(warehouse_stock)이고, 상품 총재고(product_stock)는 상품별 거점 재고 합계와 항상 같다.
 REASONS = ("입고", "주문 출고", "취소 복구", "반품 복구", "이동", "조정")

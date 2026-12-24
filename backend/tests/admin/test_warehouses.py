@@ -2,7 +2,7 @@ import pytest
 from dotenv import dotenv_values
 from sqlalchemy import create_engine, text
 
-from app.database.dependencies import get_db_engine
+from common.database.dependencies import get_db_engine
 from app.main import app
 from app.services.admin.warehouse_service import status
 from scripts.seed_warehouses import distribute

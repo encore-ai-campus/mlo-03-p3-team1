@@ -1,4 +1,4 @@
-from .search import split_keywords
+from common.search import split_keywords
 
 MIN_GRAM = 2
 MAX_GRAM = 12

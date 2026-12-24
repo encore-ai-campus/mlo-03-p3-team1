@@ -2,8 +2,8 @@ import pytest
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.pool import StaticPool
 
-from app.common.search import literal_contains_pattern
-from app.database.dependencies import get_db_engine
+from common.search import literal_contains_pattern
+from common.database.dependencies import get_db_engine
 from app.main import app
 from app.services.user import member_service, search_service
 

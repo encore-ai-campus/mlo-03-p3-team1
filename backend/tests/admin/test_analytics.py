@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 
 from app.api.admin.analytics import get_analytics_service
-from app.core.exceptions import InvalidRequestException
+from common.core.exceptions import InvalidRequestException
 from app.main import app
 from app.repositories import analytics_repository as repository
 from app.schemas.admin.analytics import AnalyticsFilter

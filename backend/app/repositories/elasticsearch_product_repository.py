@@ -5,7 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from ..common.product_search import search_query
 from ..core.elasticsearch import es_request
-from ..core.exceptions import AppException, InvalidRequestException
+from common.core.exceptions import AppException, InvalidRequestException
 
 
 class SearchUnavailable(AppException):

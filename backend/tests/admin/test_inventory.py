@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.api.admin.inventory import get_inventory_service
-from app.core.config import get_settings
+from common.core.config import get_settings
 from app.main import app
 from app.services.admin.inventory_service import AdminInventoryService
 

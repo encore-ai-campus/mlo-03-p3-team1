@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.api.admin.orders import get_order_service
-from app.core.config import get_settings
+from common.core.config import get_settings
 from app.main import app
 from app.repositories import order_repository as repository
 from app.services.admin.order_service import AdminOrderService

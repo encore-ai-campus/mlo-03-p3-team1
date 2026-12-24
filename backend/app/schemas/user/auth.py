@@ -1,6 +1,6 @@
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
 
-from ...core.exceptions import InvalidRequestException
+from common.core.exceptions import InvalidRequestException
 
 
 class SignupRequest(BaseModel):

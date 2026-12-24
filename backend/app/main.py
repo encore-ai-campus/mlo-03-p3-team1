@@ -1,13 +1,5 @@
-from pathlib import Path
-
-from dotenv import load_dotenv
-from fastapi import FastAPI
+from common.app_factory import create_app
 
 from .api.router import router
-from .core.exceptions import register_exception_handlers
 
-load_dotenv(Path(__file__).resolve().parents[1] / ".env")
-
-app = FastAPI()
-register_exception_handlers(app)
-app.include_router(router)
+app = create_app(router)

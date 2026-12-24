@@ -3,7 +3,7 @@
 # TODO: 관리자 인증(core/permissions.py) 구현 후 dependencies=[Depends(...)]로 권한 검증을 적용한다.
 from fastapi import APIRouter, Depends
 
-from ...core.permissions import require_admin_token
+from common.core.permissions import require_admin_token
 
 from .analytics import router as analytics_router
 from .inquiries import router as inquiries_router

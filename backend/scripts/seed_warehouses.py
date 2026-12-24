@@ -9,7 +9,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import text
 
-from app.database.connection import get_engine
+from common.database.connection import get_engine
 
 ROOT = Path(__file__).resolve().parents[1]
 REGIONS = ((11, 28, 41), (42, 51), (12, 29, 45, 46, 52), (26, 27, 31, 47, 48), (30, 36, 43, 44), (49, 50))

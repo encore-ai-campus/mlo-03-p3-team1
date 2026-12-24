@@ -5,9 +5,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Path, Query, Response
 from sqlalchemy import Engine
 
-from ...common.response import ApiResponse, ok
-from ...core.exceptions import AppException
-from ...database.dependencies import get_db_engine
+from common.response import ApiResponse, ok
+from common.core.exceptions import AppException
+from common.database.dependencies import get_db_engine
 from ...schemas.admin.warehouse import Distribution, Item, Location, Product, Warehouse
 from ...services.admin.warehouse_service import WarehouseService
 

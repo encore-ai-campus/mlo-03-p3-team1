@@ -2,7 +2,7 @@
 import pytest
 
 from app.api.admin.logistics_network import get_logistics_network_service
-from app.core.exceptions import InvalidRequestException, NotFoundException
+from common.core.exceptions import InvalidRequestException, NotFoundException
 from app.main import app
 from app.repositories import logistics_network_repository as repository
 from app.services.admin.logistics_network_service import LogisticsNetworkService

@@ -14,7 +14,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import text
 
-from app.database.connection import get_engine
+from common.database.connection import get_engine
 
 ROOT = Path(__file__).resolve().parents[1]
 CENTER_SHARE = 0.4

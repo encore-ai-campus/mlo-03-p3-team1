@@ -2,11 +2,11 @@
 # 데이터 분석(analytics) 모듈의 서비스·Repository를 import하지 않습니다.
 from sqlalchemy import Engine
 
-from ...common.enums import FacilityType
+from common.enums import FacilityType
 
 # 회의록 결정: 상세 화면 진입은 중앙·지역 물류센터에 한정한다.
 DETAIL_VIEW_FACILITY_TYPES = {FacilityType.CENTRAL_DC, FacilityType.REGIONAL_DC}
-from ...core.exceptions import InvalidRequestException, NotFoundException
+from common.core.exceptions import InvalidRequestException, NotFoundException
 from ...repositories import logistics_network_repository as repository
 from ...schemas.admin.logistics_network import (
     FacilityDetailResponse,

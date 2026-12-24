@@ -6,7 +6,7 @@ from typing import Generic, TypeVar
 
 from pydantic import BaseModel
 
-from ...common.enums import FacilityType
+from common.enums import FacilityType
 
 ItemT = TypeVar("ItemT")
 

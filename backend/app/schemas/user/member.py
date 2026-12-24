@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Annotated, Literal
 from pydantic import BaseModel, Field, PositiveInt, SecretStr, StringConstraints, model_validator
-from ...common.pagination import Pagination
+from common.pagination import Pagination
 
 # 매장 ID는 DB 거점 ID(warehouse.warehouse_id)다. 오프라인 매장인지는 저장할 때 Repository가 확인한다.
 Store = Annotated[str, StringConstraints(pattern=r"^ST-[A-Za-z0-9]{1,29}$")]

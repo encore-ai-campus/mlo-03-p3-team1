@@ -2,7 +2,7 @@ from argon2 import PasswordHasher
 from sqlalchemy import Engine
 from sqlalchemy.exc import IntegrityError
 
-from ...core.exceptions import ConflictException
+from common.core.exceptions import ConflictException
 from ...repositories.user_repository import insert_customer
 from ...schemas.user.auth import SignupRequest
 

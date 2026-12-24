@@ -3,8 +3,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path
 from sqlalchemy import Engine
 
-from ...common.response import ApiResponse, ok
-from ...database.dependencies import get_db_engine
+from common.response import ApiResponse, ok
+from common.database.dependencies import get_db_engine
 from ...schemas.admin.product import ProductCreate, ProductOptions, ProductResult
 from ...services.admin import product_service
 

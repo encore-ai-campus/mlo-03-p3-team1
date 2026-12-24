@@ -6,8 +6,8 @@ from kafka import KafkaProducer
 from kafka.errors import KafkaError
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from ...core.config import get_settings
-from ...core.exceptions import ConflictException, InvalidRequestException, NotFoundException
+from common.core.config import get_settings
+from common.core.exceptions import ConflictException, InvalidRequestException, NotFoundException
 from ...repositories import product_repository as products
 
 logger = logging.getLogger(__name__)

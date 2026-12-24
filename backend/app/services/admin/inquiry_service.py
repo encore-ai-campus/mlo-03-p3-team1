@@ -1,7 +1,7 @@
 # 문의 조회와 답변 등록·수정 업무 규칙과 트랜잭션을 관리합니다.
 from sqlalchemy import Engine
 
-from ...core.exceptions import ConflictException, NotFoundException
+from common.core.exceptions import ConflictException, NotFoundException
 from ...repositories import inquiry_repository as repository
 from ...schemas.admin.inquiry import AdminInquiryResponse, AnswerResponse
 

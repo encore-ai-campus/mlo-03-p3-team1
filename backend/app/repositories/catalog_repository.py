@@ -1,6 +1,6 @@
 from sqlalchemy import bindparam, text
 
-from ..common.search import literal_contains_pattern
+from common.search import literal_contains_pattern
 from .inventory_repository import ONLINE_STOCK
 
 # 쇼핑몰 화면이 쓰는 상품 정보. 첫 화면 카탈로그와 검색 결과가 같은 모양을 쓴다.

@@ -1,5 +1,5 @@
 # 관리자 재고 입고·조정·이동과 이력 조회. 재고는 inventory_repository.change_stock 하나로만 바꾼다.
-from ...core.exceptions import InvalidRequestException, NotFoundException
+from common.core.exceptions import InvalidRequestException, NotFoundException
 from ...repositories import inventory_history_repository as history
 from ...repositories.inventory_repository import CENTERS, change_stock
 

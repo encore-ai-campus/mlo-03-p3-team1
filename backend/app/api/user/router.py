@@ -3,9 +3,9 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy import Engine
 
-from ...common.response import ok
-from ...common.pagination import Pagination
-from ...database.dependencies import get_db_engine
+from common.response import ok
+from common.pagination import Pagination
+from common.database.dependencies import get_db_engine
 from ...services.user.catalog_service import load_catalog, load_questions, load_reviews, load_stats, load_stock
 from ...services.user import search_service
 
