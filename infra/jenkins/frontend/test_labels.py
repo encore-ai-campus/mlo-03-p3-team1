@@ -1,6 +1,10 @@
 """Run with python3 test_labels.py. No network or SSH access required."""
 from pathlib import Path
+import os
+import re
 import unittest
+from unittest import mock
+import urllib.request
 
 source = Path(__file__).with_name("Jenkinsfile").read_text(encoding="utf-8")
 scope = {}
@@ -64,6 +68,34 @@ class LabelTest(unittest.TestCase):
                          "blue|admin|nowarehouse|#32,#33")
         self.assertEqual(select([pr(FRONT, SHOP), pr(FRONT, ADMIN, BLUE, number=33)]),
                          "none|admin|nowarehouse|#33")
+
+
+class GithubTokenTest(unittest.TestCase):
+    """두 Jenkinsfile의 라벨 조회 코드를 그대로 꺼내 실제로 보낼 요청을 검사한다."""
+
+    def requests(self, path, token):
+        script = (Path(__file__).parents[1] / path).read_text(encoding="utf-8")
+        # 토큰을 읽는 줄부터 요청을 보내기 직전까지
+        code = re.search(r"^token ?=.*?(?=^    with urllib\.request\.urlopen)", script, re.S | re.M)[0]
+        name = "req" if "frontend" in path else "request"
+        sent = []
+        with mock.patch.dict(os.environ, {"GITHUB_API_TOKEN": token} if token else {}):
+            if not token:
+                os.environ.pop("GITHUB_API_TOKEN", None)
+            exec(code + f"    sent.append({name})\n",
+                 {"os": os, "urllib": urllib, "commits": ["a", "b"], "repo": "owner/repo", "sent": sent})
+        self.assertEqual(len(sent), 2)
+        return sent
+
+    def test_token_is_sent_only_when_it_exists(self):
+        for path in ("frontend/Jenkinsfile", "backend/Jenkinsfile"):
+            with self.subTest(path):
+                for request in self.requests(path, " secret\n"):
+                    self.assertEqual(request.get_header("Authorization"), "Bearer secret")
+                    # 리다이렉트할 때 복사되는 헤더에는 토큰이 없어야 한다.
+                    self.assertNotIn("Authorization", request.headers)
+                for request in self.requests(path, None):
+                    self.assertFalse(request.has_header("Authorization"))
 
 
 if __name__ == "__main__":

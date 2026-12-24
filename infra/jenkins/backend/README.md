@@ -44,7 +44,8 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
    - GitHub 웹훅(`/github-webhook/`, push 이벤트)을 받거나, 2분마다 저장소를 확인(`pollSCM`)합니다.
 2. 직전 성공 빌드 이후 `main`에 들어온 커밋(최대 20개)을 GitHub API
    `GET /repos/{저장소}/commits/{커밋}/pulls`로 조회해 머지된 PR과 라벨을 찾습니다.
-   공개 저장소라 인증 없이 호출합니다 (IP당 시간당 60회 제한).
+   Credential `github-api-token`이 있으면 로그인한 요청으로 보냅니다. 없으면 인증 없이 호출하는데,
+   같은 공인 IP를 쓰는 PC를 모두 합쳐 시간당 60회로 제한되어 `403 rate limit exceeded`로 실패할 수 있습니다.
 3. 라벨로 배포 대상을 정하고, 대상이 있으면 `python3 -m compileall`로 `app`, `common`, `services`의 문법을 검사하고
    전환 스크립트 테스트(`tests/`)를 실행합니다. 테스트가 실패하면 배포하지 않습니다.
 4. `backend/`를 테스트(모든 `tests` 폴더와 `conftest.py`), `.env` 를 제외하고 `backend_release.tar.gz`로 묶습니다.
@@ -107,7 +108,10 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 
 - `Jenkinsfile`을 바꾸려면 수정한 뒤 PR로 `main`에 머지합니다. Jenkins 화면에 따로 붙여 넣지 않습니다.
 - 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper, Credentials Binding (모두 설치되어 있음)
-- 사용 Credential: `github-credentials` (기존 등록된 저장소 체크아웃용), `discord-webhook-url` (실패 알림용)
+- 사용 Credential: `github-api-token` (PR 라벨 조회용), `discord-webhook-url` (실패 알림용). 공개 저장소라 체크아웃에는 Credential을 쓰지 않습니다.
+- `github-api-token` 등록: GitHub에서 fine-grained personal access token을 Repository access **Public repositories (read-only)**로 만들고 추가 권한은 주지 않습니다.
+  Jenkins `mlo-01` 폴더의 Credentials에 종류 Secret text, ID `github-api-token`으로 저장합니다. frontend 작업도 같은 토큰을 씁니다.
+  토큰이 만료되면 라벨 조회가 401로 실패하므로 새 토큰으로 바꾸거나, 급하면 Credential을 삭제하고 다시 빌드합니다.
 - 빌드가 실패·불안정·중단(30분 타임아웃 포함)으로 끝나면 `post { unsuccessful }`에서 Discord로 알립니다.
   webhook URL은 `mlo-01` 폴더 Credential `discord-webhook-url`(Secret text)에서 읽고 저장소에는 두지 않습니다.
   Credential이 없거나 전송에 실패하면 콘솔에 `Discord 알림 전송 실패`만 남기고 빌드 결과는 바꾸지 않습니다.

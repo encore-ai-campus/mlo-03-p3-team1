@@ -57,6 +57,7 @@ PR마다 따로 판단하므로 다른 PR의 라벨이 섞이지 않습니다. �
 - 배포 스크립트를 바꾸려면 `Jenkinsfile`을 수정해 PR로 머지합니다. Jenkins 화면에서 직접 고치지 않습니다.
 - 빌드 콘솔 첫 부분에 `Obtained infra/jenkins/frontend/Jenkinsfile from git …`이 보이면 저장소 파일로 실행된 것입니다.
 - 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Credentials Binding
+- PR 라벨은 Credential `github-api-token`이 있으면 로그인한 요청으로 조회하고, 없으면 인증 없이 조회합니다(공인 IP당 시간당 60회 제한). 등록 방법은 [백엔드 README](../backend/README.md#2-jenkins)를 참고하세요.
 - 빌드가 실패·불안정·중단(30분 타임아웃 포함)으로 끝나면 `post { unsuccessful }`에서 (자동 작업과 `admin/Jenkinsfile` 수동 작업 모두) Discord로 알립니다.
   webhook URL은 `mlo-01` 폴더 Credential `discord-webhook-url`(Secret text)에서 읽고 저장소에는 두지 않습니다.
   Credential이 없거나 전송에 실패하면 콘솔에 `Discord 알림 전송 실패`만 남기고 빌드 결과는 바꾸지 않습니다.
