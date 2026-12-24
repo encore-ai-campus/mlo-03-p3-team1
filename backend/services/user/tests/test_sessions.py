@@ -1,4 +1,6 @@
-# 로그인 쿠키와 저장된 세션 해시가 맞는지, 로그아웃과 비밀번호 변경이 알맞은 세션만 끝내는지 검사합니다.
+# 로그인 쿠키와 저장된 세션 해시가 맞는지, 로그아웃과 비밀번호 변경이 알맞은 세션만 끝내는지,
+# 로그인 응답과 세션 조회의 주문 단계가 같은지 검사합니다.
+from datetime import datetime, timedelta
 from hashlib import sha256
 
 import pytest
@@ -13,12 +15,14 @@ from services.user.services.auth_service import hasher
 
 AUTH = "/api/v1/user/auth/"
 EMAIL, PASSWORD = "tester@example.com", "current password 1234"
+NOW = datetime(2026, 12, 24, 12, 0)
 TABLES = """
     users(user_id INTEGER PRIMARY KEY, email, password_hash, nickname, revision, age, gender, preferred_store_id)
     user_sessions(user_id, token_hash, expires_at)
     user_privacy_events(event_id INTEGER PRIMARY KEY, user_id, event_name, created_at)
     orders(user_id, order_id, created_at, stage, amount)
     order_claims(user_id, order_id, claim_type, status)
+    order_payments(user_id, order_id, method, approval_no, created_at, refunded_at)
     order_items(user_id, order_id, product_id, quantity, unit_price)
     inquiries(inquiry_id, user_id, created_at, category, title, body, answer, answered_at, product_id, is_public)
     reviews(user_id, order_id, product_id, stars, body, created_at)
@@ -32,7 +36,7 @@ TABLES = """
 
 @pytest.fixture
 def engine(monkeypatch):
-    # 주문 단계 자동 진행 SQL은 MariaDB 전용이라 끈다. 세션 처리와는 관계가 없다.
+    # 세션 검사에는 주문 단계 자동 진행이 필요 없어 끈다. 필요한 테스트에서만 켠다.
     monkeypatch.setenv("ORDER_STAGE_INTERVAL_SECONDS", "0")
     get_settings.cache_clear()
     engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
@@ -40,6 +44,16 @@ def engine(monkeypatch):
     @event.listens_for(engine, "connect")
     def add_mariadb_functions(dbapi_connection, _):
         dbapi_connection.create_function("UNIX_TIMESTAMP", 0, lambda: 1_000_000)
+        dbapi_connection.create_function("NOW", 0, lambda: NOW.isoformat(" "))
+        dbapi_connection.create_function("LEAST", 2, min)
+        dbapi_connection.create_function("FLOOR", 1, int)
+        dbapi_connection.create_function("SECONDS_BETWEEN", 2, lambda start, end: (
+            datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds())
+
+    @event.listens_for(engine, "before_cursor_execute", retval=True)
+    def translate_mariadb_syntax(conn, cursor, statement, parameters, context, executemany):
+        return (statement.replace("UPDATE orders o SET o.stage", "UPDATE orders AS o SET stage")
+                .replace("TIMESTAMPDIFF(SECOND, ", "SECONDS_BETWEEN("), parameters)
 
     with engine.begin() as conn:
         for table in TABLES.strip().splitlines():
@@ -102,3 +116,18 @@ def test_password_change_ends_every_session(engine):
     first.cookies.set("omni_session", token)
     assert not is_logged_in(first) and not is_logged_in(second)
     assert not stored_hashes(engine)
+
+
+def test_login_shows_the_same_order_stage_as_the_session(engine, monkeypatch):
+    # 30분마다 한 단계씩 진행하므로 2시간 지난 주문은 배송 완료(3)다. 세션을 먼저 조회하지 않은 로그인 응답도 같아야 한다.
+    monkeypatch.setenv("ORDER_STAGE_INTERVAL_SECONDS", "1800")
+    get_settings.cache_clear()
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO orders VALUES (5, 1, :old, 0, 1000), (5, 2, :new, 0, 1000)"),
+                     {"old": str(NOW - timedelta(hours=2)), "new": str(NOW - timedelta(minutes=5))})
+    client = TestClient(app, base_url="https://testserver", headers={"X-Omni-Request": "1"})
+    response = client.post(AUTH + "login", json={"email": EMAIL, "password": PASSWORD})
+    login_stages = {order["id"]: order["stage"] for order in response.json()["data"]["orders"]}
+    session = client.get(AUTH + "session").json()["data"]
+    assert login_stages == {1: 3, 2: 0}
+    assert {order["id"]: order["stage"] for order in session["orders"]} == login_stages

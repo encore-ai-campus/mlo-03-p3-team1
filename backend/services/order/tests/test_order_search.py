@@ -1,4 +1,5 @@
 from app.main import app
+from common import order_progress
 from common.database.dependencies import get_db_engine
 from common.member.repository import Members
 from services.order.repositories import checkout_repository
@@ -20,6 +21,24 @@ def test_order_search_rejects_missing_session_and_reversed_dates(client, fake_en
     endpoint = "/api/v1/user/auth/orders/search"
     assert client.get(endpoint, params={"keyword": "토너"}).status_code == 401
     assert client.get(endpoint, params={"start": "2026-12-21", "end": "2026-12-20"}).status_code == 422
+
+
+def test_order_search_reflects_elapsed_time_before_reading(client, fake_engine, monkeypatch):
+    # 검색 조건에도 주문 단계가 쓰이므로, 시간 경과분을 반영한 다음에 검색해야 한다.
+    app.dependency_overrides[get_db_engine] = lambda: fake_engine
+    calls = []
+
+    def identify(member, token):
+        member.uid = 3
+        return 3
+
+    monkeypatch.setattr(Members, "identify", identify)
+    monkeypatch.setattr(order_progress, "progress_by_elapsed_time",
+                        lambda connection, interval, user_id=None: calls.append(("progress", user_id)))
+    monkeypatch.setattr(checkout_repository, "search_order_ids",
+                        lambda member, criteria: calls.append(("search", member.uid)) or {"items": [], "total": 0})
+    assert client.get("/api/v1/user/auth/orders/search").status_code == 200
+    assert calls == [("progress", 3), ("search", 3)]
 
 
 class RecordedResult:
