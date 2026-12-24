@@ -98,9 +98,14 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 
 ### 2. Jenkins
 
-작업 `mlo-01/backend`의 Pipeline script에 `Jenkinsfile` 내용을 넣어 두었습니다 (2026-12-17).
-`Jenkinsfile`을 수정하면 Jenkins 작업에도 같은 내용을 반영해야 합니다.
+작업 `mlo-01/backend`는 **Pipeline script from SCM**으로 저장소의 `Jenkinsfile`을 읽습니다 (2026-12-24 설정 확인).
 
+| 항목 | 값 |
+| --- | --- |
+| Definition | Pipeline script from SCM |
+| Script Path | `infra/jenkins/backend/Jenkinsfile` |
+
+- `Jenkinsfile`을 바꾸려면 수정한 뒤 PR로 `main`에 머지합니다. Jenkins 화면에 따로 붙여 넣지 않습니다.
 - 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper, Credentials Binding (모두 설치되어 있음)
 - 사용 Credential: `github-credentials` (기존 등록된 저장소 체크아웃용), `discord-webhook-url` (실패 알림용)
 - 빌드가 실패·불안정·중단(30분 타임아웃 포함)으로 끝나면 `post { unsuccessful }`에서 Discord로 알립니다.
