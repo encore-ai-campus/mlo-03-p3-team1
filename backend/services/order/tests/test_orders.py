@@ -4,12 +4,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.api.admin.orders import get_order_service
+from services.order.api.admin import get_order_service
 from common.core.config import get_settings
 from app.main import app
 from common import order_progress
 from services.order.repositories import order_repository as repository
-from app.services.admin.order_service import AdminOrderService
+from services.order.services.order_service import AdminOrderService
 
 BASE_URL = "/api/v1/admin/orders"
 TOKEN = "test-admin-token"

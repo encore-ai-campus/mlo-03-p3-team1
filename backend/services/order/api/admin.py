@@ -7,9 +7,9 @@ from sqlalchemy import Engine
 
 from common.response import ApiResponse, ok
 from common.database.dependencies import get_db_engine
-from ...schemas.admin.order import (AdminOrderResponse, ClaimResolveRequest, ClaimResolveResponse,
+from ..schemas.admin import (AdminOrderResponse, ClaimResolveRequest, ClaimResolveResponse,
                                     StageAdvanceRequest, StageAdvanceResponse)
-from ...services.admin.order_service import AdminOrderService
+from ..services.order_service import AdminOrderService
 
 router = APIRouter()
 

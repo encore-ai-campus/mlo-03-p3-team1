@@ -4,8 +4,8 @@ from sqlalchemy import Engine
 from common.core.config import get_settings
 from common.core.exceptions import ConflictException, NotFoundException
 from common import order_progress
-from services.order.repositories import order_repository as repository
-from ...schemas.admin.order import AdminOrderResponse, ClaimResolveResponse, StageAdvanceResponse
+from ..repositories import order_repository as repository
+from ..schemas.admin import AdminOrderResponse, ClaimResolveResponse, StageAdvanceResponse
 
 
 class AdminOrderService:
