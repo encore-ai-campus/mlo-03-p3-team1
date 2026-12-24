@@ -4,7 +4,7 @@ from argon2.exceptions import VerifyMismatchError
 
 from common.core.exceptions import InvalidRequestException
 from common.member.repository import Members
-from common.member.service import Unauthorized, digest, member_session, member_transaction
+from common.member.service import Unauthorized, digest, member_session, member_transaction, reflect_elapsed_stages
 
 from ..repositories import member_repository as repository
 from .auth_service import hasher
@@ -27,6 +27,7 @@ def login(engine, old, body):
         verify(row, body.password)
         token = token_urlsafe(32)
         repository.start(member, row.user_id, digest(token), digest(old))
+        reflect_elapsed_stages(member)
         return token, member.read()
 
 
