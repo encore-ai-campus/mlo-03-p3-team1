@@ -180,6 +180,21 @@ Jenkins 빌드에서도 배포 대상이 있을 때 `전환 스크립트 테스�
 - frontend 작업과 겹칠 때: frontend 점검 중이면 기다린 뒤 최신 설정 위에서 전환, 이미 끝났거나(`cp -a` 백업) 오래된 상태 파일이면 대기 없음, 최대 대기 후 진행
 - 그 외: `--dry-run`, 이미 활성인 서버 지정, 전환 확인 실패 시 설정 복구
 
+## 배포 후 점검
+
+배포한 서버, 이전 활성 서버, 운영 주소(`https://www.omni.o-r.kr`)에 같은 읽기 요청을 보내 상태 코드와 응답이 같은지 비교합니다.
+두 서버의 코드가 의도적으로 다르게 응답하는 배포라면 바뀐 API만 따로 확인합니다.
+
+| 확인 | 요청 | 정상 |
+| --- | --- | --- |
+| 앱 구동 | `GET /health` (서버에 직접) | 200 |
+| Elasticsearch | `GET /api/v1/user/search/storefront/products?q=크림` | 200 |
+| MariaDB | `GET /api/v1/user/search/products?q=크림`, `GET /api/v1/user/products/stock?ids=2` | 200 |
+| MongoDB | `GET /api/v1/user/products/2/stats` | 200, `data.review_board` 있음 |
+| 인증 | `GET /api/v1/user/auth/orders/search`, `GET /api/v1/admin/orders` (로그인·토큰 없이) | 401 |
+
+이상이 있으면 이전 서버에 직전 버전이 남아 있으므로, 먼저 [HAProxy 트래픽 전환](#haproxy-트래픽-전환)으로 트래픽을 되돌린 다음 원인을 확인합니다.
+
 ## 확인 및 수동 롤백
 
 ```sh
