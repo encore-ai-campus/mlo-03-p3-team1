@@ -64,6 +64,19 @@ def require(condition, message):
         raise SwitchError(message)
 
 
+def is_fastapi_line(line):
+    """FastAPI 서버 주소가 있는 줄인지 확인한다.
+
+    같은 서버에서 다른 포트로 실행하는 서비스(예: search-server 8001)는 제외한다.
+    포트가 없거나 범위로 적혀 있으면 구분할 수 없으므로 FastAPI 줄로 본다.
+    """
+    for ip in SERVERS:
+        for port in re.findall(rf"(?<![\d.]){re.escape(ip)}(?![\d.])(?::(\S+))?", line):
+            if not port.isdigit() or int(port) == APP_PORT:
+                return True
+    return False
+
+
 def parse_servers(text):
     """fastapi-server 백엔드의 server 줄을 찾는다. {ip: (줄 번호, 이름, disabled 여부)}"""
     lines = text.splitlines(True)
@@ -76,7 +89,7 @@ def parse_servers(text):
         if tokens[0] in SECTION_KEYWORDS:
             inside = tokens == ["backend", BACKEND]
             continue
-        if tokens[0] in ("server", "server-template") and any(ip in line for ip in SERVERS):
+        if tokens[0] in ("server", "server-template") and is_fastapi_line(line):
             require(inside, f"{BACKEND} 밖에서 FastAPI 서버 줄을 발견했습니다: {line.strip()}")
         if not inside:
             continue
