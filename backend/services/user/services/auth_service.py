@@ -3,8 +3,8 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import IntegrityError
 
 from common.core.exceptions import ConflictException
-from ...repositories.user_repository import insert_customer
-from ...schemas.user.auth import SignupRequest
+from ..repositories.user_repository import insert_customer
+from ..schemas.auth import SignupRequest
 
 hasher = PasswordHasher()
 

@@ -2,9 +2,6 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from common.core.exceptions import InvalidRequestException
-from ...schemas.user.member import Profile, PasswordChange, Withdrawal, Preferences, Inquiry, Claim, Review, Checkout, OrderSearch
-from ...services.user import member_service
-from ...repositories.member_repository import Members
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from fastapi.responses import JSONResponse
@@ -12,8 +9,16 @@ from sqlalchemy import Engine
 
 from common.response import ApiResponse, ok
 from common.database.dependencies import get_db_engine
-from ...schemas.user.auth import SignupRequest
-from ...services.user.auth_service import signup
+from services.user.schemas.auth import SignupRequest
+from services.user.services.auth_service import signup
+
+from services.order.schemas.user import Checkout, Claim, OrderSearch
+from services.order.services import member_order_service
+from services.product.schemas.user import Inquiry, Review
+from services.product.services import review_service
+from services.user.schemas.member import PasswordChange, Preferences, Profile, Withdrawal
+from services.user.services import member_service
+
 
 class MemberRoute(APIRoute):
     def get_route_handler(self):
@@ -61,19 +66,19 @@ def login(body: SignupRequest, response: Response, old: str = Depends(token),
 
 @router.get("/session")
 def current(value: str = Depends(token), engine: Engine = Depends(get_db_engine)):
-    return ok(member_service.session(engine, value) if value else None)
+    return ok(member_service.current(engine, value) if value else None)
 
 
 @router.get("/orders/search")
 def search_orders(criteria: Annotated[OrderSearch, Query()], value: str = Depends(token),
                   engine: Engine = Depends(get_db_engine)):
-    return ok(member_service.search_orders(engine, value, criteria))
+    return ok(member_order_service.search_orders(engine, value, criteria))
 
 
 @router.post("/logout")
 def logout(response: Response, value: str = Depends(token),
              engine: Engine = Depends(get_db_engine)):
-    data = member_service.session(engine, value, None, 'logout')
+    data = member_service.logout(engine, value)
     response.delete_cookie(COOKIE, path="/api/v1/user/auth", secure=True, httponly=True)
     return ok(data)
 
@@ -81,7 +86,7 @@ def logout(response: Response, value: str = Depends(token),
 @router.post("/withdraw")
 def withdraw(body: Withdrawal, response: Response, value: str = Depends(token),
              engine: Engine = Depends(get_db_engine)):
-    data = member_service.session(engine, value, body, 'withdraw')
+    data = member_service.withdraw(engine, value, body)
     response.delete_cookie(COOKIE, path="/api/v1/user/auth", secure=True, httponly=True)
     return ok(data)
 
@@ -89,14 +94,14 @@ def withdraw(body: Withdrawal, response: Response, value: str = Depends(token),
 @router.post("/preferences")
 def preferences(body: Preferences, value: str = Depends(token),
              engine: Engine = Depends(get_db_engine)):
-    data = member_service.session(engine, value, body, Members.preferences)
+    data = member_service.preferences(engine, value, body)
     return ok(data)
 
 
 @router.post("/checkout")
 def checkout(body: Checkout, value: str = Depends(token),
              engine: Engine = Depends(get_db_engine)):
-    data = member_service.session(engine, value, body, Members.checkout)
+    data = member_order_service.checkout(engine, value, body)
     return ok(data)
 
 
@@ -105,38 +110,38 @@ def direct_checkout(body: Checkout, value: str = Depends(token),
                     engine: Engine = Depends(get_db_engine)):
     if not body.direct:
         raise InvalidRequestException("바로 주문할 상품을 선택해 주세요.")
-    return ok(member_service.session(engine, value, body, Members.checkout))
+    return ok(member_order_service.checkout(engine, value, body))
 
 
 @router.post("/claim")
 def claim(body: Claim, value: str = Depends(token),
              engine: Engine = Depends(get_db_engine)):
-    data = member_service.session(engine, value, body, Members.claim)
+    data = member_order_service.claim(engine, value, body)
     return ok(data)
 
 
 @router.post("/review")
 def review(body: Review, value: str = Depends(token),
              engine: Engine = Depends(get_db_engine)):
-    data = member_service.session(engine, value, body, Members.review)
+    data = review_service.review(engine, value, body)
     return ok(data)
 
 
 @router.post("/inquiry")
 def inquiry(body: Inquiry, value: str = Depends(token),
              engine: Engine = Depends(get_db_engine)):
-    data = member_service.session(engine, value, body, Members.inquiry)
+    data = review_service.inquiry(engine, value, body)
     return ok(data)
 
 
 @router.post("/profile")
 def profile(body: Profile, value: str = Depends(token), engine: Engine = Depends(get_db_engine)):
-    return ok(member_service.session(engine, value, body, Members.profile))
+    return ok(member_service.profile(engine, value, body))
 
 
 @router.post("/password")
 def password(body: PasswordChange, response: Response, value: str = Depends(token),
              engine: Engine = Depends(get_db_engine)):
-    member_service.session(engine, value, body, "password")
+    member_service.change_password(engine, value, body)
     response.delete_cookie(COOKIE, path="/api/v1/user/auth", secure=True, httponly=True)
     return ok(message="다시 로그인해 주세요.")

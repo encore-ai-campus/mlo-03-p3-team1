@@ -4,7 +4,7 @@ from sqlalchemy.pool import StaticPool
 
 from common.database.dependencies import get_db_engine
 from app.main import app
-from app.services.user.auth_service import hasher
+from services.user.services.auth_service import hasher
 
 
 def test_signup():
