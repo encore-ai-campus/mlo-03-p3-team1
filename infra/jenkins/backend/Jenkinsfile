@@ -53,6 +53,24 @@ def waitForSsh(String host) {
     }
 }
 
+// GitHub API를 부르는 단계를 감싼다. 토큰이 있으면 환경변수 GITHUB_API_TOKEN으로 넘겨 로그인한 요청으로 보낸다.
+// 로그인하지 않은 요청은 같은 공인 IP를 쓰는 모든 PC를 합쳐 시간당 60회로 제한된다.
+// 토큰은 Jenkins mlo-01 폴더 Credential(Secret text, ID: github-api-token)에서 읽고 저장소에 두지 않는다.
+// Credential이 없으면 토큰 없이 실행한다. 감싼 단계가 실패하면 다시 실행하지 않고 그대로 실패한다.
+def withGithubToken(Closure body) {
+    def found = false
+    try {
+        return withCredentials([string(credentialsId: 'github-api-token', variable: 'GITHUB_API_TOKEN')]) {
+            found = true
+            body()
+        }
+    } catch (err) {
+        if (found) { throw err }
+        echo 'github-api-token Credential을 읽지 못해 토큰 없이 GitHub API를 호출합니다. (IP당 시간당 60회 제한)'
+    }
+    return body()
+}
+
 // 빌드가 실패·불안정·중단(타임아웃 포함)으로 끝나면 Discord로 알린다.
 // webhook URL은 Jenkins mlo-01 폴더 Credential(Secret text, ID: discord-webhook-url)에서 읽고 저장소에 두지 않는다.
 // 체크아웃 전에 실패해도 보낼 수 있도록 다른 파일을 load하지 않으며, 알림 전송 실패는 빌드 결과를 바꾸지 않는다.
@@ -131,8 +149,7 @@ pipeline {
                         $class: 'GitSCM',
                         branches: [[name: "*/${env.REPO_BRANCH}"]],
                         userRemoteConfigs: [[
-                            url: env.REPO_URL,
-                            credentialsId: 'github-credentials'
+                            url: env.REPO_URL
                         ]]
                     ])
                     env.COMMIT_ID = scmInfo.GIT_COMMIT
@@ -145,7 +162,7 @@ pipeline {
         stage('배포 대상 판단') {
             steps {
                 // 직전 성공 빌드 이후 main에 들어온 커밋(최대 20개)의 머지 PR과 라벨을 조회한다.
-                sh '''
+                script { withGithubToken { sh '''
                     set -eu
                     export PYTHONIOENCODING=utf-8
                     python3 - <<'PY'
@@ -168,12 +185,16 @@ if previous and previous != head:
     if result.returncode == 0 and result.stdout.split():
         commits = result.stdout.split()
 
+token = os.environ.get("GITHUB_API_TOKEN", "").strip()
 prs = {}
 for sha in commits:
     request = urllib.request.Request(
         "https://api.github.com/repos/" + repo + "/commits/" + sha + "/pulls",
         headers={"Accept": "application/vnd.github+json", "User-Agent": "jenkins-backend-deploy"},
     )
+    if token:
+        # 응답이 다른 주소로 넘겨도 토큰은 따라가지 않는다.
+        request.add_unredirected_header("Authorization", "Bearer " + token)
     with urllib.request.urlopen(request, timeout=15) as response:
         for pr in json.load(response):
             if pr.get("merged_at") and pr["base"]["ref"] == branch:
@@ -189,7 +210,7 @@ for number in sorted(prs):
 if not prs:
     print("머지된 PR을 찾지 못했습니다. (커밋 " + str(len(commits)) + "개 확인)")
 PY
-                '''
+                ''' } }
                 script {
                     // PR마다 따로 판단해서, 서로 다른 PR의 라벨이 섞여 배포되지 않게 한다.
                     def deployPrs = []

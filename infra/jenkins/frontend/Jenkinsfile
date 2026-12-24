@@ -195,6 +195,24 @@ VERIFY
     '''
 }
 
+// GitHub API를 부르는 단계를 감싼다. 토큰이 있으면 환경변수 GITHUB_API_TOKEN으로 넘겨 로그인한 요청으로 보낸다.
+// 로그인하지 않은 요청은 같은 공인 IP를 쓰는 모든 PC를 합쳐 시간당 60회로 제한된다.
+// 토큰은 Jenkins mlo-01 폴더 Credential(Secret text, ID: github-api-token)에서 읽고 저장소에 두지 않는다.
+// Credential이 없으면 토큰 없이 실행한다. 감싼 단계가 실패하면 다시 실행하지 않고 그대로 실패한다.
+def withGithubToken(Closure body) {
+    def found = false
+    try {
+        return withCredentials([string(credentialsId: 'github-api-token', variable: 'GITHUB_API_TOKEN')]) {
+            found = true
+            body()
+        }
+    } catch (err) {
+        if (found) { throw err }
+        echo 'github-api-token Credential을 읽지 못해 토큰 없이 GitHub API를 호출합니다. (IP당 시간당 60회 제한)'
+    }
+    return body()
+}
+
 // 빌드가 실패·불안정·중단(타임아웃 포함)으로 끝나면 Discord로 알린다.
 // webhook URL은 Jenkins mlo-01 폴더 Credential(Secret text, ID: discord-webhook-url)에서 읽고 저장소에 두지 않는다.
 // 체크아웃 전에 실패해도 보낼 수 있도록 다른 파일을 load하지 않으며, 알림 전송 실패는 빌드 결과를 바꾸지 않는다.
@@ -258,7 +276,7 @@ pipeline {
         stage('Select frontend PR labels') {
             steps {
                 script {
-                    def decision = sh(returnStdout: true, script: '''
+                    def decision = withGithubToken { sh(returnStdout: true, script: '''
 python3 - <<'LABELS'
 import json, os, subprocess, urllib.request
 head=os.environ['RELEASE'].split('-')[0]
@@ -303,13 +321,17 @@ def select(prs):
                      'warehouse' if warehouse else 'nowarehouse',
                      ','.join('#'+str(i) for i in sorted(numbers))])
 prs=[]
+token=os.environ.get('GITHUB_API_TOKEN','').strip()
 for sha in commits:
     req=urllib.request.Request('https://api.github.com/repos/encore-ai-campus/mlo-03-p3-team1/commits/'+sha+'/pulls',headers={'Accept':'application/vnd.github+json','User-Agent':'jenkins-omni-frontend'})
+    if token:
+        # 응답이 다른 주소로 넘겨도 토큰은 따라가지 않는다.
+        req.add_unredirected_header('Authorization','Bearer '+token)
     with urllib.request.urlopen(req,timeout=15) as response:
         prs.extend(json.load(response))
 print(select(prs))
 LABELS
-''').trim()
+''').trim() }
                     if (decision == 'skip') {
                         env.COLORS = 'skip'
                         env.OMNI_SHOP = 'false'

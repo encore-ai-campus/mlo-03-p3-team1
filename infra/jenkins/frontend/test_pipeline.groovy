@@ -55,6 +55,8 @@ def simulate(String labels, String standby, String failure = '', boolean manual 
             record('verify-warehouse')
         }
     }
+    vars.string = { args -> args }
+    vars.withCredentials = { list, Closure body -> body() }
     vars.sshTransfer = { args -> args }
     vars.sshPublisherDesc = { args -> args }
     vars.sshPublisher = { args ->
@@ -118,6 +120,38 @@ def notify(String file, String result, boolean sendFails = false) {
     assert notify(file, 'UNSTABLE').env.first() == 'NOTIFY_STATUS=불안정'
     // A failed notification is logged and does not raise.
     assert notify(file, 'FAILURE', true).echo.first().startsWith('Discord 알림 전송 실패')
+}
+
+// withGithubToken()으로 감싼 단계가 토큰이 있을 때와 없을 때 몇 번 실행되는지 확인한다.
+def withToken(String file, boolean registered, boolean bodyFails = false) {
+    def seen = [credentials: null, runs: 0, echo: [], result: null, error: null]
+    def vars = new Binding([:])
+    vars.string = { args -> args }
+    vars.withCredentials = { list, Closure body ->
+        seen.credentials = list
+        if (!registered) throw new IllegalStateException('Could not find credentials entry')
+        body()
+    }
+    vars.echo = { msg -> seen.echo << msg.toString() }
+    def shell = new GroovyShell(vars)
+    shell.classLoader.parseClass('package hudson; class AbortException extends Exception {}')
+    def script = shell.parse(new File(file))
+    try {
+        seen.result = script.withGithubToken { seen.runs++; if (bodyFails) throw new IllegalStateException('HTTP 401'); 'labels' }
+    } catch (IllegalStateException ex) {
+        seen.error = ex.message
+    }
+    return seen
+}
+
+['infra/jenkins/frontend/Jenkinsfile', 'infra/jenkins/backend/Jenkinsfile'].each { file ->
+    def ok = withToken(file, true)
+    assert ok.credentials == [[credentialsId: 'github-api-token', variable: 'GITHUB_API_TOKEN']]
+    assert ok.runs == 1 && ok.result == 'labels' && ok.echo.isEmpty()
+    def missing = withToken(file, false)
+    assert missing.runs == 1 && missing.result == 'labels' && missing.echo.size() == 1
+    def failed = withToken(file, true, true)
+    assert failed.runs == 1 && failed.error == 'HTTP 401'
 }
 
 assert simulate('skip','blue') == []
