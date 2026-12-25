@@ -2,16 +2,44 @@
 # Jenkins(Publish Over SSH)가 전송한 백엔드 릴리스를 설치하고 서비스를 재시작한다.
 # 배포 서버의 test 계정으로 실행되며, 헬스 체크에 실패하면 직전 릴리스로 되돌린다.
 #
-# 사용법: bash deploy_backend.sh <RELEASE_ID>
+# 사용법: DEPLOY_ROOT=... SERVICE_NAME=... APP_PORT=... APP_MODULE=... bash deploy_backend.sh <RELEASE_ID>
+#   네 값은 기본값이 없다. 하나라도 빠지거나 아래 표의 조합과 다르면 아무것도 바꾸지 않고 중단한다.
 # 사전 준비: setup_backend_server.sh 를 서버에서 한 번 실행해야 한다.
 set -Eeuo pipefail
 
 RELEASE_ID="${1:?릴리스 ID를 인자로 전달해야 합니다.}"
 
-DEPLOY_ROOT="${DEPLOY_ROOT:-/home/test/omni_backend}"
-SERVICE_NAME="${SERVICE_NAME:-omni_backend}"
+log() {
+    echo "[deploy $(hostname) $(date '+%F %T')] $*"
+}
+
+fail() {
+    log "실패: $*" >&2
+    exit 1
+}
+
+# 0. 배포 대상 검증: 다른 서비스의 폴더나 포트에 배포하지 않도록 허용한 조합인지 먼저 확인한다.
+for name in DEPLOY_ROOT SERVICE_NAME APP_PORT APP_MODULE; do
+    [[ -n "${!name:-}" ]] || fail "$name 값이 없습니다. 배포 대상을 모두 지정해야 합니다."
+done
+target="$SERVICE_NAME $DEPLOY_ROOT $APP_PORT $APP_MODULE"
+# 허용 조합. Jenkinsfile, setup_backend_server.sh 의 값과 같아야 한다. (tests/test_deploy_targets.py 에서 확인)
+# REQUIRED_PATHS: 배포 후 API 정의에 있어야 하는 주소. 다른 앱이 실행된 것을 찾아낸다.
+case "$target" in
+    "omni_backend /home/test/omni_backend 8000 app.main:app")
+        REQUIRED_PATHS=(/api/v1/user/auth/login /api/v1/user/auth/checkout /api/v1/admin/inventory/receipts) ;;
+    "omni_order /home/test/omni_order 8004 services.order.main:app")
+        REQUIRED_PATHS=(/api/v1/user/auth/checkout /api/v1/admin/orders) ;;
+    "omni_inventory /home/test/omni_inventory 8005 services.inventory.main:app")
+        REQUIRED_PATHS=(/api/v1/admin/inventory/receipts /api/v1/user/products/stock) ;;
+    *) fail "허용하지 않은 배포 대상 조합입니다: $target" ;;
+esac
+# systemd 에 등록된 실행 폴더, 앱, 포트도 같은 값인지 확인한다.
+unit_command="$(systemctl show -p ExecStart --value "$SERVICE_NAME" 2>/dev/null || true)"
+[[ "$unit_command" == *"argv[]=$DEPLOY_ROOT/current/venv/bin/python -m uvicorn $APP_MODULE --host 0.0.0.0 --port $APP_PORT ;"* ]] \
+    || fail "systemd 서비스 $SERVICE_NAME 의 실행 명령이 배포 대상과 다릅니다: ${unit_command:-등록되지 않음}"
+
 PYTHON_BIN="${PYTHON_BIN:-/usr/bin/python3.14}"
-APP_PORT="${APP_PORT:-8000}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:${APP_PORT}/health}"
 HEALTH_RETRIES="${HEALTH_RETRIES:-30}"
 KEEP_RELEASES="${KEEP_RELEASES:-5}"
@@ -23,15 +51,6 @@ SHARED_DIR="$DEPLOY_ROOT/shared"
 VENVS_DIR="$SHARED_DIR/venvs"
 CURRENT_LINK="$DEPLOY_ROOT/current"
 ARCHIVE="$INCOMING_DIR/backend_release.tar.gz"
-
-log() {
-    echo "[deploy $(hostname) $(date '+%F %T')] $*"
-}
-
-fail() {
-    log "실패: $*" >&2
-    exit 1
-}
 
 switch_current() {
     ln -sfn "$1" "$DEPLOY_ROOT/current.tmp"
@@ -59,6 +78,16 @@ check_health() {
     return 1
 }
 
+# 실행된 앱의 API 정의에 이 서비스의 주소가 있는지 확인한다. /health 는 모든 앱이 똑같이 응답한다.
+check_api() {
+    local spec path
+    spec="$(curl -fsS -m 15 "http://127.0.0.1:${APP_PORT}/openapi.json")" || return 1
+    for path in "${REQUIRED_PATHS[@]}"; do
+        [[ "$spec" == *"\"$path\""* ]] || { log "API 정의에 $path 가 없습니다."; return 1; }
+    done
+    log "API 확인 성공: ${REQUIRED_PATHS[*]}"
+}
+
 # 1. 사전 점검
 [[ -f "$ARCHIVE" ]] || fail "배포 파일이 없습니다: $ARCHIVE"
 [[ -f "$SHARED_DIR/.env" ]] || fail "$SHARED_DIR/.env 가 없습니다. setup_backend_server.sh 를 먼저 실행하세요."
@@ -71,7 +100,8 @@ mkdir -p "$RELEASES_DIR" "$VENVS_DIR"
 exec 9>"$DEPLOY_ROOT/.deploy.lock"
 flock -n 9 || fail "다른 배포가 진행 중입니다."
 
-log "릴리스 $RELEASE_ID 배포 시작 (커밋 $(cat "$INCOMING_DIR/REVISION" 2>/dev/null || echo unknown))"
+log "$SERVICE_NAME(포트 $APP_PORT) 릴리스 $RELEASE_ID 배포 시작"
+log "커밋: 현재 $(cat "$CURRENT_LINK/REVISION" 2>/dev/null || echo 없음) -> 배포 $(cat "$INCOMING_DIR/REVISION" 2>/dev/null || echo unknown)"
 
 # 2. 릴리스 디렉터리 생성
 rm -rf "$RELEASE_DIR"
@@ -97,8 +127,8 @@ fi
 ln -sfn "$venv_dir" "$RELEASE_DIR/venv"
 
 # 4. 전환 전 앱 import 검사
-(cd "$RELEASE_DIR" && ./venv/bin/python -c "import app.main") \
-    || fail "app.main import 에 실패했습니다. 현재 서비스는 변경하지 않았습니다."
+(cd "$RELEASE_DIR" && ./venv/bin/python -c "import ${APP_MODULE%%:*}") \
+    || fail "$APP_MODULE import 에 실패했습니다. 현재 서비스는 변경하지 않았습니다."
 
 # 5. 전환 및 재시작
 previous_release=""
@@ -107,8 +137,8 @@ switch_current "$RELEASE_DIR"
 log "current -> $RELEASE_DIR, 서비스 재시작"
 restart_service
 
-if ! check_health; then
-    log "헬스 체크 실패. 최근 서비스 로그:"
+if ! { check_health && check_api; }; then
+    log "헬스 체크 또는 API 확인 실패. 최근 서비스 로그:"
     journalctl -u "$SERVICE_NAME" -n 30 --no-pager 2>/dev/null || true
     if [[ -n "$previous_release" && -d "$previous_release" && "$previous_release" != "$RELEASE_DIR" ]]; then
         log "직전 릴리스로 롤백: $previous_release"

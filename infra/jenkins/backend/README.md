@@ -1,8 +1,41 @@
 # 백엔드 Jenkins 자동 배포
 
-GitHub PR이 `main`에 머지되면 Jenkins 작업 `mlo-01/backend`(`192.168.0.251:8080`)가
-머지된 PR의 라벨을 확인하고 라벨에 맞는 FastAPI 서버로 배포합니다.
+GitHub PR이 `main`에 머지되면 Jenkins(`192.168.0.251:8080`) 작업이 머지된 PR의 라벨을 확인하고
+라벨에 맞는 FastAPI 서버로 배포합니다.
 배포 후 HAProxy(`192.168.0.124`) 트래픽을 새로 배포한 서버로 전환합니다.
+
+## 배포 서비스
+
+세 Jenkins 작업이 이 폴더의 `Jenkinsfile` 하나를 함께 쓰고, **작업 이름으로 배포할 서비스를 정합니다.**
+
+| Jenkins 작업 | 라벨 | 폴더·systemd 서비스 | 포트 | 실행 앱 | HAProxy 백엔드 | 상태 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `mlo-01/backend` | `⚙️ Backend` | `omni_backend` | 8000 | `app.main:app` | `fastapi-server` | 운영 중 |
+| `mlo-01/order` | `Order` | `omni_order` | 8004 | `services.order.main:app` | `order-server` | 서버·작업·라벨 설정 전 |
+| `mlo-01/inventory` | `Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | 서버·작업·라벨 설정 전 |
+
+- 폴더는 모두 `/home/test/` 아래에 있습니다. 검색(8001)은 이 작업으로 배포하지 않습니다.
+- 작업 이름이 표와 다르면 아무것도 하지 않고 실패합니다. 작업을 복사하거나 이름을 바꿀 때 주의합니다.
+- Jenkins가 표의 값을 서버 스크립트에 모두 넘기고, `deploy_backend.sh`와 `switch_backend_traffic.py`가 허용한 조합인지 다시 확인합니다.
+  값이 빠지거나 섞이면 릴리스 교체, 재시작, HAProxy 변경 전에 중단합니다. systemd에 등록된 실행 명령도 비교합니다.
+- 값은 `Jenkinsfile`, `deploy_backend.sh`, `setup_backend_server.sh`, `switch_backend_traffic.py`에 따로 적혀 있습니다. 하나만 바꾸면 `tests/test_deploy_targets.py`가 실패합니다.
+- `Backend` 라벨과 서비스 라벨은 따로 판단합니다. `Backend`+`Order`+`Blue`이면 8000과 8004를 모두 배포합니다. 8000은 문제가 생겼을 때 되돌릴 경로이므로 함께 배포하는 것이 기본입니다.
+
+### 영향받는 서비스 확인
+
+공통 코드(`backend/common`)를 바꾸면 그 코드를 직접, 또는 다른 공통 코드를 거쳐 쓰는 서비스를 모두 배포해야 합니다.
+
+```sh
+python3 infra/jenkins/backend/affected_services.py --base origin/main                    # 이 브랜치에서 바꾼 파일
+python3 infra/jenkins/backend/affected_services.py backend/common/stock/ledger.py        # 파일 지정
+```
+
+배포하는 빌드의 로그에도 결과가 나옵니다. 참고용이며 라벨에 없는 서비스를 자동으로 배포하지는 않습니다.
+이전 버전과 함께 실행되면 안 되는 변경은 [설계 문서 7-2장](../../../docs/superpowers/specs/2026-12-24-order-inventory-service-design.md)의 절차를 따릅니다.
+
+## 라벨과 배포 순서
+
+아래 `Backend` 자리에 `Order`, `Inventory`를 쓰면 그 서비스를 같은 방식으로 배포합니다.
 
 | PR 라벨 | 배포 대상 (Publish Over SSH 이름) |
 | --- | --- |
@@ -16,6 +49,12 @@ GitHub PR이 `main`에 머지되면 Jenkins 작업 `mlo-01/backend`(`192.168.0.2
 | blue 또는 green 한 대 | 배포 후 그 서버로 전환 (이미 활성이면 유지) |
 | blue와 green 모두 | ① 대기 서버 배포 → ② 대기 서버로 전환 → ③ 기존 활성 서버 배포 |
 | 배포 실패 | 그 뒤 단계는 진행하지 않음 |
+| HAProxy에 백엔드가 아직 없음 (주문·재고 처음 설치) | 배포와 확인만 하고 전환하지 않음 |
+| 예비 서버가 `backup` | 배포 전에 `disabled`로 바꿈 |
+| 주문·재고를 두 서버에 모두 배포 | 마지막에 예비 서버를 `backup`으로 바꿔 장애 때 자동으로 이어받게 함 |
+
+통합 앱(8000)의 예비 서버는 지금처럼 `disabled`로 둡니다. 팀에서 자동 전환을 정하면 `Jenkinsfile`의 `autoStandby`를 `true`로 바꿉니다.
+한 서버에만 배포하면 두 서버의 버전이 다르므로 예비 서버는 `disabled`로 남습니다. 두 서버를 함께 배포해야 자동 전환이 켜집니다.
 
 blue와 green을 함께 배포할 때 예시 (현재 blue 활성):
 
@@ -35,8 +74,9 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
 | `Jenkinsfile` | Jenkins | PR 라벨 조회, 배포 대상 판단, 소스 패키징, Publish Over SSH 전송 |
 | `deploy_backend.sh` | FastAPI 서버 (`test`) | 릴리스 설치, 가상환경 준비, 재시작, 헬스 체크, 실패 시 롤백 |
 | `setup_backend_server.sh` | FastAPI 서버 (`sudo`, 최초 1회) | 배포 디렉터리, `.env`, systemd 서비스, sudoers 설정 |
-| `switch_backend_traffic.py` | HAProxy 서버 (`root`) | `fastapi-server` 활성 서버 전환, 전환 확인, 실패 시 설정 복구 |
-| `tests/test_switch_backend_traffic.py` | Linux 아무 곳 | 전환 스크립트 테스트 (운영 설정 사용 안 함) |
+| `switch_backend_traffic.py` | HAProxy 서버 (`root`) | 서비스별 활성 서버 전환, 예비 서버 켜기·끄기, 확인, 실패 시 설정 복구 |
+| `affected_services.py` | 아무 곳 | 바꾼 파일이 영향을 주는 서비스 계산 |
+| `tests/` | Linux 아무 곳 | 배포 대상 검증, 배포·롤백, 전환, 의존성 계산, 배포 순서 테스트 (운영 서버 사용 안 함) |
 
 ## 배포 흐름
 
@@ -47,9 +87,9 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
    Credential `github-api-token`이 있으면 로그인한 요청으로 보냅니다. 없으면 인증 없이 호출하는데,
    같은 공인 IP를 쓰는 PC를 모두 합쳐 시간당 60회로 제한되어 `403 rate limit exceeded`로 실패할 수 있습니다.
 3. 라벨로 배포 대상을 정하고, 대상이 있으면 `python3 -m compileall`로 `app`, `common`, `services`의 문법을 검사하고
-   전환 스크립트 테스트(`tests/`)를 실행합니다. 테스트가 실패하면 배포하지 않습니다.
+   배포 스크립트 테스트(`tests/`)를 실행합니다. 테스트가 실패하면 배포하지 않습니다.
 4. `backend/`를 테스트(모든 `tests` 폴더와 `conftest.py`), `.env` 를 제외하고 `backend_release.tar.gz`로 묶습니다.
-5. 배포 전에 HAProxy stats(`http://192.168.0.124:9000/stats;csv`)에서 `fastapi-server`의 활성 서버(`MAINT`가 아닌 서버)를 확인해
+5. 배포 전에 HAProxy stats(`http://192.168.0.124:9000/stats;csv`)에서 서비스의 활성 서버(`MAINT`와 `backup`이 아닌 서버)를 확인해
    배포 순서를 정합니다. 활성 서버가 한 대가 아니면 배포하지 않고 실패합니다.
 6. 배포 전에 대상 서버의 SSH 포트(22) 연결을 확인합니다. 실패하면 10초 간격으로 최대 6번 시도하고,
    끝내 연결되지 않으면 배포하지 않고 실패 처리합니다. 배포 자체는 재시도하지 않습니다.
@@ -57,16 +97,18 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
 7. Publish Over SSH로 접속 계정 홈의 `omni_backend/incoming/<빌드번호-커밋>/`에 전송한 뒤 `deploy_backend.sh`를 실행합니다.
    - 현재 SSH 설정은 `root`로 접속합니다. 이때는 파일을 `/home/test/omni_backend/incoming/`으로 옮기고
      소유자를 `test`로 바꾼 뒤 `runuser -u test`로 실행합니다. `test`로 접속하면 그대로 실행합니다.
-8. 서버에서 다음 순서로 처리합니다.
+8. 서버에서 다음 순서로 처리합니다. (아래는 통합 앱 기준이며 주문·재고는 폴더, 서비스 이름, 포트, 앱만 다릅니다)
+   - 배포 대상 값과 systemd 실행 명령이 허용한 조합인지 확인. 다르면 바로 종료
    - `releases/<릴리스>`에 압축 해제, `shared/.env` 연결
    - `requirements.txt`가 같으면 기존 가상환경 재사용, 다르면 새로 생성
    - `import app.main` 검사 실패 시 현재 서비스를 그대로 두고 종료
    - `current` 링크 전환 후 `systemctl restart omni_backend`
    - `GET /health` 응답과 8000번 포트를 연 프로세스가 서비스인지 확인 (최대 30초)
+   - `/openapi.json`에 그 서비스의 API가 있는지 확인. `/health`는 모든 앱이 같은 응답을 하기 때문입니다
    - 실패하면 직전 릴리스로 되돌리고 Jenkins 빌드를 실패 처리
    - 성공하면 최근 릴리스 5개만 남기고 정리
 9. 트래픽 전환 대상 서버 배포가 끝나면 Publish Over SSH `mlo-01-haproxy`(root)로 `switch_backend_traffic.py`를 실행합니다.
-   스크립트 파일은 올리지 않고 `python3 - <대상 IP>` heredoc으로 넘깁니다. 자세한 동작은 아래 [HAProxy 트래픽 전환](#haproxy-트래픽-전환)을 참고하세요.
+   스크립트 파일은 올리지 않고 heredoc으로 넘깁니다. 자세한 동작은 아래 [HAProxy 트래픽 전환](#haproxy-트래픽-전환)을 참고하세요.
 
 서버 디렉터리 구성은 다음과 같습니다.
 
@@ -90,12 +132,16 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
 ```sh
 scp infra/jenkins/backend/setup_backend_server.sh test@192.168.0.127:/tmp/
 ssh test@192.168.0.127
-sudo bash /tmp/setup_backend_server.sh
+sudo bash /tmp/setup_backend_server.sh backend
 vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 ```
 
-수동 uvicorn을 유지하려면 `sudo STOP_LEGACY=0 bash /tmp/setup_backend_server.sh`로 실행합니다.
+수동 uvicorn을 유지하려면 `sudo STOP_LEGACY=0 bash /tmp/setup_backend_server.sh backend`로 실행합니다.
 이 경우 8000번 포트가 겹쳐 배포가 실패하므로 첫 배포 전에 직접 종료해야 합니다.
+
+주문과 재고는 통합 앱을 먼저 설정한 서버에서 `backend` 대신 `order`, `inventory`로 실행합니다.
+이때 `.env`는 새로 만들지 않고 통합 앱의 파일을 링크로 함께 쓰며, 실행 중인 uvicorn은 종료하지 않습니다.
+함께 쓰는 `.env`를 바꾸면 그 값을 쓰는 서비스를 모두 재시작해야 합니다. 검색(8001)의 `.env`는 따로 있습니다.
 
 ### 2. Jenkins
 
@@ -106,6 +152,7 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 | Definition | Pipeline script from SCM |
 | Script Path | `infra/jenkins/backend/Jenkinsfile` |
 
+- 주문·재고 작업도 같은 폴더에 `order`, `inventory`라는 이름으로 만들고 같은 Script Path를 씁니다.
 - `Jenkinsfile`을 바꾸려면 수정한 뒤 PR로 `main`에 머지합니다. Jenkins 화면에 따로 붙여 넣지 않습니다.
 - 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper, Credentials Binding (모두 설치되어 있음)
 - 사용 Credential: `github-api-token` (PR 라벨 조회용), `discord-webhook-url` (실패 알림용). 공개 저장소라 체크아웃에는 Credential을 쓰지 않습니다.
@@ -118,8 +165,8 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 - 트래픽 전환은 frontend 작업이 쓰는 Publish Over SSH 서버 `mlo-01-haproxy`(root)를 함께 사용합니다.
 - Publish Over SSH 서버 `mlo-01-fastapi-blue`, `mlo-01-fastapi-green`은 `root`로 접속하고
   Remote Directory가 비어 있습니다(업로드 위치 `/root/omni_backend/incoming/`).
-  Remote Directory를 지정하면 업로드 경로가 달라지므로 `REMOTE_DEPLOY_DIR`도 함께 수정해야 합니다.
-- 배포 스크립트와 서비스는 `DEPLOY_USER`(`test`) 계정으로 실행하고 `DEPLOY_ROOT`(`/home/test/omni_backend`)를 사용합니다.
+  Remote Directory를 지정하면 업로드 경로가 달라지므로 지정하지 않습니다.
+- 배포 스크립트와 서비스는 `DEPLOY_USER`(`test`) 계정으로 실행합니다.
 - Jenkins 에이전트에는 `python3`만 있고 `python3-venv`가 없어서, Jenkins에서는 가상환경 없이
   문법 검사만 합니다. 패키지 설치와 import 검사는 배포 서버에서 합니다.
 - `deploy_backend.sh`는 체크아웃한 `main`에서 가져오므로, 이 폴더가 `main`에 머지되어야 배포됩니다.
@@ -147,43 +194,56 @@ backend fastapi-server
     server Fastapi-02 192.168.0.128:8000 check disabled   # 대기
 ```
 
-`switch_backend_traffic.py <대상 IP>`의 처리 순서입니다.
+`switch_backend_traffic.py --action switch`의 처리 순서입니다.
 
 1. frontend 작업이 HAProxy 점검 후 전환 전 단계에 있으면 끝날 때까지 기다립니다 (최대 3분).
    - frontend 상태 파일(`/run/omni-frontend-*.json`)이 마지막 frontend 백업(`haproxy.cfg.omni-<ns>.bak`)보다 새로우면 진행 중으로 봅니다.
    - frontend 백업은 `cp -a`로 만들어 수정 시각이 원본과 같으므로, 생성 시각은 파일 이름의 ns 값으로 판단합니다.
 2. 설정 파일에서 활성 서버를 확인하고, 대상이 이미 활성이면 `UP` 상태만 확인하고 끝냅니다.
-3. Runtime API(`/run/haproxy/admin.sock`)에서 대기 서버가 `MAINT`인지, 대상 서버의 `GET /health`가 정상인지 확인합니다.
+3. Runtime API(`/run/haproxy/admin.sock`)에서 대기 서버가 설정과 같은 상태(`disabled`는 `MAINT`, `backup`은 `UP`)인지, 대상 서버의 `GET /health`가 정상인지 확인합니다.
 4. 바꾼 설정을 임시 파일로 만들어 `haproxy -c`로 검사합니다.
 5. 설정이 그사이 바뀌지 않았는지 확인하고 `haproxy.cfg.omni-backend-<시각>.bak`로 백업한 뒤 설정을 바꿔 reload 합니다. (백업은 최근 10개 유지)
 6. 30초 안에 대상 서버 `UP`, 이전 서버 `MAINT`가 되지 않으면 백업으로 되돌리고 빌드를 실패 처리합니다.
 
-설정 형식이 예상과 다르면(서버 이름·주소 불일치, 두 대 모두 활성, `backup` 옵션 등) 아무것도 바꾸지 않고 실패합니다.
-같은 서버의 다른 포트를 쓰는 백엔드(예: `search-server`의 8001)는 전환 대상이 아니므로 그대로 둡니다. 다른 백엔드에서 FastAPI 서버의 8000 포트를 쓰면 실패합니다.
+설정 형식이 예상과 다르면(서버 이름·주소 불일치, 두 대 모두 활성, `disabled`와 `backup`을 함께 사용 등) 아무것도 바꾸지 않고 실패합니다.
+같은 서버의 다른 포트를 쓰는 백엔드(예: `search-server`의 8001)는 전환 대상이 아니므로 그대로 둡니다. 전환하는 서비스의 서버와 포트를 다른 백엔드에서도 쓰면 실패합니다.
 같은 시각에 frontend 작업이 HAProxy를 점검하고 있었다면 frontend 작업이 `Stale plan`으로 실패할 수 있으니 그때는 frontend 작업을 다시 실행합니다.
 
-HAProxy 서버에서 직접 실행하거나 바뀔 내용만 확인할 수 있습니다.
+예비 서버 상태는 다음 동작으로 바꿉니다. 활성 서버가 `UP`이 아니면 중단하므로, 예비 서버가 요청을 이어받고 있을 때 빠지지 않습니다.
+
+| `--action` | 동작 |
+| --- | --- |
+| `standby-off` | 예비 서버를 `disabled`로 바꿈. 배포 전에 사용 |
+| `standby-on` | 예비 서버의 `/health`를 확인하고 `backup`으로 바꿈. **두 서버의 `REVISION`이 같은지 먼저 확인합니다** |
+
+HAProxy 서버에서 직접 실행하거나 바뀔 내용만 확인할 수 있습니다. 서비스, 백엔드, 포트는 [배포 서비스](#배포-서비스) 표의 한 줄과 같아야 합니다.
 
 ```sh
-sudo python3 switch_backend_traffic.py 192.168.0.128 --dry-run   # 검사만, 설정 변경 없음
-sudo python3 switch_backend_traffic.py 192.168.0.128             # 전환
+# 검사만, 설정 변경 없음
+sudo python3 switch_backend_traffic.py --service backend --backend fastapi-server --port 8000 --action switch --target 192.168.0.128 --dry-run
+# 전환
+sudo python3 switch_backend_traffic.py --service backend --backend fastapi-server --port 8000 --action switch --target 192.168.0.128
 echo "show stat" | sudo nc -U /run/haproxy/admin.sock | grep fastapi-server | cut -d, -f1,2,18
 ```
 
-### 전환 스크립트 테스트
+### 배포 스크립트 테스트
 
-표준 라이브러리 `unittest`만 사용하며, `fcntl`이 필요해 Linux에서 실행합니다. (Windows에서는 모두 건너뜀)
-설정 파일과 frontend 상태·백업 파일은 임시 디렉터리를 쓰고, `haproxy -c`·reload, Runtime API, 헬스 체크는 가짜 함수로 대신합니다.
+표준 라이브러리 `unittest`만 사용합니다. 전환 스크립트와 배포 전 과정 테스트는 Linux에서만 실행됩니다. (Windows에서는 건너뜀)
+설정 파일은 임시 디렉터리를 쓰고, `haproxy`, `systemctl`, `sudo`, 헬스 체크는 가짜로 대신합니다.
 
 ```sh
 python3 -m unittest discover -s infra/jenkins/backend/tests -v
+groovy infra/jenkins/backend/tests/test_pipeline.groovy   # Groovy가 있을 때, 저장소 루트에서
 ```
 
-Jenkins 빌드에서도 배포 대상이 있을 때 `전환 스크립트 테스트` 단계로 자동 실행합니다 (약 10초).
+`unittest`는 관련 파일을 바꾼 PR의 GitHub Actions(`Deploy script tests`)와 Jenkins의 `배포 스크립트 테스트` 단계(배포 대상이 있을 때)에서 자동 실행합니다.
+`test_pipeline.groovy`는 자동으로 실행하지 않으므로 `Jenkinsfile`을 바꾸면 직접 실행합니다.
 
-- 설정 파싱과 전환 설정 생성: 두 `server` 줄만 바뀌는지, 왕복 전환 시 원본과 같은지, 잘못된 설정 거부
-- frontend 작업과 겹칠 때: frontend 점검 중이면 기다린 뒤 최신 설정 위에서 전환, 이미 끝났거나(`cp -a` 백업) 오래된 상태 파일이면 대기 없음, 최대 대기 후 진행
-- 그 외: `--dry-run`, 이미 활성인 서버 지정, 전환 확인 실패 시 설정 복구
+- `test_deploy_targets.py`: 값이 빠지거나 섞이면 중단하는지, 네 파일의 값이 같은지, 배포 후 다른 앱이 실행되면 롤백하는지
+- `test_switch_backend_traffic.py`: 전환 설정 생성, 예비 서버 켜기·끄기, frontend 작업과 겹칠 때 대기, 실패 시 복구
+- `test_active_server.py`: `Jenkinsfile`의 활성 서버 확인
+- `test_affected_services.py`: 영향받는 서비스 계산
+- `test_pipeline.groovy`: 서비스별 배포·전환 순서와 전달하는 값, 라벨 판단, 실패 시 중단
 
 ## 배포 후 점검
 

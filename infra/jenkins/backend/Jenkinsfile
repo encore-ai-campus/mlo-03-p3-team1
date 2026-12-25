@@ -1,19 +1,34 @@
-// FastAPI 백엔드 Blue-Green 서버 자동 배포 파이프라인 (Jenkins 작업: mlo-01/backend)
+// FastAPI 백엔드 Blue-Green 서버 자동 배포 파이프라인
+// Jenkins 작업 mlo-01/backend, mlo-01/order, mlo-01/inventory 가 이 파일을 함께 쓴다.
+// 배포할 서비스는 작업 이름으로 정한다. 아래 SERVICES 에 없는 이름이면 배포하지 않고 실패한다.
 //
 // 동작 조건
 //   main 브랜치에 새 커밋이 들어오면(PR 머지) GitHub API로 머지된 PR의 라벨을 조회한다.
-//   PR 라벨에 Backend가 있고 Blue 또는 Green 라벨이 있을 때만 배포한다.
-//     Backend + Blue          -> mlo-01-fastapi-blue
-//     Backend + Green         -> mlo-01-fastapi-green
-//     Backend + Blue + Green  -> blue 배포 성공 후 green 배포
+//   PR 라벨에 서비스 라벨(Backend, Order, Inventory)이 있고 Blue 또는 Green 라벨이 있을 때만 배포한다.
+//     서비스 라벨 + Blue          -> mlo-01-fastapi-blue
+//     서비스 라벨 + Green         -> mlo-01-fastapi-green
+//     서비스 라벨 + Blue + Green  -> 대기 서버 배포 -> 트래픽 전환 -> 기존 활성 서버 배포
 //   라벨은 이모지를 제외한 영문 단어로 판단한다. (예: "⚙️ Backend", "🔵 Blue")
 //
 // 트리거: GitHub 웹훅(push, /github-webhook/) 또는 2분 간격 저장소 확인(pollSCM)
 // 필요한 Jenkins 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper
 // 서버 준비: infra/jenkins/backend/setup_backend_server.sh 를 각 서버에서 한 번 실행
-// 배포 후 트래픽 전환 (HAProxy fastapi-server):
+// 배포 후 트래픽 전환 (서비스별 HAProxy 백엔드):
 //   - 한 서버에만 배포: 배포 후 그 서버로 전환 (이미 활성이면 유지)
 //   - blue와 green 모두 배포: 대기 서버 배포 -> 대기 서버로 전환 -> 기존 활성 서버 배포
+//   - 예비 서버가 backup 이면 배포 전에 disabled 로 바꿔, 배포 중인 서버가 요청을 받지 않게 한다.
+//   - autoStandby 가 true 이고 두 서버에 같은 릴리스를 배포했으면 마지막에 예비 서버를 backup 으로 바꾼다.
+
+// 작업 이름별 배포 대상. deploy_backend.sh, switch_backend_traffic.py 가 같은 조합인지 다시 확인한다.
+// autoStandby: 활성 서버가 멈추면 예비 서버가 자동으로 이어받게 할지. 통합 앱은 팀에서 정할 때까지 지금처럼 끈다.
+def SERVICES = [
+    backend  : [label: 'backend', root: 'omni_backend', port: '8000', module: 'app.main:app',
+                haproxy: 'fastapi-server', blue: 'Fastapi-01', green: 'Fastapi-02', autoStandby: false],
+    order    : [label: 'order', root: 'omni_order', port: '8004', module: 'services.order.main:app',
+                haproxy: 'order-server', blue: 'Order-01', green: 'Order-02', autoStandby: true],
+    inventory: [label: 'inventory', root: 'omni_inventory', port: '8005', module: 'services.inventory.main:app',
+                haproxy: 'inventory-server', blue: 'Inventory-01', green: 'Inventory-02', autoStandby: true],
+]
 
 def DEPLOY_TARGETS = [
     blue : 'mlo-01-fastapi-blue',
@@ -69,6 +84,35 @@ def withGithubToken(Closure body) {
         echo 'github-api-token Credential을 읽지 못해 토큰 없이 GitHub API를 호출합니다. (IP당 시간당 60회 제한)'
     }
     return body()
+}
+
+// 전환 스크립트를 파일로 올리지 않고 heredoc 으로 넘겨 HAProxy 서버(root)에서 실행한다.
+def runHaproxySwitch(String host, String action, String targetIp = '') {
+    waitForSsh(host)
+    def switchScript = readFile('infra/jenkins/backend/switch_backend_traffic.py')
+    if (switchScript.contains('OMNI_BACKEND_SWITCH')) {
+        error('전환 스크립트에 heredoc 구분자가 들어 있습니다.')
+    }
+    def args = "--service '${env.DEPLOY_SERVICE}' --backend '${env.HAPROXY_BACKEND}' --port '${env.APP_PORT}' --action '${action}'"
+    if (targetIp) {
+        args += " --target '${targetIp}'"
+    }
+    sshPublisher(
+        failOnError: true,
+        continueOnError: false,
+        publishers: [
+            sshPublisherDesc(
+                configName: env.HAPROXY_SSH,
+                verbose: true,
+                transfers: [
+                    sshTransfer(
+                        execCommand: "python3 - ${args} <<'OMNI_BACKEND_SWITCH'\n" + switchScript + "\nOMNI_BACKEND_SWITCH\n",
+                        execTimeout: 300000
+                    )
+                ]
+            )
+        ]
+    )
 }
 
 // 빌드가 실패·불안정·중단(타임아웃 포함)으로 끝나면 Discord로 알린다.
@@ -127,11 +171,8 @@ pipeline {
         GITHUB_REPO = 'encore-ai-campus/mlo-03-p3-team1'
         REPO_URL = 'https://github.com/encore-ai-campus/mlo-03-p3-team1.git'
         REPO_BRANCH = 'main'
-        // 업로드 경로: Publish Over SSH 접속 계정의 홈(Remote Directory 비움) 기준 상대 경로
-        REMOTE_DEPLOY_DIR = 'omni_backend'
-        // 배포 서버에서 배포 스크립트와 서비스를 실행하는 계정과 경로
+        // 배포 서버에서 배포 스크립트와 서비스를 실행하는 계정 (경로와 포트는 '배포 서비스 확인' 단계에서 정한다)
         DEPLOY_USER = 'test'
-        DEPLOY_ROOT = '/home/test/omni_backend'
         PACKAGE_DIR = 'deploy_package'
         // 배포 전 SSH 포트 연결 확인 재시도 횟수와 간격(초)
         SSH_CHECK_RETRIES = '6'
@@ -142,6 +183,29 @@ pipeline {
     }
 
     stages {
+        stage('배포 서비스 확인') {
+            steps {
+                script {
+                    def service = SERVICES[env.JOB_BASE_NAME]
+                    if (!service) {
+                        error("배포할 서비스를 알 수 없는 작업 이름입니다: ${env.JOB_BASE_NAME} (가능: ${SERVICES.keySet().join(', ')})")
+                    }
+                    env.DEPLOY_SERVICE = env.JOB_BASE_NAME
+                    env.SERVICE_LABEL = service.label
+                    // 업로드 경로: Publish Over SSH 접속 계정의 홈(Remote Directory 비움) 기준 상대 경로
+                    env.REMOTE_DEPLOY_DIR = service.root
+                    env.DEPLOY_ROOT = "/home/${env.DEPLOY_USER}/${service.root}"
+                    env.SERVICE_NAME = service.root
+                    env.APP_PORT = service.port
+                    env.APP_MODULE = service.module
+                    env.HAPROXY_BACKEND = service.haproxy
+                    env.BLUE_SERVER = service.blue
+                    env.GREEN_SERVER = service.green
+                    echo "배포 서비스: ${env.DEPLOY_SERVICE} (${env.APP_MODULE}, 포트 ${env.APP_PORT}, ${env.DEPLOY_ROOT}, HAProxy ${env.HAPROXY_BACKEND})"
+                }
+            }
+        }
+
         stage('소스 체크아웃') {
             steps {
                 script {
@@ -222,7 +286,7 @@ PY
                         }
                         def prNumber = line.substring(0, line.indexOf('|'))
                         def labels = line.substring(line.indexOf('|') + 1)
-                        if (!(labels ==~ /.*\bbackend\b.*/)) {
+                        if (!(labels ==~ /.*\b${env.SERVICE_LABEL}\b.*/)) {
                             continue
                         }
                         def blue = labels ==~ /.*\bblue\b.*/
@@ -248,9 +312,13 @@ PY
                         env.RELEASE_ID = "${env.BUILD_NUMBER}-${env.COMMIT_ID.substring(0, 7)}"
                         currentBuild.description = "PR ${prNumbers} -> ${targets.join(', ')}"
                         echo "배포 대상: ${env.DEPLOY_TARGETS} / 릴리스: ${env.RELEASE_ID}"
+                        // 참고용: 이번 커밋들이 영향을 주는 서비스. 이 작업이 배포하지 않는 서비스가 있으면 함께 배포해야 한다.
+                        if (env.PREVIOUS_COMMIT) {
+                            sh 'PYTHONIOENCODING=utf-8 python3 infra/jenkins/backend/affected_services.py --base "$PREVIOUS_COMMIT" || true'
+                        }
                     } else {
                         currentBuild.description = "PR ${prNumbers ?: '-'} 배포 대상 아님"
-                        echo 'Backend 라벨과 Blue/Green 라벨이 함께 있는 머지 PR이 없어 배포를 건너뜁니다.'
+                        echo "${env.SERVICE_LABEL} 라벨과 Blue/Green 라벨이 함께 있는 머지 PR이 없어 배포를 건너뜁니다."
                     }
                 }
             }
@@ -263,8 +331,8 @@ PY
             }
         }
 
-        stage('전환 스크립트 테스트') {
-            // 배포 전에 HAProxy 전환 스크립트 테스트를 실행한다. 실패하면 배포하지 않는다.
+        stage('배포 스크립트 테스트') {
+            // 배포 전에 배포 대상 검증과 HAProxy 전환 스크립트 테스트를 실행한다. 실패하면 배포하지 않는다.
             // (운영 설정을 쓰지 않는 단위 테스트, 표준 라이브러리 unittest)
             when { expression { return env.DEPLOY_TARGETS ? true : false } }
             steps {
@@ -309,33 +377,54 @@ PY
             when { expression { return env.DEPLOY_TARGETS ? true : false } }
             steps {
                 script {
-                    // HAProxy stats 에서 fastapi-server 의 활성 서버(MAINT 가 아닌 서버)를 찾는다.
-                    def activeColor = sh(returnStdout: true, script: '''
+                    // HAProxy stats 에서 활성 서버(MAINT 와 backup 이 아닌 서버)와 예비 서버 상태를 찾는다.
+                    // 출력: "<blue|green> <disabled|backup>". 아직 HAProxy에 연결하지 않은 서비스는 "none none".
+                    def found = sh(returnStdout: true, script: '''
                         set -eu
                         python3 - <<'STATS'
 import csv
 import os
 import urllib.request
 
+env = os.environ
+backend = env["HAPROXY_BACKEND"]
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-with opener.open(os.environ["HAPROXY_STATS_URL"], timeout=10) as response:
-    rows = csv.DictReader(response.read().decode().lstrip("# ").splitlines())
-states = {r["svname"]: r["status"] for r in rows
-          if r["pxname"] == "fastapi-server" and r["svname"] != "BACKEND"}
-colors = {"Fastapi-01": "blue", "Fastapi-02": "green"}
-if set(states) != set(colors):
-    raise SystemExit("fastapi-server 서버 구성이 예상과 다릅니다: " + str(states))
-active = [name for name, status in states.items() if not status.startswith("MAINT")]
+with opener.open(env["HAPROXY_STATS_URL"], timeout=10) as response:
+    rows = [r for r in csv.DictReader(response.read().decode().lstrip("# ").splitlines())
+            if r["svname"] not in ("FRONTEND", "BACKEND")]
+if not rows:
+    raise SystemExit("HAProxy 통계에 서버가 없습니다.")
+servers = {r["svname"]: r for r in rows if r["pxname"] == backend}
+states = {name: r["status"] + (" backup" if r["bck"] == "1" else "") for name, r in servers.items()}
+colors = {env["BLUE_SERVER"]: "blue", env["GREEN_SERVER"]: "green"}
+if not servers and env["DEPLOY_SERVICE"] != "backend":
+    print("none none")
+    raise SystemExit(0)
+if set(servers) != set(colors):
+    raise SystemExit(backend + " 서버 구성이 예상과 다릅니다: " + str(states))
+active = [n for n, r in servers.items() if not r["status"].startswith("MAINT") and r["bck"] != "1"]
 if len(active) != 1:
     raise SystemExit("활성 서버가 한 대가 아닙니다: " + str(states))
-print(colors[active[0]])
+standby = [r for n, r in servers.items() if n != active[0]][0]
+print(colors[active[0]], "disabled" if standby["status"].startswith("MAINT") else "backup")
 STATS
-                    ''').trim()
-                    if (!(activeColor in ['blue', 'green'])) {
+                    ''').trim().split(' ')
+                    def activeColor = found[0]
+                    if (!(activeColor in ['blue', 'green', 'none'])) {
                         error("활성 서버를 확인하지 못했습니다: ${activeColor}")
                     }
-                    def activeTarget = DEPLOY_TARGETS[activeColor]
+                    env.STANDBY_STATE = found[1]
                     def targets = env.DEPLOY_TARGETS.split(',')
+                    if (activeColor == 'none') {
+                        // 처음 설치: HAProxy에 연결하기 전이라 요청을 받지 않는다. 배포와 확인만 한다.
+                        env.ACTIVE_TARGET = ''
+                        env.SWITCH_TARGET = ''
+                        env.DEPLOY_ORDER = targets.join(',')
+                        env.SWITCH_RESULT = "없음 (HAProxy에 ${env.HAPROXY_BACKEND} 연결 전)"
+                        echo "HAProxy에 ${env.HAPROXY_BACKEND} 가 없어 트래픽 전환 없이 배포만 합니다. 배포 순서: ${env.DEPLOY_ORDER}"
+                        return
+                    }
+                    def activeTarget = DEPLOY_TARGETS[activeColor]
                     def switchTarget = targets[0]
                     def order = [switchTarget]
                     if (targets.length == 2) {
@@ -346,7 +435,7 @@ STATS
                     env.ACTIVE_TARGET = activeTarget
                     env.SWITCH_TARGET = switchTarget
                     env.DEPLOY_ORDER = order.join(',')
-                    echo "현재 활성: ${activeTarget}, 배포 순서: ${env.DEPLOY_ORDER}, 트래픽 전환 대상: ${switchTarget}"
+                    echo "현재 활성: ${activeTarget}, 예비 서버: ${env.STANDBY_STATE}, 배포 순서: ${env.DEPLOY_ORDER}, 트래픽 전환 대상: ${switchTarget}"
                 }
             }
         }
@@ -357,12 +446,15 @@ STATS
                 script {
                     // Publish Over SSH 접속 계정(root 또는 test)의 홈에 업로드된 파일로 배포한다.
                     // root로 접속하면 파일을 DEPLOY_USER 경로로 옮기고 배포 스크립트를 DEPLOY_USER로 실행한다.
+                    // 배포 스크립트에는 기본값이 없으므로 대상 값을 모두 넘긴다. 조합이 다르면 스크립트가 중단한다.
+                    def deployEnv = "DEPLOY_ROOT='${env.DEPLOY_ROOT}' SERVICE_NAME='${env.SERVICE_NAME}' APP_PORT='${env.APP_PORT}' APP_MODULE='${env.APP_MODULE}'"
                     def remoteCommand = """
 set -eu
 release_id='${env.RELEASE_ID}'
 src="\$HOME/${env.REMOTE_DEPLOY_DIR}/incoming/\$release_id"
 [ -f "\$src/deploy_backend.sh" ] || { echo "업로드 파일이 없습니다: \$src" >&2; exit 1; }
 if [ "\$(id -u)" -eq 0 ]; then
+    [ -d '${env.DEPLOY_ROOT}/shared' ] || { echo "서버 설정이 없습니다: ${env.DEPLOY_ROOT} (setup_backend_server.sh ${env.DEPLOY_SERVICE} 실행 필요)" >&2; exit 1; }
     dst='${env.DEPLOY_ROOT}/incoming/'"\$release_id"
     if [ "\$src" != "\$dst" ]; then
         install -d -o '${env.DEPLOY_USER}' -g '${env.DEPLOY_USER}' -m 755 "\$dst"
@@ -370,11 +462,16 @@ if [ "\$(id -u)" -eq 0 ]; then
         rm -rf "\$src"
     fi
     cd "\$dst"
-    exec runuser -u '${env.DEPLOY_USER}' -- env HOME='/home/${env.DEPLOY_USER}' bash "\$dst/deploy_backend.sh" "\$release_id"
+    exec runuser -u '${env.DEPLOY_USER}' -- env HOME='/home/${env.DEPLOY_USER}' ${deployEnv} bash "\$dst/deploy_backend.sh" "\$release_id"
 else
-    exec bash "\$src/deploy_backend.sh" "\$release_id"
+    exec env ${deployEnv} bash "\$src/deploy_backend.sh" "\$release_id"
 fi
 """
+                    if (env.STANDBY_STATE == 'backup') {
+                        stage('예비 서버 제외') {
+                            runHaproxySwitch(SSH_HOSTS[env.HAPROXY_SSH], 'standby-off')
+                        }
+                    }
                     for (target in env.DEPLOY_ORDER.split(',')) {
                         stage("배포: ${target}") {
                             waitForSsh(SSH_HOSTS[target])
@@ -408,30 +505,15 @@ fi
                                 return
                             }
                             def targetIp = SSH_HOSTS[target]
-                            waitForSsh(SSH_HOSTS[env.HAPROXY_SSH])
-                            // 전환 스크립트를 파일로 올리지 않고 heredoc 으로 넘겨 HAProxy 서버(root)에서 실행한다.
-                            def switchScript = readFile('infra/jenkins/backend/switch_backend_traffic.py')
-                            if (switchScript.contains('OMNI_BACKEND_SWITCH')) {
-                                error('전환 스크립트에 heredoc 구분자가 들어 있습니다.')
-                            }
-                            def switchCommand = "python3 - '${targetIp}' <<'OMNI_BACKEND_SWITCH'\n" + switchScript + "\nOMNI_BACKEND_SWITCH\n"
-                            sshPublisher(
-                                failOnError: true,
-                                continueOnError: false,
-                                publishers: [
-                                    sshPublisherDesc(
-                                        configName: env.HAPROXY_SSH,
-                                        verbose: true,
-                                        transfers: [
-                                            sshTransfer(
-                                                execCommand: switchCommand,
-                                                execTimeout: 300000
-                                            )
-                                        ]
-                                    )
-                                ]
-                            )
+                            runHaproxySwitch(SSH_HOSTS[env.HAPROXY_SSH], 'switch', targetIp)
                             env.SWITCH_RESULT = "${env.ACTIVE_TARGET} -> ${target}(${targetIp}) 전환"
+                        }
+                    }
+                    // 두 서버에 같은 릴리스를 배포했을 때만 예비 서버가 자동으로 이어받게 한다.
+                    if (SERVICES[env.DEPLOY_SERVICE].autoStandby && env.SWITCH_TARGET && env.DEPLOY_ORDER.contains(',')) {
+                        stage('예비 서버 대기') {
+                            runHaproxySwitch(SSH_HOSTS[env.HAPROXY_SSH], 'standby-on')
+                            env.SWITCH_RESULT = "${env.SWITCH_RESULT}, 예비 서버 자동 대기"
                         }
                     }
                 }
