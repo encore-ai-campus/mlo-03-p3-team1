@@ -22,13 +22,18 @@ const subtotal=computed(()=>Object.entries(props.order.items)
       <b>{{orderStatus(order)}}</b>
     </div>
     <h4>주문 상품</h4>
-      <div v-for="(n,id) in order.items" :key="id" class="acLine">
-        <button @click="$emit('product',products[id])">
-          <span class="pack" :style="products[id].photo"></span>
-          {{products[id].name}} · {{n}}개 · {{money(order.prices[id]*n)}}
-        </button>
-        <button v-if="orderStatus(order)===stages[3] && !account.reviews.some(r=>r.order===(order.id)&&r.id===Number(id))"
-          class="acBtn" :disabled="busy || !!review" @click="review={order:order.id,id:Number(id)}">리뷰 작성</button>
+      <div v-for="(n,id) in order.items" :key="id" class="orderItem">
+        <div class="acLine orderItemRow">
+          <button v-if="products[id]" class="orderProduct" @click="$emit('product',products[id])">
+            <span class="pack" :style="products[id].photo"></span>
+            <span>{{products[id].name}} · {{n}}개 · {{money(order.prices[id]*n)}}</span>
+          </button>
+          <span v-else>상품 정보 없음 · {{n}}개</span>
+          <button v-if="orderStatus(order)===stages[3] && !account.reviews.some(r=>r.order===(order.id)&&r.id===Number(id))"
+            class="acBtn" :disabled="busy || !!review" @click="review={order:order.id,id:Number(id)}">리뷰 작성</button>
+          <span v-else-if="account.reviews.some(r=>r.order===(order.id)&&r.id===Number(id))">리뷰 작성 완료</span>
+        </div>
+        <ReviewForm v-if="review?.order===order.id && review?.id===Number(id) && orderStatus(order)===stages[3]" :review="review" :save="saveReview" :busy="busy" @close="review=null" />
       </div>
       <p>배송비 {{money(order.amount-subtotal)}} · 주문금액 {{money(order.amount)}}</p>
       <p v-if="order.payment" class="orderPayment">
@@ -45,7 +50,6 @@ const subtotal=computed(()=>Object.entries(props.order.items)
             <button :disabled="busy" v-for="type in ['반품','교환']" :key="type" @click="emit('action','claim',{order:order.id,action:type});review=null">{{type}} 신청</button>
           </template>
         </div>
-        <ReviewForm v-if="review?.order===order.id" :review="review" :save="saveReview" :busy="busy" @close="review=null" />
       </template>
   </section>
 </template>

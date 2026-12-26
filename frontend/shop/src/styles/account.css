@@ -53,3 +53,15 @@ body .acProof button{display:none}
 .shop .acContent h3{overflow-wrap:anywhere}
 .shop .qAnswer{background:#f4f7f7;border-radius:8px;padding:10px 12px;white-space:pre-wrap}
 .shop .qAnswer b{display:block;color:#008566;margin-bottom:4px}
+.shop .favoriteRow,.shop .orderItemRow{justify-content:flex-start}
+.shop .favoriteProduct,.shop .orderProduct{justify-content:flex-start;min-width:0;text-align:left}
+.shop .favoriteProduct span:last-child,.shop .orderProduct span:last-child{min-width:0;overflow-wrap:anywhere}
+.shop .favoriteRow>.acBtn,.shop .orderItemRow>.acBtn{margin-left:auto}
+.shop .reviewProductRow{display:flex;align-items:center;justify-content:flex-start}
+.shop .reviewProductLink{display:flex;align-items:center;gap:14px;text-align:left;min-width:0}
+.shop .reviewSearch{display:block;max-width:480px;margin:18px 0}
+.shop .reviewSearch input{display:block;width:100%;margin-top:8px}
+.shop .reviewDeleteConfirm{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px;background:#f7faf8}
+.shop .reviewDeleteConfirm p{margin:0 auto 0 0}
+.shop .reviewWriteWrap{position:relative;display:inline-flex}
+.shop .reviewWriteNotice{position:absolute;right:0;bottom:calc(100% + 8px);z-index:5;min-width:160px;padding:10px 13px;background:#fff;border:1px solid #d7dfdb;box-shadow:0 6px 20px #183b2820;border-radius:8px;white-space:nowrap}

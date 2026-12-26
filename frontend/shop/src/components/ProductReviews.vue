@@ -5,7 +5,7 @@ import { reviewCount } from '../services/catalog'
 import { boardPage, appendBoard, fetchBoard } from '../services/product_board'
 
 // summary는 상품 상세 위쪽과 같은 최신 누적 리뷰 수(reviews, reviews_capped)다.
-const props = defineProps({ product: Object, summary: Object })
+const props = defineProps({ product: Object, summary: Object, notice: String })
 defineEmits(['write'])
 const items = ref([])
 const total = ref(0)
@@ -35,7 +35,8 @@ onMounted(() => load())
     <div class="boardHead">
       <h3 id="product-reviews-title">회원 리뷰 <b>{{ total.toLocaleString() }}</b>
         <span v-if="average" class="boardScore">회원 평점 ★ {{ average.toFixed(1) }}</span></h3>
-      <button class="acBtn" @click="$emit('write')">리뷰 쓰기</button>
+      <span class="reviewWriteWrap"><button class="acBtn" @click="$emit('write')">리뷰 쓰기</button>
+        <span v-if="notice" class="reviewWriteNotice" role="status">{{notice}}</span></span>
     </div>
     <p v-if="summary.reviews > total" class="boardHint">
       누적 리뷰 {{ reviewCount(summary) }}건 중 이 쇼핑몰 회원이 작성한 리뷰만 보여요. 회원 평점도 이 리뷰만으로 계산해요.

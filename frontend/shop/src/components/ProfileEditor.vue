@@ -2,6 +2,7 @@
 import {ref,watch,onMounted} from 'vue'
 import {stores,gyeonggiCities} from '../services/catalog'
 import {regionFor,regionalStores,locateStore} from '../services/regions'
+import {validNewPassword} from '../services/password'
 
 const props=defineProps({account:Object,busy:Boolean})
 const emit=defineEmits(['action'])
@@ -13,6 +14,7 @@ function currentCity(id){
 }
 const locationStatus=ref('')
 const current=ref(''), next=ref(''), confirm=ref('')
+const passwordError=ref('')
 const locating=ref(false)
 const auto=ref(false)
 watch(()=>props.account,a=>{
@@ -50,7 +52,12 @@ function save(){
   emit('action','profile',{...profile.value,age:profile.value.age||null})
 }
 function changePassword(){
+  passwordError.value=''
   if(next.value!==confirm.value)return
+  if(!validNewPassword(next.value)){
+    passwordError.value='비밀번호는 영문과 특수문자를 포함해 8~128자로 입력해 주세요.'
+    return
+  }
   emit('action','password',{current:current.value,new_password:next.value},'로그인')
   next.value=confirm.value=current.value=''
 }
@@ -86,9 +93,10 @@ function changePassword(){
   <form @submit.prevent="changePassword" class="profileForm">
     <h3>비밀번호 변경</h3>
     <label>현재 비밀번호<input autocomplete="current-password" v-model="current" type="password" required maxlength="128"></label>
-    <label>새 비밀번호<input autocomplete="new-password" v-model="next" type="password" required minlength="15" maxlength="128" placeholder="15~128자"></label>
+    <label>새 비밀번호<input autocomplete="new-password" v-model="next" type="password" required minlength="8" maxlength="128" placeholder="영문·특수문자 포함 8~128자"></label>
     <label>새 비밀번호 확인<input autocomplete="new-password" v-model="confirm" type="password" required maxlength="128"></label>
     <p v-if="confirm && confirm!==next" role="alert">새 비밀번호가 일치하지 않아요.</p>
+    <p v-if="passwordError" role="alert">{{passwordError}}</p>
     <p class="hint">변경하면 모든 기기에서 로그아웃됩니다.</p>
     <button class="primary" :disabled="busy||next!==confirm">비밀번호 변경</button>
   </form>

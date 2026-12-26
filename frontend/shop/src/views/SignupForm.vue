@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { signup } from '../services/signup'
+import { validNewPassword } from '../services/password'
 
 defineEmits(['home'])
 const email = ref('')
@@ -16,8 +17,8 @@ async function submit() {
     error.value = '비밀번호가 일치하지 않아요.'
     return
   }
-  if (!password.value.trim() || Array.from(password.value).length < 15) {
-    error.value = '비밀번호를 15자 이상 입력해 주세요.'
+  if (!validNewPassword(password.value)) {
+    error.value = '비밀번호는 영문과 특수문자를 포함해 8~128자로 입력해 주세요.'
     return
   }
   pending.value = true
@@ -42,7 +43,7 @@ async function submit() {
     </template>
     <form v-else @submit.prevent="submit">
       <label>이메일<input v-model="email" type="email" autocomplete="email" maxlength="254" placeholder="email@example.com" required /></label>
-      <label>비밀번호<input v-model="password" type="password" autocomplete="new-password" minlength="15" maxlength="128" placeholder="15~128자" required /></label>
+      <label>비밀번호<input v-model="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="영문·특수문자 포함 8~128자" required /></label>
       <label>비밀번호 확인<input v-model="confirm" type="password" autocomplete="new-password" maxlength="128" placeholder="비밀번호를 한 번 더 입력해 주세요" required /></label>
       <p v-if="error" role="alert">{{ error }}</p>
       <button class="primary" :disabled="pending">{{ pending ? '가입 중…' : '회원가입' }}</button>
