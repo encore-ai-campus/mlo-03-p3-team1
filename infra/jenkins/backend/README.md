@@ -12,7 +12,7 @@ GitHub PR이 `main`에 머지되면 Jenkins(`192.168.0.251:8080`) 작업이 머�
 | --- | --- | --- | --- | --- | --- | --- |
 | `mlo-01/backend` | `⚙️ Backend` | `omni_backend` | 8000 | `app.main:app` | `fastapi-server` | 운영 중 |
 | `mlo-01/order` | `Order` | `omni_order` | 8004 | `services.order.main:app` | `order-server` | 서버·작업·라벨 설정 전 |
-| `mlo-01/inventory` | `Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | 서버·작업·라벨 설정 전 |
+| `mlo-01/inventory` | `🗃️ Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | HAProxy 연결 전. 재고 요청은 8000이 처리 |
 
 - 폴더는 모두 `/home/test/` 아래에 있습니다. 검색(8001)은 이 작업으로 배포하지 않습니다.
 - 작업 이름이 표와 다르면 아무것도 하지 않고 실패합니다. 작업을 복사하거나 이름을 바꿀 때 주의합니다.
@@ -196,6 +196,8 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 | Script Path | `infra/jenkins/backend/Jenkinsfile` |
 
 - 주문·재고 작업도 같은 폴더에 `order`, `inventory`라는 이름으로 만들고 같은 Script Path를 씁니다.
+  `backend` 작업을 복사해 만들고, 설정 화면에서 Script Path를 확인한 뒤 저장합니다.
+  배포 PR을 머지하기 전에 한 번 빌드해 `배포 대상 아님`으로 성공하는지 확인합니다. 이 빌드가 있어야 `pollSCM`이 등록되어 이후 머지를 감지합니다.
 - `Jenkinsfile`을 바꾸려면 수정한 뒤 PR로 `main`에 머지합니다. Jenkins 화면에 따로 붙여 넣지 않습니다.
 - 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper, Credentials Binding (모두 설치되어 있음)
 - 사용 Credential: `github-api-token` (PR 라벨 조회용), `discord-webhook-url` (실패 알림용). 공개 저장소라 체크아웃에는 Credential을 쓰지 않습니다.
@@ -317,6 +319,20 @@ groovy infra/jenkins/backend/tests/test_pipeline.groovy   # Groovy가 있을 때
 
 이상이 있으면 이전 서버에 직전 버전이 남아 있으므로, 먼저 [HAProxy 트래픽 전환](#haproxy-트래픽-전환)으로 트래픽을 되돌린 다음 원인을 확인합니다.
 두 서버에 이미 같은 버전을 배포했다면 트래픽을 되돌려도 버전이 바뀌지 않으므로, 아래 수동 롤백으로 직전 릴리스를 실행합니다.
+
+### 주문·재고를 처음 설치한 뒤 점검
+
+HAProxy에 연결하기 전이라 요청을 받지 않으므로 두 서버의 포트에 직접 요청해 확인합니다. (아래는 재고 8005)
+
+| 확인 | 정상 |
+| --- | --- |
+| `GET /health` | 두 서버의 `revision`이 배포한 커밋과 같음 |
+| `GET /api/v1/user/products/stock?ids=2` | 200이고 같은 서버의 8000 응답과 같음 |
+| `GET /api/v1/admin/inventory/movements` (토큰 없이) | 401 |
+| 8000, 8001의 `GET /health` | 설치 전과 같이 200 |
+
+운영 DB를 함께 쓰므로 재고를 바꾸는 요청은 보내지 않습니다.
+처음 설치는 되돌릴 이전 릴리스가 없습니다. 문제가 있으면 `sudo systemctl disable --now omni_inventory`로 끕니다. 재고 요청은 계속 8000이 처리합니다.
 
 ## 확인 및 수동 롤백
 
