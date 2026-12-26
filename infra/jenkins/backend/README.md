@@ -320,9 +320,19 @@ groovy infra/jenkins/backend/tests/test_pipeline.groovy   # Groovy가 있을 때
 이상이 있으면 이전 서버에 직전 버전이 남아 있으므로, 먼저 [HAProxy 트래픽 전환](#haproxy-트래픽-전환)으로 트래픽을 되돌린 다음 원인을 확인합니다.
 두 서버에 이미 같은 버전을 배포했다면 트래픽을 되돌려도 버전이 바뀌지 않으므로, 아래 수동 롤백으로 직전 릴리스를 실행합니다.
 
-### 주문·재고를 처음 설치한 뒤 점검
+### 주문·재고 최초 설치 점검
 
-HAProxy에 연결하기 전이라 요청을 받지 않으므로 두 서버의 포트에 직접 요청해 확인합니다. (아래는 재고 8005)
+아래는 재고(8005) 기준입니다. 주문은 `order-server`, 8004, `omni_order`로 바꿔 확인합니다.
+
+**배포 PR을 머지하기 전:** HAProxy에 연결되어 있지 않은지 확인합니다. `inventory-server`가 이미 등록되어 있으면 Jenkins가 최초 설치가 아닌 일반 배포로 처리해 활성 서버를 바꿀 수 있으므로 머지하지 않습니다.
+
+```sh
+# 둘 다 아무것도 출력되지 않아야 한다
+curl -fsS 'http://192.168.0.124:9000/stats;csv' | grep '^inventory-server,'   # 실행 중인 설정
+grep -nE 'inventory-server|:8005' /etc/haproxy/haproxy.cfg                      # HAProxy 서버에서 실행. 아직 적용하지 않은 설정까지 확인
+```
+
+**배포한 뒤:** 요청을 받지 않는 상태이므로 두 서버의 포트에 직접 요청해 확인합니다.
 
 | 확인 | 정상 |
 | --- | --- |
@@ -330,9 +340,20 @@ HAProxy에 연결하기 전이라 요청을 받지 않으므로 두 서버의 �
 | `GET /api/v1/user/products/stock?ids=2` | 200이고 같은 서버의 8000 응답과 같음 |
 | `GET /api/v1/admin/inventory/movements` (토큰 없이) | 401 |
 | 8000, 8001의 `GET /health` | 설치 전과 같이 200 |
+| Jenkins 로그 | `HAProxy에 inventory-server 가 없어 트래픽 전환 없이 배포만 합니다.`가 있고 `트래픽 전환` 단계가 없음 |
+| HAProxy 통계 | `inventory-server`가 여전히 없고, `fastapi-server`의 활성 서버가 배포 전과 같음 |
 
 운영 DB를 함께 쓰므로 재고를 바꾸는 요청은 보내지 않습니다.
 처음 설치는 되돌릴 이전 릴리스가 없습니다. 문제가 있으면 `sudo systemctl disable --now omni_inventory`로 끕니다. 재고 요청은 계속 8000이 처리합니다.
+
+`disable`은 서버를 재부팅할 때의 자동 시작도 해제합니다. 배포 스크립트는 `restart`만 하므로 다시 배포해도 자동 시작은 켜지지 않습니다.
+다시 배포해 정상인 것을 확인한 뒤, 서비스를 껐던 서버마다 자동 시작을 켭니다.
+
+```sh
+sudo systemctl enable omni_inventory
+systemctl is-enabled omni_inventory   # enabled
+systemctl is-active omni_inventory    # active
+```
 
 ## 확인 및 수동 롤백
 
