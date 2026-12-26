@@ -122,6 +122,16 @@ def all = ['standby-off', 'deploy', 'switch', 'deploy']
     assert result.steps == all.take(count) + ['wait'] * waits + ['standby-restore']
     assert result.notice.contains('order(8004) 켜짐')
 }
+// 예비 서버를 빼지 못하고 중단하면(버전 확인 실패 등) 배포하지 않고, 설정이 배포 전과 같다고 알린다.
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', failAt: 'standby-off', failAlso: 'standby-restore')
+assert result.failure.startsWith('SSH 작업 실패') && result.steps == ['standby-off', 'standby-restore']
+assert result.notice.contains('order(8004) 설정 유지') && !result.notice.contains('확신할 수 없습니다')
+assert !result.commands.any { it.contains('--allow-unknown-revision') } // 사람이 직접 실행할 때만 쓴다
+// 그사이 활성 서버가 바뀌었거나 배포를 시작한 뒤라면 그대로라고 말하지 않는다.
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'blue backup', failAt: 'standby-off', failAlso: 'standby-restore')
+assert result.notice.contains('확신할 수 없습니다')
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', failAt: 'deploy blue', failAlso: 'standby-restore')
+assert result.notice.contains('확신할 수 없습니다')
 // 첫 대상에 SSH로 연결하지 못하면 배포가 시작되지 않았으므로 바로 복구한다.
 result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', unreachable: '192.168.0.127')
 assert result.failure == 'SSH 접속 불가' && result.steps == ['standby-off', 'standby-restore']

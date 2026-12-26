@@ -188,6 +188,9 @@ def recoverStandby(Map sshHosts) {
     def name = "${env.DEPLOY_SERVICE}(${env.APP_PORT})"
     if (restored && state[1] == 'backup') {
         env.FAILOVER_NOTICE = "자동 장애 전환: ${name} 켜짐. 배포 전 상태로 복구했습니다. (활성 ${state[0]})"
+    } else if (env.STANDBY_STATE == 'backup' && !env.DEPLOY_STARTED && state[1] == 'backup' && env.ACTIVE_TARGET == "mlo-01-fastapi-${state[0]}") {
+        // 예비 서버를 빼지 못해 중단한 경우. 예비 서버가 응답하지 않아서일 수도 있으므로 정상이라고 하지 않는다.
+        env.FAILOVER_NOTICE = "자동 장애 전환: ${name} 설정 유지. 예비 서버를 빼기 전에 중단해 배포 전과 같은 상태입니다. (활성 ${state[0]}) 두 서버의 /health 를 확인하세요."
     } else if (state[1] == 'disabled') {
         env.FAILOVER_NOTICE = "⚠️ 자동 장애 전환: ${name} 꺼짐. 활성 서버(${state[0]})가 멈추면 서비스가 중단됩니다. 수동 복구가 필요합니다."
     } else {

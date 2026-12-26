@@ -153,6 +153,7 @@ class SwitchCase(unittest.TestCase):
         self.commands = []
         self.checked = []
         self.revisions = {BLUE: "old", GREEN: "old"}  # 서버에서 실행 중인 버전. None 이면 응답하지 않는다.
+        self.failures = {}  # 헬스 체크가 처음 몇 번 실패할지: {IP: 횟수}
         self.down = {}  # 멈춘 것으로 보일 서버: {이름: 상태}
 
         sw = self.sw
@@ -171,7 +172,7 @@ class SwitchCase(unittest.TestCase):
 
         def check_health(ip, port, attempts=3):
             self.checked.append((ip, port))
-            sw.require(self.revisions[ip] is not None, "헬스 체크 실패")
+            sw.require(self.revisions[ip] is not None and self.failures.get(ip, 0) < attempts, "헬스 체크 실패")
             return {"status": "ok", "revision": self.revisions[ip]}
 
         real_sleep = time.sleep
@@ -374,6 +375,44 @@ class StandbyTest(SwitchCase):
         self.order("standby-off")
         self.expect("", " disabled")
 
+    def test_standby_off_retries_version_check(self):
+        self.order("standby-on")
+        self.failures = {GREEN: 1}
+        self.order("standby-off")
+        self.failures = {}
+        self.order("standby-restore")
+        self.expect("", " backup")
+
+    def test_standby_off_stops_when_version_is_unknown(self):
+        # 버전을 모르는 채로 빼면 배포가 실패했을 때 standby-restore 로 되돌릴 수 없다.
+        self.order("standby-on")
+        self.commands.clear()
+        for ip in (BLUE, GREEN):
+            for unknown in (None, ""):  # 응답 없음, revision 이 없는 구버전
+                with self.subTest(ip=ip, unknown=unknown):
+                    self.revisions = {BLUE: "old", GREEN: "old", ip: unknown}
+                    with self.assertRaisesRegex(self.sw.SwitchError, "버전을 확인하지 못해"):
+                        self.order("standby-off")
+                    self.expect("", " backup")
+        self.assertEqual(self.commands, [], "HAProxy 설정을 건드리지 않아야 함")
+
+    def test_standby_off_with_unknown_version_when_allowed(self):
+        self.order("standby-on")
+        self.revisions[GREEN] = None
+        self.order("standby-off", None, "--allow-unknown-revision")
+        self.expect("", " disabled")
+        self.order("standby-off")  # 이미 빠져 있으면 버전을 확인하지 않고 끝난다.
+        with self.assertRaises(self.sw.SwitchError):
+            self.order("standby-restore")
+        self.expect("", " disabled")
+
+    def test_allow_unknown_version_still_requires_active_up(self):
+        self.order("standby-on")
+        self.down = {"Order-01": "DOWN"}
+        with self.assertRaisesRegex(self.sw.SwitchError, "활성 서버가 UP 상태가 아니라"):
+            self.order("standby-off", None, "--allow-unknown-revision")
+        self.expect("", " backup")
+
     def test_restore_when_nothing_changed(self):
         self.start_deploy()
         self.order("standby-restore")
@@ -437,6 +476,7 @@ class StandbyTest(SwitchCase):
     def test_rejects_wrong_arguments_before_reading_config(self):
         base = ["--service", "order", "--backend", "order-server", "--port", "8004", "--action", "switch"]
         cases = {
+            "다른 동작에 버전 확인 생략": ([*base, "--target", GREEN, "--allow-unknown-revision"], "standby-off 에서만"),
             "다른 서비스의 포트": ([*base[:5], "8000", *base[6:], "--target", GREEN], "서비스의 값이 아닙니다"),
             "다른 서비스의 백엔드": ([*base[:3], "fastapi-server", *base[4:], "--target", GREEN], "서비스의 값이 아닙니다"),
             "대상 없음": (base, "--target"),

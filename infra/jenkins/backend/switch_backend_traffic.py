@@ -3,14 +3,15 @@
 
 사용법:
     python3 switch_backend_traffic.py --service <이름> --backend <HAProxy 백엔드> --port <포트>
-        --action <동작> [--target <서버 IP>] [--dry-run]
+        --action <동작> [--target <서버 IP>] [--allow-unknown-revision] [--dry-run]
 
 --service, --backend, --port 는 SERVICES 표의 한 줄과 모두 같아야 한다. 다르면 설정을 읽기 전에 중단한다.
 
 동작(--action):
     switch       --target 서버를 활성으로, 다른 서버를 disabled 로 바꾼다. 이미 활성이면 상태만 확인한다.
     standby-off  예비 서버를 disabled 로 바꾼다. 배포 중인 서버가 요청을 받지 않게 할 때 쓴다.
-                 바꾸기 전에 활성 서버와 두 서버의 버전을 기록한다.
+                 바꾸기 전에 활성 서버와 두 서버의 버전을 기록한다. 버전을 확인하지 못하면 바꾸지 않고 실패한다.
+                 예비 서버가 고장 났거나 revision 이 없는 구버전이면 사람이 --allow-unknown-revision 으로 실행한다.
     standby-on   예비 서버를 backup 으로 바꾼다. 활성 서버가 멈추면 자동으로 이어받는다.
                  두 서버의 /health 가 같은 버전(revision)을 알려 줄 때만 바꾼다.
     standby-restore  배포가 실패했을 때 쓴다. standby-off 때 기록한 활성 서버와 버전이 그대로일 때만
@@ -186,12 +187,12 @@ def check_health(ip, port, attempts=3):
     raise SwitchError(f"대상 서버 헬스 체크 실패: {url}")
 
 
-def read_revisions(service, attempts=3):
+def read_revisions(service):
     """두 서버에서 실행 중인 버전. 확인하지 못한 서버는 None."""
     revisions = {}
     for ip in service.servers:
         try:
-            revisions[ip] = check_health(ip, service.port, attempts).get("revision")
+            revisions[ip] = check_health(ip, service.port).get("revision")
         except SwitchError as error:
             log(str(error))
             revisions[ip] = None
@@ -285,6 +286,7 @@ def parse_args(argv):
     parser.add_argument("--port", required=True, type=int)
     parser.add_argument("--action", required=True, choices=("switch", "standby-off", "standby-on", "standby-restore"))
     parser.add_argument("--target")
+    parser.add_argument("--allow-unknown-revision", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     service = SERVICES[args.service]
@@ -294,6 +296,8 @@ def parse_args(argv):
         require(args.target in service.servers, f"--target 에 대상 서버 IP를 지정하세요: {sorted(service.servers)}")
     else:
         require(args.target is None, "--target 은 switch 에서만 씁니다.")
+    require(args.action == "standby-off" or not args.allow_unknown_revision,
+            "--allow-unknown-revision 은 standby-off 에서만 씁니다.")
     return args, service
 
 
@@ -351,6 +355,11 @@ def main(argv=None):
         if wanted is None:
             return
         previous = {ip: state for ip, (_, _, state) in servers.items()}
+        if args.action == "standby-off":
+            # 버전을 모르는 채로 빼면 배포가 실패했을 때 standby-restore 로 되돌릴 수 없다.
+            revisions = read_revisions(service)
+            require(all(revisions.values()) or args.allow_unknown_revision,
+                    f"두 서버의 버전을 확인하지 못해 예비 서버를 빼지 않습니다: {revisions}")
 
         candidate = build_candidate(lines, servers, wanted)
         _, new_servers, _ = parse_servers(candidate, service)
@@ -372,7 +381,7 @@ def main(argv=None):
                 return
 
             if args.action == "standby-off":
-                record.write_text(json.dumps({"active": active, "revisions": read_revisions(service, attempts=1)}))
+                record.write_text(json.dumps({"active": active, "revisions": revisions}))
             require(CFG.read_text() == text, "설정 파일이 다른 작업에 의해 바뀌었습니다. 다시 실행하세요.")
             backup = CFG.with_name(f"{BACKUP_PREFIX}{stamp}.bak")
             shutil.copy2(CFG, backup)
