@@ -309,7 +309,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 | 메서드 | 경로 | 설명 | 응답 |
 | --- | --- | --- | --- |
-| GET | `/health` | HAProxy 헬스 체크 | `{"status": "ok"}` |
+| GET | `/health` | HAProxy 헬스 체크 | `{"status": "ok", "revision": "<실행 중인 커밋, 없으면 null>"}` |
 
 **사용자 — `/api/v1/user`**
 

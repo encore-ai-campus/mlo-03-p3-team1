@@ -14,9 +14,11 @@
 // 필요한 Jenkins 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper
 // 서버 준비: infra/jenkins/backend/setup_backend_server.sh 를 각 서버에서 한 번 실행
 // 배포 후 트래픽 전환 (서비스별 HAProxy 백엔드):
-//   - 한 서버에만 배포: 배포 후 그 서버로 전환 (이미 활성이면 유지)
+//   - 대기 서버에만 배포: 배포 후 그 서버로 전환
+//   - 활성 서버에만 배포: 재시작하는 동안 서비스가 중단되므로 아무것도 바꾸지 않고 실패
 //   - blue와 green 모두 배포: 대기 서버 배포 -> 대기 서버로 전환 -> 기존 활성 서버 배포
 //   - 예비 서버가 backup 이면 배포 전에 disabled 로 바꿔, 배포 중인 서버가 요청을 받지 않게 한다.
+//   - 배포가 실패하면 전환 전이고 두 서버가 기존 버전 그대로일 때만 backup 으로 되돌리고, 결과를 Discord로 알린다.
 //   - autoStandby 가 true 이고 두 서버에 같은 릴리스를 배포했으면 마지막에 예비 서버를 backup 으로 바꾼다.
 
 // 작업 이름별 배포 대상. deploy_backend.sh, switch_backend_traffic.py 가 같은 조합인지 다시 확인한다.
@@ -86,8 +88,60 @@ def withGithubToken(Closure body) {
     return body()
 }
 
+// HAProxy stats 에서 활성 서버(MAINT 와 backup 이 아닌 서버)와 예비 서버 상태를 찾는다.
+// 반환: [blue|green, disabled|backup]. 아직 HAProxy에 연결하지 않은 서비스는 [none, none].
+def readHaproxyState() {
+    return sh(returnStdout: true, script: '''
+        set -eu
+        python3 - <<'STATS'
+import csv
+import os
+import urllib.request
+
+env = os.environ
+backend = env["HAPROXY_BACKEND"]
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+with opener.open(env["HAPROXY_STATS_URL"], timeout=10) as response:
+    rows = [r for r in csv.DictReader(response.read().decode().lstrip("# ").splitlines())
+            if r["svname"] not in ("FRONTEND", "BACKEND")]
+if not rows:
+    raise SystemExit("HAProxy 통계에 서버가 없습니다.")
+servers = {r["svname"]: r for r in rows if r["pxname"] == backend}
+states = {name: r["status"] + (" backup" if r["bck"] == "1" else "") for name, r in servers.items()}
+colors = {env["BLUE_SERVER"]: "blue", env["GREEN_SERVER"]: "green"}
+if not servers and env["DEPLOY_SERVICE"] != "backend":
+    print("none none")
+    raise SystemExit(0)
+if set(servers) != set(colors):
+    raise SystemExit(backend + " 서버 구성이 예상과 다릅니다: " + str(states))
+active = [n for n, r in servers.items() if not r["status"].startswith("MAINT") and r["bck"] != "1"]
+if len(active) != 1:
+    raise SystemExit("활성 서버가 한 대가 아닙니다: " + str(states))
+standby = [r for n, r in servers.items() if n != active[0]][0]
+print(colors[active[0]], "disabled" if standby["status"].startswith("MAINT") else "backup")
+STATS
+    ''').trim().split(' ')
+}
+
+// SSH로 파일을 보내고 명령을 실행한다. 실패하면 여기서 중단한다.
+// sshPublisher 는 실패해도 예외를 내지 않고 빌드 결과만 바꾼다. 결과가 FAILURE 이면 그 뒤의 sshPublisher 는
+// 모두 건너뛰므로, 배포 중 실패는 UNSTABLE 로 두고 직접 중단해 복구 명령을 실행할 수 있게 한다. (빌드는 실패로 끝난다)
+// recovery: 이미 UNSTABLE 인 상태에서 실패를 구분하도록 FAILURE 로 표시한다.
+def publishSsh(String server, transfer, boolean recovery = false) {
+    sshPublisher(
+        failOnError: recovery,
+        continueOnError: false,
+        publishers: [
+            sshPublisherDesc(configName: server, verbose: true, transfers: [transfer])
+        ]
+    )
+    if (!(currentBuild.currentResult in (recovery ? ['SUCCESS', 'UNSTABLE'] : ['SUCCESS']))) {
+        error("SSH 작업 실패: ${server}")
+    }
+}
+
 // 전환 스크립트를 파일로 올리지 않고 heredoc 으로 넘겨 HAProxy 서버(root)에서 실행한다.
-def runHaproxySwitch(String host, String action, String targetIp = '') {
+def runHaproxySwitch(String host, String action, String targetIp = '', boolean recovery = false) {
     waitForSsh(host)
     def switchScript = readFile('infra/jenkins/backend/switch_backend_traffic.py')
     if (switchScript.contains('OMNI_BACKEND_SWITCH')) {
@@ -97,22 +151,49 @@ def runHaproxySwitch(String host, String action, String targetIp = '') {
     if (targetIp) {
         args += " --target '${targetIp}'"
     }
-    sshPublisher(
-        failOnError: true,
-        continueOnError: false,
-        publishers: [
-            sshPublisherDesc(
-                configName: env.HAPROXY_SSH,
-                verbose: true,
-                transfers: [
-                    sshTransfer(
-                        execCommand: "python3 - ${args} <<'OMNI_BACKEND_SWITCH'\n" + switchScript + "\nOMNI_BACKEND_SWITCH\n",
-                        execTimeout: 300000
-                    )
-                ]
-            )
-        ]
-    )
+    publishSsh(env.HAPROXY_SSH, sshTransfer(
+        execCommand: "python3 - ${args} <<'OMNI_BACKEND_SWITCH'\n" + switchScript + "\nOMNI_BACKEND_SWITCH\n",
+        execTimeout: 300000
+    ), recovery)
+}
+
+// 배포가 실패·중단됐을 때 자동 장애 전환을 배포 전 상태로 되돌리고, 결과를 Discord 알림에 넣는다.
+// 되돌려도 되는지(전환 전인지, 두 서버가 기존과 같은 버전으로 정상인지)는 전환 스크립트의 standby-restore 가 확인한다.
+def recoverStandby(Map sshHosts) {
+    def restored = false
+    if (env.STANDBY_STATE == 'backup') {
+        try {
+            // 연결이 끊겨도 서버에서는 배포가 계속될 수 있다. 끝난 뒤의 버전을 확인하도록 기다린다.
+            for (target in (env.DEPLOY_STARTED ?: '').split(',')) {
+                if (target) {
+                    waitForSsh(sshHosts[target])
+                    publishSsh(target, sshTransfer(
+                        execCommand: "lock='${env.DEPLOY_ROOT}/.deploy.lock'; [ ! -e \"\$lock\" ] || flock -w 120 \"\$lock\" true",
+                        execTimeout: 150000
+                    ), true)
+                }
+            }
+            runHaproxySwitch(sshHosts[env.HAPROXY_SSH], 'standby-restore', '', true)
+            restored = true
+        } catch (err) {
+            echo "예비 서버를 되돌리지 못했습니다: ${err}"
+        }
+    }
+    def state = ['확인 불가', '확인 불가']
+    try {
+        state = readHaproxyState()
+    } catch (err) {
+        echo "HAProxy 상태를 확인하지 못했습니다: ${err}"
+    }
+    def name = "${env.DEPLOY_SERVICE}(${env.APP_PORT})"
+    if (restored && state[1] == 'backup') {
+        env.FAILOVER_NOTICE = "자동 장애 전환: ${name} 켜짐. 배포 전 상태로 복구했습니다. (활성 ${state[0]})"
+    } else if (state[1] == 'disabled') {
+        env.FAILOVER_NOTICE = "⚠️ 자동 장애 전환: ${name} 꺼짐. 활성 서버(${state[0]})가 멈추면 서비스가 중단됩니다. 수동 복구가 필요합니다."
+    } else {
+        env.FAILOVER_NOTICE = "⚠️ 자동 장애 전환: ${name} 상태를 확신할 수 없습니다. (활성 ${state[0]}, 예비 ${state[1]}) 직접 확인이 필요합니다."
+    }
+    echo env.FAILOVER_NOTICE
 }
 
 // 빌드가 실패·불안정·중단(타임아웃 포함)으로 끝나면 Discord로 알린다.
@@ -126,6 +207,7 @@ def notifyDiscord() {
             withEnv([
                 "NOTIFY_STATUS=${labels[result] ?: result}",
                 "NOTIFY_DETAIL=${currentBuild.description ?: ''}",
+                "NOTIFY_FAILOVER=${env.FAILOVER_NOTICE ?: ''}",
             ]) {
                 sh '''python3 - <<'NOTIFY_DISCORD'
 import json, os, urllib.request
@@ -134,6 +216,7 @@ build_url = env.get("BUILD_URL", "")
 lines = [
     f"🚨 Jenkins 빌드 {env['NOTIFY_STATUS']}: {env.get('JOB_NAME', '')} #{env.get('BUILD_NUMBER', '')}",
     env.get("NOTIFY_DETAIL", "")[:500],
+    env.get("NOTIFY_FAILOVER", ""),
     f"로그: {build_url}console" if build_url else "",
 ]
 body = {"content": "\\n".join(line for line in lines if line), "allowed_mentions": {"parse": []}}
@@ -158,7 +241,8 @@ pipeline {
         timestamps()
         disableConcurrentBuilds()
         skipDefaultCheckout(true)
-        timeout(time: 30, unit: 'MINUTES')
+        // 배포 단계의 제한(30분)보다 길게 둔다. 이 제한에 걸리면 복구할 시간이 1분밖에 없다.
+        timeout(time: 50, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '30'))
     }
 
@@ -377,38 +461,7 @@ PY
             when { expression { return env.DEPLOY_TARGETS ? true : false } }
             steps {
                 script {
-                    // HAProxy stats 에서 활성 서버(MAINT 와 backup 이 아닌 서버)와 예비 서버 상태를 찾는다.
-                    // 출력: "<blue|green> <disabled|backup>". 아직 HAProxy에 연결하지 않은 서비스는 "none none".
-                    def found = sh(returnStdout: true, script: '''
-                        set -eu
-                        python3 - <<'STATS'
-import csv
-import os
-import urllib.request
-
-env = os.environ
-backend = env["HAPROXY_BACKEND"]
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-with opener.open(env["HAPROXY_STATS_URL"], timeout=10) as response:
-    rows = [r for r in csv.DictReader(response.read().decode().lstrip("# ").splitlines())
-            if r["svname"] not in ("FRONTEND", "BACKEND")]
-if not rows:
-    raise SystemExit("HAProxy 통계에 서버가 없습니다.")
-servers = {r["svname"]: r for r in rows if r["pxname"] == backend}
-states = {name: r["status"] + (" backup" if r["bck"] == "1" else "") for name, r in servers.items()}
-colors = {env["BLUE_SERVER"]: "blue", env["GREEN_SERVER"]: "green"}
-if not servers and env["DEPLOY_SERVICE"] != "backend":
-    print("none none")
-    raise SystemExit(0)
-if set(servers) != set(colors):
-    raise SystemExit(backend + " 서버 구성이 예상과 다릅니다: " + str(states))
-active = [n for n, r in servers.items() if not r["status"].startswith("MAINT") and r["bck"] != "1"]
-if len(active) != 1:
-    raise SystemExit("활성 서버가 한 대가 아닙니다: " + str(states))
-standby = [r for n, r in servers.items() if n != active[0]][0]
-print(colors[active[0]], "disabled" if standby["status"].startswith("MAINT") else "backup")
-STATS
-                    ''').trim().split(' ')
+                    def found = readHaproxyState()
                     def activeColor = found[0]
                     if (!(activeColor in ['blue', 'green', 'none'])) {
                         error("활성 서버를 확인하지 못했습니다: ${activeColor}")
@@ -425,6 +478,12 @@ STATS
                         return
                     }
                     def activeTarget = DEPLOY_TARGETS[activeColor]
+                    if (targets.length == 1 && targets[0] == activeTarget) {
+                        // 활성 서버를 재시작하는 동안 요청을 받을 서버가 없다. 아무것도 바꾸기 전에 멈춘다.
+                        def other = activeColor == 'blue' ? 'Green' : 'Blue'
+                        currentBuild.description = "${currentBuild.description} (중단: 활성 서버 단독 배포. ${other} 라벨 추가 필요)"
+                        error("${activeTarget}은(는) 현재 활성 서버라 혼자 배포하면 서비스가 중단됩니다. 머지된 PR에 ${other} 라벨을 추가하고(두 색상 모두) 다시 빌드하세요. 활성 서버만 재시작해야 하면 infra/jenkins/backend/README.md 의 '활성 서버 점검'을 따르세요.")
+                    }
                     def switchTarget = targets[0]
                     def order = [switchTarget]
                     if (targets.length == 2) {
@@ -467,54 +526,50 @@ else
     exec env ${deployEnv} bash "\$src/deploy_backend.sh" "\$release_id"
 fi
 """
-                    if (env.STANDBY_STATE == 'backup') {
-                        stage('예비 서버 제외') {
-                            runHaproxySwitch(SSH_HOSTS[env.HAPROXY_SSH], 'standby-off')
-                        }
-                    }
-                    for (target in env.DEPLOY_ORDER.split(',')) {
-                        stage("배포: ${target}") {
-                            waitForSsh(SSH_HOSTS[target])
-                            sshPublisher(
-                                failOnError: true,
-                                continueOnError: false,
-                                publishers: [
-                                    sshPublisherDesc(
-                                        configName: target,
-                                        verbose: true,
-                                        transfers: [
-                                            sshTransfer(
-                                                sourceFiles: "${env.PACKAGE_DIR}/**",
-                                                removePrefix: env.PACKAGE_DIR,
-                                                remoteDirectory: "${env.REMOTE_DEPLOY_DIR}/incoming/${env.RELEASE_ID}",
-                                                execCommand: remoteCommand,
-                                                execTimeout: 600000
-                                            )
-                                        ]
-                                    )
-                                ]
-                            )
-                        }
-                        if (target != env.SWITCH_TARGET) {
-                            continue
-                        }
-                        stage("트래픽 전환: ${target}") {
-                            if (target == env.ACTIVE_TARGET) {
-                                env.SWITCH_RESULT = "유지 (${target} 이미 활성)"
-                                echo "${target}이(가) 이미 활성 서버라 트래픽 전환을 하지 않습니다."
-                                return
+                    try {
+                        timeout(time: 30, unit: 'MINUTES') {
+                            if (env.STANDBY_STATE == 'backup') {
+                                stage('예비 서버 제외') {
+                                    runHaproxySwitch(SSH_HOSTS[env.HAPROXY_SSH], 'standby-off')
+                                }
                             }
-                            def targetIp = SSH_HOSTS[target]
-                            runHaproxySwitch(SSH_HOSTS[env.HAPROXY_SSH], 'switch', targetIp)
-                            env.SWITCH_RESULT = "${env.ACTIVE_TARGET} -> ${target}(${targetIp}) 전환"
+                            for (target in env.DEPLOY_ORDER.split(',')) {
+                                stage("배포: ${target}") {
+                                    waitForSsh(SSH_HOSTS[target])
+                                    env.DEPLOY_STARTED = env.DEPLOY_STARTED ? "${env.DEPLOY_STARTED},${target}" : target
+                                    publishSsh(target, sshTransfer(
+                                        sourceFiles: "${env.PACKAGE_DIR}/**",
+                                        removePrefix: env.PACKAGE_DIR,
+                                        remoteDirectory: "${env.REMOTE_DEPLOY_DIR}/incoming/${env.RELEASE_ID}",
+                                        execCommand: remoteCommand,
+                                        execTimeout: 600000
+                                    ))
+                                }
+                                if (target != env.SWITCH_TARGET) {
+                                    continue
+                                }
+                                stage("트래픽 전환: ${target}") {
+                                    def targetIp = SSH_HOSTS[target]
+                                    runHaproxySwitch(SSH_HOSTS[env.HAPROXY_SSH], 'switch', targetIp)
+                                    env.SWITCH_RESULT = "${env.ACTIVE_TARGET} -> ${target}(${targetIp}) 전환"
+                                }
+                            }
+                            // 두 서버에 같은 릴리스를 배포했을 때만 예비 서버가 자동으로 이어받게 한다.
+                            if (SERVICES[env.DEPLOY_SERVICE].autoStandby && env.SWITCH_TARGET && env.DEPLOY_ORDER.contains(',')) {
+                                stage('예비 서버 대기') {
+                                    runHaproxySwitch(SSH_HOSTS[env.HAPROXY_SSH], 'standby-on')
+                                    env.SWITCH_RESULT = "${env.SWITCH_RESULT}, 예비 서버 자동 대기"
+                                }
+                            }
                         }
-                    }
-                    // 두 서버에 같은 릴리스를 배포했을 때만 예비 서버가 자동으로 이어받게 한다.
-                    if (SERVICES[env.DEPLOY_SERVICE].autoStandby && env.SWITCH_TARGET && env.DEPLOY_ORDER.contains(',')) {
-                        stage('예비 서버 대기') {
-                            runHaproxySwitch(SSH_HOSTS[env.HAPROXY_SSH], 'standby-on')
-                            env.SWITCH_RESULT = "${env.SWITCH_RESULT}, 예비 서버 자동 대기"
+                    } catch (err) {
+                        // HAProxy에 연결했고 자동 장애 전환을 쓰는 서비스만 확인한다.
+                        if (env.SWITCH_TARGET && (env.STANDBY_STATE == 'backup' || SERVICES[env.DEPLOY_SERVICE].autoStandby)) {
+                            stage('자동 장애 전환 복구') {
+                                recoverStandby(SSH_HOSTS)
+                            }
                         }
+                        throw err
                     }
                 }
             }

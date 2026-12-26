@@ -46,9 +46,10 @@ python3 infra/jenkins/backend/affected_services.py backend/common/stock/ledger.p
 
 | 배포 대상 | 순서와 HAProxy 트래픽 |
 | --- | --- |
-| blue 또는 green 한 대 | 배포 후 그 서버로 전환 (이미 활성이면 유지) |
+| 대기 서버 한 대 | 배포 후 그 서버로 전환 |
+| 활성 서버 한 대 | **배포하지 않고 실패.** 재시작하는 동안 요청을 받을 서버가 없기 때문. 아래 [활성 서버 점검](#활성-서버-점검) 참고 |
 | blue와 green 모두 | ① 대기 서버 배포 → ② 대기 서버로 전환 → ③ 기존 활성 서버 배포 |
-| 배포 실패 | 그 뒤 단계는 진행하지 않음 |
+| 배포 실패·중단 | 그 뒤 배포와 전환은 진행하지 않음. 예비 서버를 뺀 상태였으면 [자동 장애 전환 복구](#배포-실패-시-자동-장애-전환-복구)를 시도 |
 | HAProxy에 백엔드가 아직 없음 (주문·재고 처음 설치) | 배포와 확인만 하고 전환하지 않음 |
 | 예비 서버가 `backup` | 배포 전에 `disabled`로 바꿈 |
 | 주문·재고를 두 서버에 모두 배포 | 마지막에 예비 서버를 `backup`으로 바꿔 장애 때 자동으로 이어받게 함 |
@@ -62,6 +63,31 @@ blue와 green을 함께 배포할 때 예시 (현재 blue 활성):
 2. 트래픽을 green으로 전환. 실패하면 HAProxy 설정을 복구하고 중단합니다. blue는 배포하지 않습니다.
 3. 이제 대기 서버가 된 blue(127)에 배포. 실패하면 blue를 롤백하고 빌드를 실패 처리합니다.
    트래픽은 이미 새 버전인 green에 있으므로 서비스에는 영향이 없습니다.
+
+### 활성 서버 점검
+
+활성 서버 색상만 붙인 PR을 머지하면 빌드가 아무것도 바꾸지 않고 실패합니다. 머지된 PR에 다른 색상 라벨을 추가해 두 색상을 모두 붙이고 다시 빌드합니다.
+
+배포 없이 활성 서버만 재시작해야 할 때는 Jenkins를 쓰지 않고 다음 순서로 합니다. 서버 변경과 트래픽 전환은 먼저 승인을 받습니다.
+
+1. 두 서버의 `/health`에서 `status`가 `ok`이고 `revision`이 같은지 확인합니다. 다르면 두 색상을 모두 붙여 같은 버전으로 배포합니다.
+2. `--action switch`로 예비 서버를 활성으로 바꿉니다. ([HAProxy 트래픽 전환](#haproxy-트래픽-전환))
+3. 이제 요청을 받지 않는 서버를 재시작하고 `/health`를 확인합니다. (예: `sudo systemctl restart omni_order`)
+4. 주문·재고는 `--action standby-on`으로 자동 장애 전환을 다시 켭니다.
+
+예비 서버를 쓸 수 없어 활성 서버를 바로 재시작해야 하면 그동안 서비스가 중단되므로, 시간을 정해 미리 알리고 진행합니다.
+
+### 배포 실패 시 자동 장애 전환 복구
+
+예비 서버를 `disabled`로 바꾼 뒤 배포가 실패하거나 중단되면 다음과 같이 처리합니다.
+
+1. 예비 서버를 빼기 직전에 활성 서버와 두 서버의 버전(`/health`의 `revision`)을 HAProxy 서버에 기록해 둡니다.
+2. 배포를 시작한 서버가 있으면 그 서버의 배포 스크립트가 끝날 때까지 기다립니다. 연결이 끊겨도 서버에서는 계속 실행될 수 있기 때문입니다.
+3. 활성 서버가 그대로이고, 두 서버가 모두 정상이며 기록과 같은 버전이면 `backup`으로 되돌립니다.
+4. 하나라도 다르거나 확인할 수 없으면 `disabled`로 둡니다.
+5. 서비스 이름, 자동 장애 전환이 켜졌는지, 수동 복구가 필요한지를 Discord 알림에 넣습니다.
+
+수동 복구는 두 서버를 같은 버전으로 배포하는 것이 기본입니다. 두 서버의 버전이 이미 같으면 `--action standby-on`을 실행합니다.
 
 라벨은 이모지를 빼고 영문 단어(`backend`, `blue`, `green`)로 판단합니다.
 PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 되지 않습니다.
@@ -104,7 +130,7 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
    - `import app.main` 검사 실패 시 현재 서비스를 그대로 두고 종료
    - `current` 링크 전환 후 `systemctl restart omni_backend`
    - `GET /health` 응답과 8000번 포트를 연 프로세스가 서비스인지 확인 (최대 30초)
-   - `/openapi.json`에 그 서비스의 API가 있는지 확인. `/health`는 모든 앱이 같은 응답을 하기 때문입니다
+   - `/openapi.json`에 그 서비스의 API가 있는지 확인. `/health`로는 어느 앱인지 구분할 수 없기 때문입니다
    - 실패하면 직전 릴리스로 되돌리고 Jenkins 빌드를 실패 처리
    - 성공하면 최근 릴리스 5개만 남기고 정리
 9. 트래픽 전환 대상 서버 배포가 끝나면 Publish Over SSH `mlo-01-haproxy`(root)로 `switch_backend_traffic.py`를 실행합니다.
@@ -159,7 +185,9 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 - `github-api-token` 등록: GitHub에서 fine-grained personal access token을 Repository access **Public repositories (read-only)**로 만들고 추가 권한은 주지 않습니다.
   Jenkins `mlo-01` 폴더의 Credentials에 종류 Secret text, ID `github-api-token`으로 저장합니다. frontend 작업도 같은 토큰을 씁니다.
   토큰이 만료되면 라벨 조회가 401로 실패하므로 새 토큰으로 바꾸거나, 급하면 Credential을 삭제하고 다시 빌드합니다.
-- 빌드가 실패·불안정·중단(30분 타임아웃 포함)으로 끝나면 `post { unsuccessful }`에서 Discord로 알립니다.
+- 배포 단계는 30분, 빌드 전체는 50분으로 제한합니다. 배포가 시간을 넘겨도 자동 장애 전환을 복구할 시간을 남기기 위해서입니다.
+- `sshPublisher`는 실패해도 예외를 내지 않고, 결과가 `FAILURE`면 그 뒤의 `sshPublisher`를 건너뜁니다. 직접 부르지 말고 `publishSsh`를 씁니다.
+- 빌드가 실패·불안정·중단(타임아웃 포함)으로 끝나면 `post { unsuccessful }`에서 Discord로 알립니다.
   webhook URL은 `mlo-01` 폴더 Credential `discord-webhook-url`(Secret text)에서 읽고 저장소에는 두지 않습니다.
   Credential이 없거나 전송에 실패하면 콘솔에 `Discord 알림 전송 실패`만 남기고 빌드 결과는 바꾸지 않습니다.
 - 트래픽 전환은 frontend 작업이 쓰는 Publish Over SSH 서버 `mlo-01-haproxy`(root)를 함께 사용합니다.
@@ -213,8 +241,9 @@ backend fastapi-server
 
 | `--action` | 동작 |
 | --- | --- |
-| `standby-off` | 예비 서버를 `disabled`로 바꿈. 배포 전에 사용 |
-| `standby-on` | 예비 서버의 `/health`를 확인하고 `backup`으로 바꿈. **두 서버의 `REVISION`이 같은지 먼저 확인합니다** |
+| `standby-off` | 활성 서버와 두 서버의 버전을 기록하고 예비 서버를 `disabled`로 바꿈. 배포 전에 사용 |
+| `standby-on` | 두 서버가 정상이고 `/health`의 `revision`이 같을 때만 예비 서버를 `backup`으로 바꿈 |
+| `standby-restore` | `standby-on`과 같지만, 활성 서버와 버전이 `standby-off` 때의 기록과도 같아야 함. 배포 실패 후 Jenkins가 사용 |
 
 HAProxy 서버에서 직접 실행하거나 바뀔 내용만 확인할 수 있습니다. 서비스, 백엔드, 포트는 [배포 서비스](#배포-서비스) 표의 한 줄과 같아야 합니다.
 
@@ -240,10 +269,10 @@ groovy infra/jenkins/backend/tests/test_pipeline.groovy   # Groovy가 있을 때
 `test_pipeline.groovy`는 자동으로 실행하지 않으므로 `Jenkinsfile`을 바꾸면 직접 실행합니다.
 
 - `test_deploy_targets.py`: 값이 빠지거나 섞이면 중단하는지, 네 파일의 값이 같은지, 배포 후 다른 앱이 실행되면 롤백하는지
-- `test_switch_backend_traffic.py`: 전환 설정 생성, 예비 서버 켜기·끄기, frontend 작업과 겹칠 때 대기, 실패 시 복구
+- `test_switch_backend_traffic.py`: 전환 설정 생성, 예비 서버 켜기·끄기·복구, frontend 작업과 겹칠 때 대기, 실패 시 복구
 - `test_active_server.py`: `Jenkinsfile`의 활성 서버 확인
 - `test_affected_services.py`: 영향받는 서비스 계산
-- `test_pipeline.groovy`: 서비스별 배포·전환 순서와 전달하는 값, 라벨 판단, 실패 시 중단
+- `test_pipeline.groovy`: 서비스별 배포·전환 순서와 전달하는 값, 라벨 판단, 활성 서버 단독 배포 차단, 실패 시 중단·복구·알림 문구
 
 ## 배포 후 점검
 
@@ -252,7 +281,7 @@ groovy infra/jenkins/backend/tests/test_pipeline.groovy   # Groovy가 있을 때
 
 | 확인 | 요청 | 정상 |
 | --- | --- | --- |
-| 앱 구동 | `GET /health` (서버에 직접) | 200 |
+| 앱 구동 | `GET /health` (서버에 직접) | 200, `revision`이 배포한 커밋 |
 | Elasticsearch | `GET /api/v1/user/search/storefront/products?q=크림` | 200 |
 | MariaDB | `GET /api/v1/user/search/products?q=크림`, `GET /api/v1/user/products/stock?ids=2` | 200 |
 | MongoDB | `GET /api/v1/user/products/2/stats` | 200, `data.review_board` 있음 |

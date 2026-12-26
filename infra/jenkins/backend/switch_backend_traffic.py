@@ -10,12 +10,15 @@
 동작(--action):
     switch       --target 서버를 활성으로, 다른 서버를 disabled 로 바꾼다. 이미 활성이면 상태만 확인한다.
     standby-off  예비 서버를 disabled 로 바꾼다. 배포 중인 서버가 요청을 받지 않게 할 때 쓴다.
+                 바꾸기 전에 활성 서버와 두 서버의 버전을 기록한다.
     standby-on   예비 서버를 backup 으로 바꾼다. 활성 서버가 멈추면 자동으로 이어받는다.
-                 두 서버가 같은 버전인지는 확인하지 않으므로 부르는 쪽에서 확인해야 한다.
+                 두 서버의 /health 가 같은 버전(revision)을 알려 줄 때만 바꾼다.
+    standby-restore  배포가 실패했을 때 쓴다. standby-off 때 기록한 활성 서버와 버전이 그대로일 때만
+                 standby-on 과 같이 바꾼다. 다르거나 확인할 수 없으면 disabled 로 두고 실패한다.
 
 순서:
     1. haproxy.cfg 에서 활성 서버(disabled, backup 없음)와 예비 서버를 확인한다.
-    2. 요청을 받게 될 서버의 GET /health 를 확인한다. standby-off/on 은 활성 서버가 UP 일 때만 진행한다.
+    2. 요청을 받게 될 서버의 GET /health 를 확인한다. standby-* 는 활성 서버가 UP 일 때만 진행한다.
     3. server 줄의 disabled/backup 표시만 바꾼 설정을 haproxy -c 로 검사하고, 백업 후 적용해 reload 한다.
     4. Runtime API 로 두 서버의 상태를 확인한다. 실패하면 백업으로 되돌린다.
 
@@ -53,6 +56,8 @@ ACTIVE, STANDBY, DISABLED = "active", "backup", "disabled"
 RUNTIME_STATUS = {ACTIVE: "UP", STANDBY: "UP", DISABLED: "MAINT"}
 ADMIN_SOCKET = "/run/haproxy/admin.sock"
 LOCK_FILE = "/run/omni-backend-haproxy.lock"
+# standby-off 직전의 활성 서버와 두 서버 버전. 재부팅하면 없어지고, 없으면 standby-restore 는 실패한다.
+STANDBY_RECORD = "/run/omni-backend-standby-{}.json"
 BACKUP_PREFIX = "haproxy.cfg.omni-backend-"
 KEEP_BACKUPS = 10
 # frontend 작업이 남기는 파일: 점검 시 상태 파일, 전환 시 백업 파일(haproxy.cfg.omni-<생성 시각 ns>.bak)
@@ -166,6 +171,7 @@ def runtime_states(service):
 
 
 def check_health(ip, port, attempts=3):
+    """정상이면 /health 응답을 돌려준다."""
     url = f"http://{ip}:{port}/health"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     for attempt in range(1, attempts + 1):
@@ -173,11 +179,36 @@ def check_health(ip, port, attempts=3):
             with opener.open(url, timeout=5) as response:
                 body = json.loads(response.read().decode())
                 if response.status == 200 and body.get("status") == "ok":
-                    return
+                    return body
         except Exception as error:  # noqa: BLE001 - 재시도 후 마지막에 실패 처리
             log(f"{url} 확인 실패 ({attempt}/{attempts}): {error}")
         time.sleep(2)
     raise SwitchError(f"대상 서버 헬스 체크 실패: {url}")
+
+
+def read_revisions(service, attempts=3):
+    """두 서버에서 실행 중인 버전. 확인하지 못한 서버는 None."""
+    revisions = {}
+    for ip in service.servers:
+        try:
+            revisions[ip] = check_health(ip, service.port, attempts).get("revision")
+        except SwitchError as error:
+            log(str(error))
+            revisions[ip] = None
+    log(f"실행 중인 버전: {revisions}")
+    return revisions
+
+
+def require_same_version(args, service, active):
+    revisions = read_revisions(service)
+    require(all(revisions.values()) and len(set(revisions.values())) == 1,
+            f"두 서버가 같은 버전으로 정상인지 확인되지 않아 예비 서버를 켜지 않습니다: {revisions}")
+    if args.action == "standby-restore":
+        record = Path(STANDBY_RECORD.format(args.service))
+        require(record.is_file(), "배포 전 기록이 없어 예비 서버를 켜지 않습니다.")
+        saved = json.loads(record.read_text())
+        now = {"active": active, "revisions": revisions}
+        require(saved == now, f"배포 전과 활성 서버나 버전이 달라 예비 서버를 켜지 않습니다: 배포 전 {saved}, 현재 {now}")
 
 
 def run(*args):
@@ -252,7 +283,7 @@ def parse_args(argv):
     parser.add_argument("--service", required=True, choices=sorted(SERVICES))
     parser.add_argument("--backend", required=True)
     parser.add_argument("--port", required=True, type=int)
-    parser.add_argument("--action", required=True, choices=("switch", "standby-off", "standby-on"))
+    parser.add_argument("--action", required=True, choices=("switch", "standby-off", "standby-on", "standby-restore"))
     parser.add_argument("--target")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
@@ -280,11 +311,14 @@ def plan(args, service, servers, active, states):
         wanted = {active: DISABLED, standby: ACTIVE}
     else:
         wanted = {active: ACTIVE, standby: DISABLED if args.action == "standby-off" else STANDBY}
+        if args.action != "standby-off" or wanted != current:
+            # 활성 서버가 멈춰 예비 서버가 요청을 받고 있을 때 예비 서버를 빼면 서비스가 멈춘다.
+            require(states.get(names[active]) == "UP", f"활성 서버가 UP 상태가 아니라 중단합니다: {states}")
+        if args.action != "standby-off":
+            require_same_version(args, service, active)
         if wanted == current:
             log(f"예비 서버가 이미 {current[standby]} 상태라 바꾸지 않습니다.")
             return None
-        # 활성 서버가 멈춰 예비 서버가 요청을 받고 있을 때 예비 서버를 빼면 서비스가 멈춘다.
-        require(states.get(names[active]) == "UP", f"활성 서버가 UP 상태가 아니라 중단합니다: {states}")
 
     status = RUNTIME_STATUS[current[standby]]
     if wanted[standby] != DISABLED:
@@ -304,6 +338,9 @@ def main(argv=None):
         if not args.dry_run:
             # 기다린 뒤에 설정을 읽어야 frontend 작업이 바꾼 내용 위에서 전환한다.
             wait_for_frontend()
+        record = Path(STANDBY_RECORD.format(args.service))
+        if args.action == "standby-off" and not args.dry_run:
+            record.unlink(missing_ok=True)  # 이전 배포의 기록으로 복구하지 않게 한다.
         text = CFG.read_text()
         lines, servers, active = parse_servers(text, service)
         states = runtime_states(service)
@@ -334,6 +371,8 @@ def main(argv=None):
                 log("--dry-run: 설정을 바꾸지 않고 끝냅니다.")
                 return
 
+            if args.action == "standby-off":
+                record.write_text(json.dumps({"active": active, "revisions": read_revisions(service, attempts=1)}))
             require(CFG.read_text() == text, "설정 파일이 다른 작업에 의해 바뀌었습니다. 다시 실행하세요.")
             backup = CFG.with_name(f"{BACKUP_PREFIX}{stamp}.bak")
             shutil.copy2(CFG, backup)
@@ -357,6 +396,8 @@ def main(argv=None):
             raise
 
         prune_backups()
+        if args.action != "standby-off":
+            record.unlink(missing_ok=True)
         log(f"적용 완료: {service.backend} " + ", ".join(
             f"{service.servers[ip]} {previous[ip]} -> {state}" for ip, state in wanted.items()))
     finally:

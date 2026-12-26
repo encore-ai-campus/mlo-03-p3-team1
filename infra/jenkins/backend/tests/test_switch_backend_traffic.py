@@ -152,11 +152,13 @@ class SwitchCase(unittest.TestCase):
         self.cfg.write_text(SAMPLE_CFG)
         self.commands = []
         self.checked = []
+        self.revisions = {BLUE: "old", GREEN: "old"}  # 서버에서 실행 중인 버전. None 이면 응답하지 않는다.
         self.down = {}  # 멈춘 것으로 보일 서버: {이름: 상태}
 
         sw = self.sw
         sw.CFG = self.cfg
         sw.LOCK_FILE = str(self.run_dir / "omni-backend-haproxy.lock")
+        sw.STANDBY_RECORD = str(self.run_dir / "standby-{}.json")
         sw.FRONTEND_STATE_GLOB = str(self.run_dir / "omni-frontend-*.json")
         sw.FRONTEND_WAIT_SECONDS = 4
         sw.VERIFY_SECONDS = 3
@@ -167,10 +169,15 @@ class SwitchCase(unittest.TestCase):
             return {name: "MAINT" if state == sw.DISABLED else self.down.get(name, "UP")
                     for _, name, state in servers.values()}
 
+        def check_health(ip, port, attempts=3):
+            self.checked.append((ip, port))
+            sw.require(self.revisions[ip] is not None, "헬스 체크 실패")
+            return {"status": "ok", "revision": self.revisions[ip]}
+
         real_sleep = time.sleep
         patches = [
             mock.patch.object(sw, "runtime_states", runtime_states),
-            mock.patch.object(sw, "check_health", lambda ip, port, attempts=3: self.checked.append((ip, port))),
+            mock.patch.object(sw, "check_health", check_health),
             mock.patch.object(sw, "run", lambda *args: self.commands.append(args)),
             mock.patch.object(sw.os, "geteuid", lambda: 0),
             # 대기 간격만 줄인다 (wait_for_frontend 5초, verify_switch 2초)
@@ -317,7 +324,7 @@ class StandbyTest(SwitchCase):
     def test_deploy_cycle(self):
         self.order("standby-on")
         self.expect("", " backup")
-        self.assertEqual(self.checked, [(GREEN, 8004)], "예비 서버를 켜기 전에 그 서비스의 포트를 확인해야 함")
+        self.assertEqual(set(self.checked), {(BLUE, 8004), (GREEN, 8004)}, "두 서버에서 그 서비스의 포트를 확인해야 함")
         self.order("standby-off")
         self.expect("", " disabled")
         self.order("switch", GREEN)
@@ -354,6 +361,61 @@ class StandbyTest(SwitchCase):
             with self.assertRaises(self.sw.SwitchError):
                 self.order("standby-on")
         self.expect("", " disabled")
+
+    def test_standby_on_requires_same_known_version(self):
+        for revisions in ({BLUE: "new", GREEN: "old"}, {BLUE: "", GREEN: ""}, {BLUE: None, GREEN: "old"}):
+            with self.subTest(revisions), self.assertRaisesRegex(self.sw.SwitchError, "같은 버전으로 정상인지"):
+                self.revisions = revisions
+                self.order("standby-on")
+            self.expect("", " disabled")
+
+    def start_deploy(self):
+        self.order("standby-on")
+        self.order("standby-off")
+        self.expect("", " disabled")
+
+    def test_restore_when_nothing_changed(self):
+        self.start_deploy()
+        self.order("standby-restore")
+        self.expect("", " backup")
+        # 이미 켜져 있으면(standby-off 가 설정을 되돌린 경우 등) 그대로 둔다.
+        self.order("standby-off")
+        self.order("standby-on")
+        with self.assertRaisesRegex(self.sw.SwitchError, "기록이 없어"):
+            self.order("standby-restore")
+        self.expect("", " backup")
+
+    def test_restore_refuses_changed_version(self):
+        self.start_deploy()
+        for revisions in ({BLUE: "old", GREEN: "new"}, {BLUE: "new", GREEN: "new"}, {BLUE: "old", GREEN: None}):
+            with self.subTest(revisions), self.assertRaises(self.sw.SwitchError):
+                self.revisions = revisions
+                self.order("standby-restore")
+            self.expect("", " disabled")
+
+    def test_restore_refuses_after_switch(self):
+        self.start_deploy()
+        record = Path(self.sw.STANDBY_RECORD.format("order"))
+        saved = record.read_text()
+        self.order("switch", GREEN)
+        self.assertFalse(record.exists())
+        record.write_text(saved)  # 기록이 남아 있어도 활성 서버가 바뀌었으면 거부한다.
+        with self.assertRaisesRegex(self.sw.SwitchError, "배포 전과 활성 서버나 버전이 달라"):
+            self.order("standby-restore")
+        self.expect(" disabled", "")
+
+    def test_restore_refuses_when_active_is_down(self):
+        self.start_deploy()
+        self.down = {"Order-01": "DOWN"}
+        with self.assertRaisesRegex(self.sw.SwitchError, "활성 서버가 UP 상태가 아니라"):
+            self.order("standby-restore")
+        self.expect("", " disabled")
+
+    def test_old_record_is_not_reused(self):
+        Path(self.sw.STANDBY_RECORD.format("order")).write_text("{}")
+        self.order("standby-off")  # 이미 disabled 라 바꾸지 않는 경우
+        with self.assertRaisesRegex(self.sw.SwitchError, "기록이 없어"):
+            self.order("standby-restore")
 
     def test_restores_when_standby_does_not_come_up(self):
         with mock.patch.object(self.sw, "runtime_states", lambda service: {"Order-01": "UP", "Order-02": "MAINT"}):
