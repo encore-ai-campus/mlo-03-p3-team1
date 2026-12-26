@@ -1,0 +1,41 @@
+# 백엔드 배포 스크립트를 바꾼 PR과 main 푸시에서 테스트를 실행한다.
+# 가짜 서버 명령만 쓰므로 운영 서버 접속 정보나 Secret이 필요 없다. Jenkins도 배포 직전에 같은 테스트를 실행한다.
+# 서비스 의존성 계산이 백엔드 코드를 읽으므로 백엔드 코드를 바꿔도 실행한다.
+name: Deploy script tests
+
+on:
+  pull_request:
+    paths:
+      - "infra/jenkins/**"
+      - "backend/app/**"
+      - "backend/common/**"
+      - "backend/services/**"
+      - ".github/workflows/deploy_script_tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/jenkins/**"
+      - "backend/app/**"
+      - "backend/common/**"
+      - "backend/services/**"
+      - ".github/workflows/deploy_script_tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-script-tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 백엔드 배포 스크립트
+        run: python3 -m unittest discover -s infra/jenkins/backend/tests -v
+      - name: 라벨과 GitHub 토큰
+        run: python3 infra/jenkins/frontend/test_labels.py

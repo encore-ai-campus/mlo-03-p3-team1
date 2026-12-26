@@ -51,6 +51,7 @@
 - Assignees에는 PR 작성자를 지정한다.
 - Labels에는 변경 내용에 맞는 작업 영역 라벨을 모두 지정한다.
 - 배포하는 PR에만 배포 대상 `🔵 Blue` 또는 `🟢 Green` 라벨을 지정한다.
+- 공통 코드(`backend/common`)를 바꾸면 `infra/jenkins/backend/affected_services.py`로 영향받는 서비스를 확인해 PR에 적는다.
 
 ## Safety Rules
 - 사용자 승인 없이 운영 서버를 변경하지 않는다.

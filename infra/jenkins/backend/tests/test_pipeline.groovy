@@ -1,0 +1,169 @@
+// Jenkinsfile 의 배포 순서 테스트. SSH, shell, HTTP 는 실행하지 않는다.
+// 저장소 루트에서 실행: groovy infra/jenkins/backend/tests/test_pipeline.groovy
+def simulate(Map input) {
+    def trace = []
+    def commands = []
+    def env = [BUILD_NUMBER: '42', JOB_BASE_NAME: input.job]
+    def build = [currentResult: 'SUCCESS']
+    def host = null
+    def haproxy = [input.haproxy, input.haproxyAfter]
+    def vars = new Binding([env: env, currentBuild: build, any: 'any'])
+    def enabled = true
+    // Publish Over SSH 처럼 실패해도 예외를 내지 않고 결과만 바꾼다.
+    def step = { String name, Map args ->
+        trace << name
+        if (name == input.abortAt) { throw new IllegalStateException('중단') }
+        if (name in [input.failAt, input.failAlso]) { build.currentResult = args.failOnError ? 'FAILURE' : 'UNSTABLE' }
+    }
+    ['pipeline', 'stages', 'script', 'post', 'success', 'failure'].each { name -> vars[name] = { Closure body -> body() } }
+    ['unsuccessful', 'always'].each { name -> vars[name] = { Closure body -> } }
+    ['agent', 'options', 'triggers'].each { name -> vars[name] = { arg -> } }
+    vars.environment = { Closure body ->
+        body.delegate = env
+        body.resolveStrategy = Closure.DELEGATE_FIRST
+        body()
+    }
+    vars.echo = { arg -> }
+    vars.error = { message -> throw new IllegalStateException(message.toString()) }
+    vars.stage = { name, body -> enabled = true; body() }
+    vars.expression = { body -> body() }
+    vars.when = { body -> enabled = body() }
+    vars.steps = { body -> if (enabled) { body() } }
+    vars.checkout = { arg -> [GIT_COMMIT: 'a' * 40, GIT_PREVIOUS_SUCCESSFUL_COMMIT: 'b' * 40] }
+    vars.string = { args -> args }
+    vars.withCredentials = { list, Closure body -> body() }
+    vars.withEnv = { list, Closure body ->
+        host = list.find { it.startsWith('DEPLOY_HOST=') }?.toString()?.minus('DEPLOY_HOST=')
+        body()
+        host = null
+    }
+    vars.timeout = { Map args, Closure body -> body() }
+    vars.readFile = { arg -> arg instanceof Map ? input.labels : 'SWITCH_SCRIPT' }
+    vars.sh = { arg ->
+        if (host && host == input.unreachable) { throw new IllegalStateException('SSH 접속 불가') }
+        if (!(arg instanceof Map)) { return null }
+        def state = haproxy.remove(0)
+        if (!state) { throw new IllegalStateException('통계 조회 실패') }
+        return state
+    }
+    ['sshTransfer', 'sshPublisherDesc'].each { name -> vars[name] = { Map args -> args } }
+    vars.sshPublisher = { Map args ->
+        if (build.currentResult in ['FAILURE', 'ABORTED']) { return } // 플러그인이 실행하지 않고 건너뛴다
+        def server = args.publishers[0]
+        def transfer = server.transfers[0]
+        commands << transfer.execCommand.toString()
+        if (server.configName == 'mlo-01-haproxy') {
+            def call = (commands[-1] =~ /--service '(\w+)' --backend '([\w-]+)' --port '(\d+)' --action '([\w-]+)'(?: --target '([\d.]+)')?/)[0]
+            step([call[4], call[5]].findAll().join(' '), args)
+            trace[-1] += " ${call[1]} ${call[2]} ${call[3]}"
+        } else if (transfer.execCommand.contains('flock')) {
+            step("wait ${server.configName - 'mlo-01-fastapi-'}", args)
+        } else {
+            step("deploy ${server.configName - 'mlo-01-fastapi-'}", args)
+            trace[-1] += " ${transfer.remoteDirectory}"
+        }
+    }
+    def failure = null
+    try {
+        new GroovyShell(vars).evaluate(new File('infra/jenkins/backend/Jenkinsfile'))
+    } catch (IllegalStateException err) {
+        failure = err.message
+    }
+    return [trace: trace, commands: commands, failure: failure, env: env, build: build,
+            steps: trace.collect { it.split(' ')[0] }, notice: env.FAILOVER_NOTICE ?: '']
+}
+
+def release = '42-aaaaaaa'
+def both = '#1|⚙️ backend order inventory 🔵 blue 🟢 green\n'
+
+// 통합 앱: 지금과 같은 순서이고, 예비 서버를 backup 으로 바꾸지 않는다.
+def result = simulate(job: 'backend', labels: both, haproxy: 'blue disabled')
+assert result.failure == null
+assert result.trace == ["deploy green omni_backend/incoming/${release}", 'switch 192.168.0.128 backend fastapi-server 8000',
+                        "deploy blue omni_backend/incoming/${release}"]*.toString()
+def deploy = result.commands[0]
+assert deploy.contains("DEPLOY_ROOT='/home/test/omni_backend' SERVICE_NAME='omni_backend' APP_PORT='8000' APP_MODULE='app.main:app' bash")
+assert deploy.count("APP_MODULE='app.main:app' bash") == 2 // root 접속과 test 접속 두 경우 모두
+
+// 주문: 예비 서버를 먼저 빼고, 두 서버 배포가 끝나면 다시 대기시킨다.
+result = simulate(job: 'order', labels: both, haproxy: 'green backup')
+assert result.failure == null
+assert result.trace == ['standby-off order order-server 8004', "deploy blue omni_order/incoming/${release}",
+                        'switch 192.168.0.127 order order-server 8004', "deploy green omni_order/incoming/${release}",
+                        'standby-on order order-server 8004']*.toString()
+assert result.commands[1].contains("DEPLOY_ROOT='/home/test/omni_order' SERVICE_NAME='omni_order' APP_PORT='8004' APP_MODULE='services.order.main:app' bash")
+assert !result.commands[1].contains('omni_backend')
+
+// 한 서버만 배포하면 두 서버의 버전이 다르므로 예비 서버는 꺼 둔다.
+result = simulate(job: 'order', labels: '#1|order blue\n', haproxy: 'green backup')
+assert result.steps == ['standby-off', 'deploy', 'switch']
+
+// 활성 서버에만 배포하면 재시작하는 동안 서비스가 중단되므로 아무것도 바꾸지 않고 실패한다.
+[['order', 'blue backup', 'blue', 'Green'], ['order', 'green disabled', 'green', 'Blue'],
+ ['backend', 'blue disabled', 'blue', 'Green']].each { job, haproxy, color, other ->
+    result = simulate(job: job, labels: "#1|${job} ${color}\n".toString(), haproxy: haproxy)
+    assert result.trace.isEmpty() && result.failure.contains("${other} 라벨을 추가")
+    assert result.build.description.contains("${other} 라벨 추가 필요")
+}
+// HAProxy에 연결하기 전의 첫 설치는 한 서버만 배포할 수 있다.
+result = simulate(job: 'inventory', labels: '#1|inventory blue\n', haproxy: 'none none')
+assert result.failure == null && result.steps == ['deploy']
+
+// HAProxy에 연결하기 전에는 배포만 한다.
+result = simulate(job: 'inventory', labels: both, haproxy: 'none none')
+assert result.failure == null
+assert result.trace == ["deploy blue omni_inventory/incoming/${release}", "deploy green omni_inventory/incoming/${release}"]*.toString()
+
+// 실패하면 그 뒤 배포·전환은 하지 않고, 서버의 배포가 끝나기를 기다린 뒤 복구를 시도한다.
+def all = ['standby-off', 'deploy', 'switch', 'deploy']
+[['standby-off', 1, 0], ['deploy blue', 2, 1], ['switch 192.168.0.127', 3, 1], ['deploy green', 4, 2]].each { failAt, count, waits ->
+    result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', failAt: failAt)
+    assert result.failure.startsWith('SSH 작업 실패')
+    assert result.steps == all.take(count) + ['wait'] * waits + ['standby-restore']
+    assert result.notice.contains('order(8004) 켜짐')
+}
+// 예비 서버를 빼지 못하고 중단하면(버전 확인 실패 등) 배포하지 않고, 설정이 배포 전과 같다고 알린다.
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', failAt: 'standby-off', failAlso: 'standby-restore')
+assert result.failure.startsWith('SSH 작업 실패') && result.steps == ['standby-off', 'standby-restore']
+assert result.notice.contains('order(8004) 설정 유지') && !result.notice.contains('확신할 수 없습니다')
+assert !result.commands.any { it.contains('--allow-unknown-revision') } // 사람이 직접 실행할 때만 쓴다
+// 그사이 활성 서버가 바뀌었거나 배포를 시작한 뒤라면 그대로라고 말하지 않는다.
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'blue backup', failAt: 'standby-off', failAlso: 'standby-restore')
+assert result.notice.contains('확신할 수 없습니다')
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', failAt: 'deploy blue', failAlso: 'standby-restore')
+assert result.notice.contains('확신할 수 없습니다')
+// 첫 대상에 SSH로 연결하지 못하면 배포가 시작되지 않았으므로 바로 복구한다.
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', unreachable: '192.168.0.127')
+assert result.failure == 'SSH 접속 불가' && result.steps == ['standby-off', 'standby-restore']
+assert result.notice.contains('order(8004) 켜짐')
+// 빌드를 중단해도 복구한다.
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', abortAt: 'deploy blue')
+assert result.failure == '중단' && result.steps == ['standby-off', 'deploy', 'wait', 'standby-restore']
+
+// 복구하지 못하면 꺼져 있다는 것과 수동 복구가 필요하다는 것을 알린다.
+['standby-restore', 'wait blue'].each { failAlso ->
+    result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green disabled', failAt: 'deploy blue', failAlso: failAlso)
+    assert result.steps.contains('standby-restore') == (failAlso == 'standby-restore')
+    assert result.notice.contains('order(8004) 꺼짐') && result.notice.contains('수동 복구가 필요')
+}
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', failAt: 'deploy blue')
+assert result.notice.contains('확신할 수 없습니다')
+// 배포 전부터 꺼져 있었으면 켜지 않고 알리기만 한다. 자동 전환을 쓰지 않는 통합 앱은 알리지 않는다.
+result = simulate(job: 'order', labels: both, haproxy: 'green disabled', haproxyAfter: 'green disabled', failAt: 'deploy blue')
+assert result.steps == ['deploy'] && result.notice.contains('꺼짐')
+result = simulate(job: 'backend', labels: both, haproxy: 'green disabled', failAt: 'deploy blue')
+assert result.failure && result.steps == ['deploy'] && result.notice == ''
+
+// 서비스 라벨과 색상 라벨이 같은 PR에 있어야 배포한다.
+['#1|backend blue\n', '#1|order\n', '#1|order\n#2|backend blue\n', '#1|border blue\n', ''].each { labels ->
+    result = simulate(job: 'order', labels: labels, haproxy: 'blue disabled')
+    assert result.failure == null && result.trace.isEmpty()
+}
+result = simulate(job: 'backend', labels: '#1|order blue\n', haproxy: 'blue disabled')
+assert result.trace.isEmpty()
+
+// 모르는 작업 이름이면 아무것도 하지 않고 실패한다.
+result = simulate(job: 'backend-copy', labels: both, haproxy: 'blue disabled')
+assert result.failure.contains('알 수 없는 작업 이름') && result.trace.isEmpty()
+
+println '백엔드 파이프라인 테스트 통과'

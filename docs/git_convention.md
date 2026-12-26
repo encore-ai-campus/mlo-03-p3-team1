@@ -129,6 +129,7 @@ PR에는 변경 내용에 맞는 작업 영역 라벨을 모두 지정한다. �
 | `🔵 Blue` | 무중단 배포의 Blue 환경 |
 | `🟢 Green` | 무중단 배포의 Green 환경 |
 
+- 주문(8004)·재고(8005)를 따로 배포할 때는 `Order`, `Inventory` 라벨을 쓴다. 서버 설치 전까지는 사용하지 않는다([백엔드 Jenkins 배포](../infra/jenkins/backend/README.md)).
 - 프론트엔드 PR은 `🖥️ Frontend`에 바뀐 앱의 라벨(`🛍️ Shop`, `🛠️ Admin`, `🏭 Warehouse`)을 함께 붙인다. 여러 앱을 바꾸면 모두 붙인다.
 - `🛍️ Shop`·`🛠️ Admin`·`🏭 Warehouse`는 프론트엔드 배포 대상도 정한다([프론트엔드 Jenkins 배포](../infra/jenkins/frontend/README.md)).
   - `🖥️ Frontend` + `🛍️ Shop` + `🔵 Blue`/`🟢 Green`: 쇼핑몰만 색상 서버에 배포

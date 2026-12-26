@@ -94,7 +94,7 @@ def operations(target) -> set[str]:
 def test_service_app_has_only_its_apis(name):
     service = import_module(f"services.{name}.main").app
     assert operations(service) == expected(name) | {"GET /health"}
-    assert TestClient(service).get("/health").json() == {"status": "ok"}
+    assert TestClient(service).get("/health").json() == {"status": "ok", "revision": None}
 
 
 def test_combined_app_has_every_api_once():
