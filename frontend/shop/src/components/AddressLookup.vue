@@ -1,5 +1,6 @@
 <script setup>
-import {ref} from 'vue'
+import {onMounted,ref} from 'vue'
+const props=defineProps({autoOpen:{type:Boolean,default:false}})
 const emit=defineEmits(['select'])
 const loading=ref(false), searching=ref(false), failed=ref(false), finder=ref()
 async function findAddress() {
@@ -29,11 +30,11 @@ async function findAddress() {
   } catch {
     if(finder.value===container){
       searching.value=false
-      manual.value=true
       failed.value=true
     }
   } finally { loading.value=false }
 }
+onMounted(()=>{if(props.autoOpen)findAddress()})
 </script>
 <template>
   <button type="button" class="acBtn" @click="searching?searching=false:findAddress()">{{searching?'검색 닫기':'다음 주소 검색'}}</button>

@@ -295,14 +295,23 @@ test('리뷰 쓰기는 배송 완료되고 신청이 없으며 아직 리뷰가 
 test('리뷰를 쓸 수 없으면 실제 이유를 알려준다', async () => {
   const { reviewBlockedReason: reason } = await import('../src/services/account.js')
   const order = (id, extra) => ({ id, stage: 3, items: { 7: 1 }, ...extra })
-  assert.match(reason([], [], 7), /배송이 완료되면/)
+  assert.equal(reason([], [], 7), '구매 이력이 없습니다.')
   assert.match(reason([order(1, { stage: 1 })], [], 7), /배송이 완료되면/)
-  assert.match(reason([order(1, { stage: 0, cancelled: true })], [], 7), /배송이 완료되면/)
+  assert.equal(reason([order(1, { stage: 0, cancelled: true })], [], 7), '구매 이력이 없습니다.')
   for (const claim of ['반품 신청', '교환 완료', '반품 거절']) assert.match(reason([order(1, { claim })], [], 7), /반품·교환을 신청한/)
   // 다른 상품의 신청은 상관없고, 배송을 기다리는 주문이 있으면 배송 완료 안내를 한다.
-  assert.match(reason([order(1, { claim: '반품 신청' })], [], 8), /배송이 완료되면/)
+  assert.equal(reason([order(1, { claim: '반품 신청' })], [], 8), '구매 이력이 없습니다.')
   assert.match(reason([order(2, { stage: 1 }), order(1, { claim: '반품 신청' })], [], 7), /배송이 완료되면/)
   assert.match(reason([order(1)], [{ order: 1, id: 7 }], 7), /이미 리뷰를/)
+})
+
+test('신규 가입과 비밀번호 변경은 영문·특수문자를 포함한 8자 이상을 받는다', async () => {
+  const { validNewPassword } = await import('../src/services/password.js')
+  assert.equal(validNewPassword('Abc!1234'), true)
+  assert.equal(validNewPassword('Abc!123'), false)
+  assert.equal(validNewPassword('Abcdefgh'), false)
+  assert.equal(validNewPassword('1234567!'), false)
+  assert.equal(validNewPassword('Abc한글1234'), false)
 })
 
 test('상품 상세의 위쪽과 회원 리뷰 영역은 같은 최신 누적 리뷰 수를 쓴다', () => {

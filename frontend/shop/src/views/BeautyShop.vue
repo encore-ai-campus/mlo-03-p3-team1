@@ -412,6 +412,8 @@ function askAbout(p){
 // 상품 상세에서 리뷰 쓰기: 리뷰를 쓸 수 있는 주문의 상세로 옮겨 작성 칸을 연다.
 // 화면을 연 뒤 배송이 끝났을 수 있으므로, 없으면 주문을 새로 받아 한 번 더 확인한다.
 async function writeReview(p){
+  reviewNotice.value=''
+  clearTimeout(reviewNoticeTimer)
   const find=()=>reviewableOrder(orders.value,account.value.reviews,p.id)
   if(user.value && !find()){
     await refresh()
@@ -420,12 +422,22 @@ async function writeReview(p){
   if(!user.value)return go('로그인')
   const order=find()
   if(order)return router.push({path:'/',query:{page:'주문 상세',order,review:p.id}})
-  toast(reviewBlockedReason(orders.value,account.value.reviews,p.id))
+  const reason=reviewBlockedReason(orders.value,account.value.reviews,p.id)
+  if(reason==='구매 이력이 없습니다.'){
+    reviewNotice.value=reason
+    clearTimeout(reviewNoticeTimer)
+    reviewNoticeTimer=setTimeout(()=>{reviewNotice.value=''},3000)
+  }else toast(reason)
 }
+const reviewNotice=ref('')
+let reviewNoticeTimer
+onUnmounted(()=>clearTimeout(reviewNoticeTimer))
 function show(page,p=current.value,value='',hash=''){
   router.push({path:'/',query:{page,id:p.id,lookup:value||undefined,mode:page==="매장 재고 찾기" && panel.value==="상품 상세"?"product":undefined},hash})
 }
 watch(()=>route.fullPath,()=>{
+  reviewNotice.value=''
+  clearTimeout(reviewNoticeTimer)
   const params = Object.fromEntries(Object.entries(route.query).filter(([, value]) => typeof value === 'string'))
   if (params.page === '재입고 알림') {
     router.replace({path:'/',query:{page:'마이페이지'}})
@@ -885,7 +897,7 @@ watch(stockView,view=>{
         </div>
         <ProductDisclosure :info="disclosure" :state="disclosureState" @retry="detailStats(current.id)" />
         <template v-if="disclosureState === 'ready'">
-          <ProductReviews :key="'reviews-'+current.id" :product="current" :summary="stats[current.id]||current" @write="writeReview(current)" />
+          <ProductReviews :key="'reviews-'+current.id" :product="current" :summary="stats[current.id]||current" :notice="reviewNotice" @write="writeReview(current)" />
           <ProductQuestions :key="'questions-'+current.id" :product="current" @ask="askAbout(current)" />
         </template>
         <ProductGuide />
