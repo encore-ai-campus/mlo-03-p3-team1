@@ -327,7 +327,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | GET | `/store-stock/stores` | | 쇼핑몰 매장 목록 (관심·선호 매장 선택과 재고 조회 공통) | - | 매장 목록 |
 | GET | `/store-stock/stores/{store_code}` | | 매장의 상품별 재고 (매장이 없으면 404) | `store_code` | 상품 ID별 수량 |
 | GET | `/store-stock/products/{product_id}` | | 상품의 매장별 재고 | `product_id` | 매장 코드별 수량 |
-| POST | `/auth/signup` | | 회원가입 (201) | `email`, `password`(15~128자) | `null` |
+| POST | `/auth/signup` | | 회원가입 (201) | `email`, `password`(영문·특수문자 포함 8~128자) | `null` |
 | POST | `/auth/login` | | 로그인, 세션 쿠키 발급 (8시간) | `email`, `password` | 회원 정보 |
 | GET | `/auth/session` | | 현재 로그인 회원 조회 | - | 회원 정보 (비로그인은 `null`) |
 | GET | `/auth/orders/search` | 🔒 | 내 주문 검색 | `start`, `end`, `keyword`, `status`, `claims`, `page`, `page_size` | `items`, `total`, `page`, `page_size` |
@@ -335,7 +335,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | POST | `/auth/withdraw` | 🔒 | 회원탈퇴 | `password` | `null` |
 | POST | `/auth/preferences` | 🔒 | 이름·찜·장바구니·배송지·관심 매장·재입고 알림 저장 (매장 ID는 DB 매장 `ST-…`, 없는 매장은 400, 기본 매장은 빠져 있어도 관심 매장에 유지) | `name`, `cart`, `likes`, `favorites`, `alerts`, `addresses` | `revision` |
 | POST | `/auth/profile` | 🔒 | 회원정보 수정 (`preferred_store_id`는 DB 매장 `ST-…`) | `name`, `age`, `gender`, `preferred_store_id` | 회원 정보 |
-| POST | `/auth/password` | 🔒 | 비밀번호 변경 후 전체 로그아웃 | `current`, `new_password` | `null` |
+| POST | `/auth/password` | 🔒 | 비밀번호 변경 후 전체 로그아웃 | `current`, `new_password`(영문·특수문자 포함 8~128자) | `null` |
 | POST | `/auth/checkout` | 🔒 | 장바구니 주문 (배송지 권역 물류센터 한 곳에서 출고, 보낼 센터가 없으면 409) | `address`, `amount`, `method` | 회원 정보 |
 | POST | `/auth/direct-checkout` | 🔒 | 상품 바로 주문 (출고 규칙은 장바구니 주문과 같음) | `direct`(`id`, `quantity`), `address`, `amount`, `method` | 회원 정보 |
 | POST | `/auth/claim` | 🔒 | 주문 취소·반품·교환 신청 | `order`, `action` | 회원 정보 |
