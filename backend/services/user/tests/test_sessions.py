@@ -110,8 +110,12 @@ def test_logout_ends_only_that_session(engine):
 def test_password_change_ends_every_session(engine):
     first, second = login(), login()
     token = first.cookies["omni_session"]
+    rejected = first.post(AUTH + "password", json={
+        "user_id": 5, "revision": 0, "current": PASSWORD, "new_password": "new password 5678"})
+    assert rejected.status_code == 400
+    assert is_logged_in(first) and is_logged_in(second)
     response = first.post(AUTH + "password", json={
-        "user_id": 5, "revision": 0, "current": PASSWORD, "new_password": "brand new password 5678"})
+        "user_id": 5, "revision": 0, "current": PASSWORD, "new_password": "brand new password! 5678"})
     assert response.status_code == 200
     first.cookies.set("omni_session", token)
     assert not is_logged_in(first) and not is_logged_in(second)

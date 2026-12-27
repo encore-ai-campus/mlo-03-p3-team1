@@ -129,7 +129,7 @@ def test_wrong_password_keeps_account_and_cookie():
 
 
 def test_password_change_ends_all_sessions():
-    response, connection = post("password", {**OWNER, "current": PASSWORD, "new_password": "brand new password 5678"})
+    response, connection = post("password", {**OWNER, "current": PASSWORD, "new_password": "brand new password! 5678"})
     assert response.status_code == 200
     assert response.json()["data"] is None and response.json()["message"] == "다시 로그인해 주세요."
     assert connection.ran("DELETE FROM user_sessions WHERE user_id")

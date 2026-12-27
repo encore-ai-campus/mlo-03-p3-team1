@@ -5,7 +5,7 @@ from common.database.dependencies import get_db_engine
 from common.member.http import COOKIE, MemberRoute, token
 from common.response import ApiResponse, ok
 
-from ..schemas.auth import SignupRequest
+from ..schemas.auth import LoginRequest, SignupRequest
 from ..schemas.member import PasswordChange, Preferences, Profile, Withdrawal
 from ..services import member_service
 from ..services.auth_service import signup
@@ -20,7 +20,7 @@ def create_account(body: SignupRequest, engine: Engine = Depends(get_db_engine))
 
 
 @router.post("/login")
-def login(body: SignupRequest, response: Response, old: str = Depends(token),
+def login(body: LoginRequest, response: Response, old: str = Depends(token),
           engine: Engine = Depends(get_db_engine)):
     value, data = member_service.login(engine, old, body)
     response.set_cookie(COOKIE, value, httponly=True, secure=True, samesite="lax",

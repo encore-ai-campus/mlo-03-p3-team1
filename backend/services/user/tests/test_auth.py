@@ -15,8 +15,10 @@ def test_signup():
     try:
         client = TestClient(app)
         path = "/api/v1/user/auth/signup"
-        body = {"email": "Tester@example.com", "password": "temporary test phrase for signup"}
+        body = {"email": "Tester@example.com", "password": "test!1234"}
         assert client.post(path, json={**body, "password": "short"}).status_code == 400
+        assert client.post(path, json={**body, "password": "longpassword123"}).status_code == 400
+        assert client.post(path, json={**body, "password": "1234567!"}).status_code == 400
         assert client.post(path, json={**body, "email": "bad"}).status_code == 422
         result = client.post(path, json=body)
         assert result.status_code == 201 and body["password"] not in result.text
