@@ -122,6 +122,51 @@ def test_password_change_ends_every_session(engine):
     assert not stored_hashes(engine)
 
 
+TOO_SHORT = "비밀번호는 영문과 특수문자를 포함해 8자 이상으로 입력해 주세요."
+TOO_LONG = "비밀번호는 128자 이하로 입력해 주세요."
+MISSING = "비밀번호에 영문과 특수문자를 모두 포함해 주세요."
+
+
+@pytest.mark.parametrize("password, message", [
+    ("a!34567", TOO_SHORT),
+    ("a!345678", None),
+    ("a!" + "1" * 126, None),
+    ("a!" + "1" * 127, TOO_LONG),
+    ("abcdefgh", MISSING),
+    ("1234567!", MISSING),
+])
+def test_signup_and_password_change_share_the_password_rule(engine, password, message):
+    signup = TestClient(app).post(AUTH + "signup", json={"email": "new@example.com", "password": password})
+    change = login().post(AUTH + "password", json={
+        "user_id": 5, "revision": 0, "current": PASSWORD, "new_password": password})
+    if message is None:
+        assert (signup.status_code, change.status_code) == (201, 200)
+        return
+    for response in (signup, change):
+        assert response.status_code == 400
+        assert response.json()["error"] == {"code": "INVALID_REQUEST", "message": message}
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM users")).scalar() == 1
+        assert hasher.verify(conn.execute(text("SELECT password_hash FROM users")).scalar(), PASSWORD)
+
+
+# 배포 README의 최초 설치 점검표와 같은 요청이다.
+@pytest.mark.parametrize("path, body", [
+    ("password", {"user_id": 1, "revision": 0, "current": "x", "new_password": "a!345678"}),
+    ("withdraw", {"password": "x"}),
+    ("profile", {"user_id": 1, "revision": 0, "name": "x"}),
+])
+def test_member_api_tells_missing_login_from_bad_input(engine, path, body):
+    client = TestClient(app)
+    header = {"X-Omni-Request": "1"}
+    no_cookie = client.post(AUTH + path, json=body, headers=header)
+    assert (no_cookie.status_code, no_cookie.json()["error"]["code"]) == (401, "UNAUTHORIZED")
+    bad_input = client.post(AUTH + path, json={}, headers=header)
+    assert (bad_input.status_code, bad_input.json()["error"]["code"]) == (422, "INVALID_INPUT")
+    no_header = client.post(AUTH + path, json=body)
+    assert (no_header.status_code, no_header.json()["error"]["code"]) == (400, "INVALID_REQUEST")
+
+
 def test_login_shows_the_same_order_stage_as_the_session(engine, monkeypatch):
     # 30분마다 한 단계씩 진행하므로 2시간 지난 주문은 배송 완료(3)다. 세션을 먼저 조회하지 않은 로그인 응답도 같아야 한다.
     monkeypatch.setenv("ORDER_STAGE_INTERVAL_SECONDS", "1800")
