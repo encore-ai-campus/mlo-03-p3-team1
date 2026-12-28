@@ -428,11 +428,26 @@ HAProxy에 연결하기 전에 문제가 있으면 `sudo systemctl disable --now
 | --- | --- |
 | `GET /health` | 두 서버의 `revision`이 배포한 커밋과 같음 |
 | `GET /api/v1/user/auth/session` (쿠키 없이) | 응답이 8000과 같음 |
-| 로그인이 필요한 API (쿠키 없이) | 거절 응답이 8000과 같음 |
-| 규칙에 맞지 않는 비밀번호로 `POST /api/v1/user/auth/signup` | 400이고 저장되지 않음. 안내 문구는 `8자 이상`(8000은 다시 배포할 때까지 `8~128자`) |
+| 인증 실패, 입력 오류, 비밀번호 규칙 | 아래 표와 같음 |
 | 8000, 8001, 8003, 8004, 8005의 `GET /health` | 설치 전과 같이 200 |
 | Jenkins 로그 | `HAProxy에 user-server 가 없어 트래픽 전환 없이 배포만 합니다.`가 있고 `트래픽 전환` 단계가 없음 |
 | HAProxy 통계 | `user-server`가 여전히 없고, 다른 서비스의 활성 서버가 배포 전과 같음 |
+
+**거절되는 요청.** 모두 쿠키 없이 보내며 저장되는 것이 없습니다. 경로는 `/api/v1/user/auth/`를 생략했습니다. `X-Omni-Request: 1` 헤더나 본문이 빠지면 로그인 여부를 확인하기 전에 다른 오류가 나오므로, 상태 코드와 오류 코드를 함께 봅니다.
+
+| 확인하는 것 | 요청 | `X-Omni-Request: 1` | 본문 | 정상 |
+| --- | --- | --- | --- | --- |
+| 인증 실패 | `POST password` | 있음 | `{"user_id": 1, "revision": 0, "current": "x", "new_password": "a!345678"}` | 401 `UNAUTHORIZED` |
+| 인증 실패 | `POST withdraw` | 있음 | `{"password": "x"}` | 401 `UNAUTHORIZED` |
+| 인증 실패 | `POST profile` | 있음 | `{"user_id": 1, "revision": 0, "name": "x"}` | 401 `UNAUTHORIZED` |
+| 입력 오류 | `POST password` | 있음 | `{}` | 422 `INVALID_INPUT` |
+| 헤더 누락 | `POST withdraw` | 없음 | `{"password": "x"}` | 400 `INVALID_REQUEST` |
+| 비밀번호 7자 | `POST signup` | 필요 없음 | `{"email": "check@example.com", "password": "a!34567"}` | 400 `INVALID_REQUEST`, `8자 이상` 안내 |
+| 비밀번호 129자 | `POST signup` | 필요 없음 | 위와 같고 비밀번호만 `a!` + 숫자 127개 | 400 `INVALID_REQUEST`, `128자 이하` 안내 |
+| 특수문자 누락 | `POST signup` | 필요 없음 | 위와 같고 비밀번호만 `abcdefgh` | 400 `INVALID_REQUEST`, `모두 포함` 안내 |
+
+8000은 다시 배포할 때까지 비밀번호 문구가 모두 `8~128자`이고, 129자로 가입하면 422 `INVALID_SIGNUP`을 돌려줍니다. 이 차이는 정상이며, 나머지는 8000과 같아야 합니다.
+가입 요청에는 **규칙에 맞는 비밀번호를 보내지 않습니다.** 회원이 실제로 만들어집니다.
 
 운영 DB를 함께 쓰므로 실제 가입, 로그인, 비밀번호 변경, 탈퇴는 이 단계에서 보내지 않습니다.
 HAProxy에 연결하기 전에 문제가 있으면 `sudo systemctl disable --now omni_user`로 끕니다. 요청은 계속 8000이 처리합니다.
