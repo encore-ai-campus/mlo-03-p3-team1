@@ -72,7 +72,7 @@ PR마다 따로 판단하므로 다른 PR의 라벨이 섞이지 않습니다. �
 | `admin/deploy.groovy` | 자동·수동 작업 공용 관리자 파일 해시 생성 및 대기 → 활성 서버 게시 |
 | `warehouse/deploy.groovy`, `warehouse/publish.sh` | 가상 물류센터 해시 목록 생성 및 대기 → 활성 서버 게시 |
 | `warehouse/test_publish.sh` | `bash infra/jenkins/frontend/warehouse/test_publish.sh`로 실행하는 게시·복구 테스트 |
-| `test_pipeline.groovy` | 저장소 루트에서 `groovy infra/jenkins/frontend/test_pipeline.groovy`로 실행하는 Jenkins 단계 모의 테스트 |
+| `test_pipeline.groovy` | 저장소 루트에서 `groovy infra/jenkins/frontend/test_pipeline.groovy`로 실행하는 Jenkins 단계 모의 테스트. 관련 파일을 바꾼 PR에서는 GitHub Actions(`Deploy script tests`)가 자동 실행. `notifyDiscord`와 `withGithubToken`은 백엔드 `Jenkinsfile`도 함께 확인 |
 | `test_check_admin.sh` | `bash infra/jenkins/frontend/test_check_admin.sh`로 실행하는 관리자 구버전 차단 테스트 |
 
 ## 배포 흐름

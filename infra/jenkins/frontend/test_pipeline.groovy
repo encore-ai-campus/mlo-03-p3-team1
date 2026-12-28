@@ -95,6 +95,7 @@ def simulate(String labels, String standby, String failure = '', boolean manual 
 def notify(String file, String result, boolean sendFails = false) {
     def sent = [credentials: null, env: null, script: null, echo: []]
     def vars = new Binding([
+        env: [FAILOVER_NOTICE: '자동 장애 전환 안내'],
         currentBuild: [currentResult: result, description: 'main -> mlo-01-vue-blue']
     ])
     vars.string = { args -> args }
@@ -112,7 +113,9 @@ def notify(String file, String result, boolean sendFails = false) {
 ['infra/jenkins/frontend/Jenkinsfile', 'infra/jenkins/frontend/admin/Jenkinsfile', 'infra/jenkins/backend/Jenkinsfile'].each { file ->
     def sent = notify(file, 'FAILURE')
     assert sent.credentials == [[credentialsId: 'discord-webhook-url', variable: 'DISCORD_WEBHOOK_URL']]
-    assert sent.env == ['NOTIFY_STATUS=실패', 'NOTIFY_DETAIL=main -> mlo-01-vue-blue']
+    // 백엔드는 자동 장애 전환 상태도 함께 알린다.
+    def failover = file.contains('/backend/') ? ['NOTIFY_FAILOVER=자동 장애 전환 안내'] : []
+    assert sent.env == ['NOTIFY_STATUS=실패', 'NOTIFY_DETAIL=main -> mlo-01-vue-blue'] + failover
     // The webhook URL is read inside the shell from the environment, never interpolated into the script.
     assert sent.script.contains('env["DISCORD_WEBHOOK_URL"]') && !sent.script.contains('${')
     assert sent.script.contains('"\\n".join(') && sent.script.contains('"allowed_mentions": {"parse": []}')
