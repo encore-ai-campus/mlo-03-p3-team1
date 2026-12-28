@@ -313,7 +313,8 @@ groovy infra/jenkins/backend/tests/test_pipeline.groovy   # Groovy가 있을 때
 ```
 
 `unittest`는 관련 파일을 바꾼 PR의 GitHub Actions(`Deploy script tests`)와 Jenkins의 `배포 스크립트 테스트` 단계(배포 대상이 있을 때)에서 자동 실행합니다.
-`test_pipeline.groovy`는 자동으로 실행하지 않으므로 `Jenkinsfile`을 바꾸면 직접 실행합니다.
+`test_pipeline.groovy`는 같은 GitHub Actions의 `pipeline` 작업에서 Jenkins와 같은 Groovy 2.4.21로 자동 실행합니다. Jenkins 배포 빌드에서는 실행하지 않습니다.
+Jenkins를 올려 Groovy 버전이 바뀌면 `.github/workflows/deploy_script_tests.yml`의 버전과 SHA-256도 함께 바꿉니다.
 
 - `test_deploy_targets.py`: 값이 빠지거나 섞이면 중단하는지, 네 파일의 값이 같은지, 배포 후 다른 앱이 실행되면 롤백하는지
 - `test_switch_backend_traffic.py`: 전환 설정 생성, 예비 서버 켜기·끄기·복구, frontend 작업과 겹칠 때 대기, 실패 시 복구
