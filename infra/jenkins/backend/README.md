@@ -11,7 +11,7 @@ GitHub PR이 `main`에 머지되면 Jenkins(`192.168.0.251:8080`) 작업이 머�
 | Jenkins 작업 | 라벨 | 폴더·systemd 서비스 | 포트 | 실행 앱 | HAProxy 백엔드 | 상태 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `mlo-01/backend` | `⚙️ Backend` | `omni_backend` | 8000 | `app.main:app` | `fastapi-server` | 운영 중 |
-| `mlo-01/user` | `👤 User` | `omni_user` | 8002 | `services.user.main:app` | `user-server` | 설치 단계. HAProxy 연결 전이라 요청은 8000이 처리 ([설치 점검](#사용자8002-최초-설치-점검)) |
+| `mlo-01/user` | `👤 User` | `omni_user` | 8002 | `services.user.main:app` | `user-server` | 운영 중. 가입, 로그인, 세션, 프로필, 찜·장바구니 저장 등 처리 ([연결 상태](#사용자8002-haproxy-연결-상태)) |
 | `mlo-01/product` | `🏷️ Product` | `omni_product` | 8003 | `services.product.main:app` | `product-server` | 운영 중. 상품 조회, 리뷰·문의 작성, 관리자 상품·문의 처리 ([연결 상태](#상품8003-haproxy-연결-상태)) |
 | `mlo-01/order` | `🧾 Order` | `omni_order` | 8004 | `services.order.main:app` | `order-server` | 운영 중. 결제·취소의 재고 차감과 복원도 처리 ([연결 상태](#주문8004-haproxy-연결-상태)) |
 | `mlo-01/inventory` | `🗃️ Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | 재고 조회·변경 운영 중. 결제·취소의 재고 차감은 주문(8004)이 처리 ([연결 상태](#재고8005-haproxy-연결-상태)) |
@@ -54,9 +54,9 @@ python3 infra/jenkins/backend/affected_services.py backend/common/stock/ledger.p
 | 배포 실패·중단 | 그 뒤 배포와 전환은 진행하지 않음. 예비 서버를 뺀 상태였으면 [자동 장애 전환 복구](#배포-실패-시-자동-장애-전환-복구)를 시도 |
 | HAProxy에 백엔드가 아직 없음 (새 서비스 처음 설치) | 배포와 확인만 하고 전환하지 않음 |
 | 예비 서버가 `backup` | 배포 전에 `disabled`로 바꿈 |
-| 상품·주문·재고를 두 서버에 모두 배포 | 마지막에 예비 서버를 `backup`으로 바꿔 장애 때 자동으로 이어받게 함 |
+| 사용자·상품·주문·재고를 두 서버에 모두 배포 | 마지막에 예비 서버를 `backup`으로 바꿔 장애 때 자동으로 이어받게 함 |
 
-상품(8003), 주문(8004), 재고(8005)는 HAProxy에 연결되어 있으므로 라벨 조합에 따라 다음과 같이 처리합니다. **일반 배포에는 서비스 라벨 + `Blue` + `Green`을 붙입니다.** 아래는 재고 예시이며, `Inventory` 자리에 상품은 `Product`, 주문은 `Order`를 씁니다.
+사용자(8002), 상품(8003), 주문(8004), 재고(8005)는 HAProxy에 연결되어 있으므로 라벨 조합에 따라 다음과 같이 처리합니다. **일반 배포에는 서비스 라벨 + `Blue` + `Green`을 붙입니다.** 아래는 재고 예시이며, `Inventory` 자리에 사용자는 `User`, 상품은 `Product`, 주문은 `Order`를 씁니다.
 
 | 머지된 PR의 라벨 | 결과 |
 | --- | --- |
@@ -420,6 +420,8 @@ HAProxy에 연결하기 전에 문제가 있으면 `sudo systemctl disable --now
 
 ### 사용자(8002) 최초 설치 점검
 
+사용자는 2026-12-28에 #180으로 설치하고 HAProxy에 연결했습니다. **지금은 운영 중이므로 아래의 끄는 명령을 쓰지 않습니다.** 당시 점검 기록입니다.
+
 위 [주문 설치 점검](#주문8004-최초-설치-점검)과 같은 순서로 하고, 이름과 포트만 `user-server`, `omni_user`, 8002로 바꿉니다. HAProxy에 `user-server`가 이미 있으면 배포 PR을 머지하지 않습니다.
 
 배포한 뒤 두 서버의 8002 포트에 직접 요청해 확인합니다.
@@ -451,6 +453,50 @@ HAProxy에 연결하기 전에 문제가 있으면 `sudo systemctl disable --now
 
 운영 DB를 함께 쓰므로 실제 가입, 로그인, 비밀번호 변경, 탈퇴는 이 단계에서 보내지 않습니다.
 HAProxy에 연결하기 전에 문제가 있으면 `sudo systemctl disable --now omni_user`로 끕니다. 요청은 계속 8000이 처리합니다.
+
+### 사용자(8002) HAProxy 연결 상태
+
+2026-12-28에 세션 조회를 먼저, 로그인·가입 등 나머지를 이어서 8002로 연결했습니다. 처음 연결할 때 127을 활성, 128을 예비(`backup`)로 두었고, 이후 활성 서버는 배포할 때마다 바뀔 수 있습니다.
+
+| 주소 (`/api/v1/user/auth/` 생략) | 처리 |
+| --- | --- |
+| `signup`, `login`, `session`, `logout`, `withdraw`, `preferences`, `profile`, `password` | `user-server` (8002) |
+| `review`, `inquiry` | `product-server` (8003) |
+| `checkout`, `direct-checkout`, `claim`, `orders/search` | `order-server` (8004) |
+
+아래 규칙은 `use_backend fastapi-server if is_api`보다 위에 있어야 합니다. `/user/auth/`는 상품·주문도 나눠 쓰므로 앞부분 일치로 보내지 않습니다. **회원 API를 새로 만들면 이 규칙에도 주소를 추가해야 합니다.** 추가하지 않으면 8000으로 갑니다.
+
+```haproxy
+    acl is_user path /api/v1/user/auth/signup /api/v1/user/auth/login /api/v1/user/auth/session /api/v1/user/auth/logout /api/v1/user/auth/withdraw /api/v1/user/auth/preferences /api/v1/user/auth/profile /api/v1/user/auth/password
+    use_backend user-server if is_user
+
+backend user-server
+    mode http
+    option httpchk GET /health
+    http-check expect status 200
+    server User-01 192.168.0.127:8002 check
+    server User-02 192.168.0.128:8002 check backup
+```
+
+- **사용자나 공통 코드를 바꿀 때:** 8000도 함께 배포해야 되돌릴 경로가 유지됩니다.
+- **로그인 세션:** DB에 저장하므로 8000과 8002가 서로의 로그인을 인식합니다. 전환하거나 되돌려도 로그아웃되지 않습니다.
+- **시험하지 않은 것:** 사용자 서버의 장애 전환.
+
+#### 사용자를 8000으로 되돌리기
+
+트래픽 전환이므로 먼저 승인을 받습니다. 배포 직후의 문제라면 이전 버전이 남은 사용자 서버로 전환하는 것(`--service user --action switch`)을 먼저 검토합니다.
+
+1. 지금 요청을 처리하는 사용자 서버와 8000 서버를 HAProxy 통계에서 찾고, 그 서버의 버전을 확인합니다.
+2. **8000이 `e9ff7d7`(#178) 이후 버전인지 확인합니다.** 그 전 버전은 15자 미만 비밀번호로 로그인할 수 없으므로 되돌리지 않습니다.
+3. 두 버전의 사용자 코드와 공통 코드 차이를 봅니다. DB 저장 방식이 다르거나 8000이 현재 DB 구조에서 동작하지 않으면 8000으로 보내지 않습니다.
+
+   ```sh
+   git diff <8000 버전> <8002 버전> -- backend/common backend/services/user backend/sql
+   ```
+
+4. 8000 서버에 직접 요청해 쿠키 없는 `GET /api/v1/user/auth/session`이 200, [설치 점검표](#사용자8002-최초-설치-점검)의 인증 실패 요청이 401인지 확인합니다.
+5. `haproxy.cfg`를 백업하고 위 `acl`과 `use_backend` 2줄만 뺍니다. `sudo haproxy -c -f /etc/haproxy/haproxy.cfg`를 통과하면 `sudo systemctl reload haproxy`를 실행합니다.
+6. 5분 동안 5xx가 없는지 확인하고, 화면에서 로그인과 새로고침을 확인합니다.
 
 ### 상품(8003) HAProxy 연결 상태
 
@@ -505,7 +551,7 @@ backend product-server
 | --- | --- |
 | `/user/auth/checkout`, `/user/auth/direct-checkout`, `/user/auth/claim`, `/user/auth/orders/search` | `order-server` (8004) |
 | `/admin/orders`, `/admin/orders/` 아래 | `order-server` (8004) |
-| 로그인·세션 등 나머지 `/user/auth/` | `fastapi-server` (8000) |
+| 로그인·세션 등 회원 기능 | `user-server` (8002, [연결 상태](#사용자8002-haproxy-연결-상태)) |
 
 아래 규칙도 `use_backend fastapi-server if is_api`보다 위에 있어야 합니다. `/user/auth/`는 사용자·상품 API도 나눠 쓰므로 전체를 보내지 않습니다.
 
@@ -524,7 +570,7 @@ backend order-server
 
 - **주문이나 공통 코드를 바꿀 때:** 8000도 함께 배포해야 되돌릴 경로가 유지됩니다.
 - **결제 중복과 결과를 모를 때:** [결제 결과를 모를 때](#결제-결과를-모를-때)를 따릅니다. 취소는 주문마다 한 번만 처리됩니다.
-- **주문 단계:** 로그인·세션(8000)과 주문(8004)이 모두 시간이 지난 주문의 단계를 저장합니다. `ORDER_STAGE_INTERVAL_SECONDS`를 바꾸면 두 서비스를 모두 재시작합니다.
+- **주문 단계:** 로그인·세션(8002)과 주문(8004)이 모두 시간이 지난 주문의 단계를 저장합니다. `ORDER_STAGE_INTERVAL_SECONDS`를 바꾸면 두 서비스를 모두 재시작합니다.
 
 #### 결제 결과를 모를 때
 
