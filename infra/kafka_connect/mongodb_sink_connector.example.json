@@ -1,0 +1,13 @@
+{
+  "name": "product_cdc_mongodb_sink",
+  "config": {
+    "name": "product_cdc_mongodb_sink",
+    "connector.class": "io.debezium.connector.mongodb.MongoDbSinkConnector",
+    "tasks.max": "1",
+    "topics": "product_cdc",
+    "mongodb.connection.string": "mongodb://<user>:<password>@192.168.0.132:27017/?authSource=admin",
+    "sink.database": "umni",
+    "collection.name.format": "product_cdc",
+    "delete.enabled": "true"
+  }
+}
