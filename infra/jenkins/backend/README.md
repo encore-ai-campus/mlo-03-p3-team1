@@ -12,7 +12,7 @@ GitHub PR이 `main`에 머지되면 Jenkins(`192.168.0.251:8080`) 작업이 머�
 | --- | --- | --- | --- | --- | --- | --- |
 | `mlo-01/backend` | `⚙️ Backend` | `omni_backend` | 8000 | `app.main:app` | `fastapi-server` | 운영 중 |
 | `mlo-01/order` | `Order` | `omni_order` | 8004 | `services.order.main:app` | `order-server` | 서버·작업·라벨 설정 전 |
-| `mlo-01/inventory` | `🗃️ Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | HAProxy 연결 전. 재고 요청은 8000이 처리 |
+| `mlo-01/inventory` | `🗃️ Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | 재고 조회 운영 중. 재고 변경(`/admin/inventory/`)은 8000이 처리 ([연결 상태](#재고8005-haproxy-연결-상태)) |
 
 - 폴더는 모두 `/home/test/` 아래에 있습니다. 검색(8001)은 이 작업으로 배포하지 않습니다.
 - 작업 이름이 표와 다르면 아무것도 하지 않고 실패합니다. 작업을 복사하거나 이름을 바꿀 때 주의합니다.
@@ -50,9 +50,18 @@ python3 infra/jenkins/backend/affected_services.py backend/common/stock/ledger.p
 | 활성 서버 한 대 | **배포하지 않고 실패.** 재시작하는 동안 요청을 받을 서버가 없기 때문. 아래 [활성 서버 점검](#활성-서버-점검) 참고 |
 | blue와 green 모두 | ① 대기 서버 배포 → ② 대기 서버로 전환 → ③ 기존 활성 서버 배포 |
 | 배포 실패·중단 | 그 뒤 배포와 전환은 진행하지 않음. 예비 서버를 뺀 상태였으면 [자동 장애 전환 복구](#배포-실패-시-자동-장애-전환-복구)를 시도 |
-| HAProxy에 백엔드가 아직 없음 (주문·재고 처음 설치) | 배포와 확인만 하고 전환하지 않음 |
+| HAProxy에 백엔드가 아직 없음 (주문 처음 설치) | 배포와 확인만 하고 전환하지 않음 |
 | 예비 서버가 `backup` | 배포 전에 `disabled`로 바꿈 |
 | 주문·재고를 두 서버에 모두 배포 | 마지막에 예비 서버를 `backup`으로 바꿔 장애 때 자동으로 이어받게 함 |
+
+재고(8005)는 HAProxy에 연결되어 있으므로 라벨 조합에 따라 다음과 같이 처리합니다. **일반 배포에는 `Inventory` + `Blue` + `Green`을 붙입니다.**
+
+| 머지된 PR의 라벨 | 결과 |
+| --- | --- |
+| `Inventory`만 | 이 PR로는 배포를 시작하지 않음. 바뀐 코드는 다음 재고 배포에 함께 들어감 |
+| `Inventory` + 활성 서버 색상 | 아무것도 바꾸지 않고 빌드 실패 |
+| `Inventory` + 예비 서버 색상 | 예비 서버에 배포하고 트래픽을 전환. 자동 장애 전환은 꺼진 채로 남음 |
+| `Inventory` + `Blue` + `Green` (권장) | 예비 서버 배포 → 트래픽 전환 → 기존 활성 서버 배포 → 예비 서버를 `backup`으로 바꿔 자동 장애 전환을 켬 |
 
 통합 앱(8000)의 예비 서버는 지금처럼 `disabled`로 둡니다. 팀에서 자동 전환을 정하면 `Jenkinsfile`의 `autoStandby`를 `true`로 바꿉니다.
 한 서버에만 배포하면 두 서버의 버전이 다르므로 예비 서버는 `disabled`로 남습니다. 두 서버를 함께 배포해야 자동 전환이 켜집니다.
@@ -349,40 +358,108 @@ Jenkins를 올려 Groovy 버전이 바뀌면 `.github/workflows/deploy_script_te
 이상이 있으면 이전 서버에 직전 버전이 남아 있으므로, 먼저 [HAProxy 트래픽 전환](#haproxy-트래픽-전환)으로 트래픽을 되돌린 다음 원인을 확인합니다.
 두 서버에 이미 같은 버전을 배포했다면 트래픽을 되돌려도 버전이 바뀌지 않으므로, 아래 수동 롤백으로 직전 릴리스를 실행합니다.
 
-### 주문·재고 최초 설치 점검
+### 주문(8004) 최초 설치 점검
 
-아래는 재고(8005) 기준입니다. 주문은 `order-server`, 8004, `omni_order`로 바꿔 확인합니다.
+주문을 처음 설치할 때 씁니다. **운영 중인 재고(`omni_inventory`)에는 아래 명령을 쓰지 않습니다.**
 
-**배포 PR을 머지하기 전:** HAProxy에 연결되어 있지 않은지 확인합니다. `inventory-server`가 이미 등록되어 있으면 Jenkins가 최초 설치가 아닌 일반 배포로 처리해 활성 서버를 바꿀 수 있으므로 머지하지 않습니다.
+**배포 PR을 머지하기 전:** HAProxy에 연결되어 있지 않은지 확인합니다. `order-server`가 이미 등록되어 있으면 Jenkins가 최초 설치가 아닌 일반 배포로 처리해 활성 서버를 바꿀 수 있으므로 머지하지 않습니다.
 
 ```sh
 # 둘 다 아무것도 출력되지 않아야 한다
-curl -fsS 'http://192.168.0.124:9000/stats;csv' | grep '^inventory-server,'   # 실행 중인 설정
-grep -nE 'inventory-server|:8005' /etc/haproxy/haproxy.cfg                      # HAProxy 서버에서 실행. 아직 적용하지 않은 설정까지 확인
+curl -fsS 'http://192.168.0.124:9000/stats;csv' | grep '^order-server,'   # 실행 중인 설정
+grep -nE 'order-server|:8004' /etc/haproxy/haproxy.cfg                      # HAProxy 서버에서 실행. 아직 적용하지 않은 설정까지 확인
 ```
 
-**배포한 뒤:** 요청을 받지 않는 상태이므로 두 서버의 포트에 직접 요청해 확인합니다.
+**배포한 뒤:** 요청을 받지 않는 상태이므로 두 서버의 8004 포트에 직접 요청해 확인합니다.
 
 | 확인 | 정상 |
 | --- | --- |
 | `GET /health` | 두 서버의 `revision`이 배포한 커밋과 같음 |
-| `GET /api/v1/user/products/stock?ids=2` | 200이고 같은 서버의 8000 응답과 같음 |
-| `GET /api/v1/admin/inventory/movements` (토큰 없이) | 401 |
-| 8000, 8001의 `GET /health` | 설치 전과 같이 200 |
-| Jenkins 로그 | `HAProxy에 inventory-server 가 없어 트래픽 전환 없이 배포만 합니다.`가 있고 `트래픽 전환` 단계가 없음 |
-| HAProxy 통계 | `inventory-server`가 여전히 없고, `fastapi-server`의 활성 서버가 배포 전과 같음 |
+| `GET /api/v1/admin/orders` (토큰 없이) | 401. 503이면 서버에 `ADMIN_API_TOKEN`이 설정되지 않은 것 |
+| `GET /api/v1/user/auth/orders/search` (로그인 없이) | 401 |
+| 8000, 8001, 8005의 `GET /health` | 설치 전과 같이 200 |
+| Jenkins 로그 | `HAProxy에 order-server 가 없어 트래픽 전환 없이 배포만 합니다.`가 있고 `트래픽 전환` 단계가 없음 |
+| HAProxy 통계 | `order-server`가 여전히 없고, `fastapi-server`와 `inventory-server`의 활성 서버가 배포 전과 같음 |
 
-운영 DB를 함께 쓰므로 재고를 바꾸는 요청은 보내지 않습니다.
-처음 설치는 되돌릴 이전 릴리스가 없습니다. 문제가 있으면 `sudo systemctl disable --now omni_inventory`로 끕니다. 재고 요청은 계속 8000이 처리합니다.
+운영 DB를 함께 쓰므로 주문, 취소, 단계 변경처럼 데이터를 바꾸는 요청은 보내지 않습니다.
+**관리자 토큰을 넣은 주문 조회(`GET /admin/orders`)와 로그인한 주문 검색은 조회여도 시간이 지난 주문의 단계를 DB에 저장합니다.** DB 연결까지 확인하려고 쓸 때는 먼저 승인을 받고, 8004와 8000의 `ORDER_STAGE_INTERVAL_SECONDS`가 같은지 확인합니다.
+처음 설치는 되돌릴 이전 릴리스가 없습니다. HAProxy에 연결하기 전이라면 `sudo systemctl disable --now omni_order`로 끕니다. 주문 요청은 계속 8000이 처리합니다.
 
 `disable`은 서버를 재부팅할 때의 자동 시작도 해제합니다. 배포 스크립트는 `restart`만 하므로 다시 배포해도 자동 시작은 켜지지 않습니다.
 다시 배포해 정상인 것을 확인한 뒤, 서비스를 껐던 서버마다 자동 시작을 켭니다.
 
 ```sh
-sudo systemctl enable omni_inventory
-systemctl is-enabled omni_inventory   # enabled
-systemctl is-active omni_inventory    # active
+sudo systemctl enable omni_order
+systemctl is-enabled omni_order   # enabled
+systemctl is-active omni_order    # active
 ```
+
+**재고(8005) 설치 이력:** #165로 처음 설치하고 #167로 다시 배포한 뒤, 2026-12-28에 HAProxy에 연결했습니다. 지금은 운영 중이므로 `omni_inventory`를 끄지 않습니다. 문제가 있으면 아래 [재고 조회를 되돌리기](#재고-조회를-되돌리기)를 따릅니다.
+
+### 재고(8005) HAProxy 연결 상태
+
+2026-12-28에 재고 **조회** 주소를 8005로 연결했습니다. 처음 연결할 때 127을 활성, 128을 예비(`backup`)로 두었고, 이후 활성 서버는 배포할 때마다 바뀔 수 있습니다.
+
+| 주소 (`/api/v1` 생략) | 처리 |
+| --- | --- |
+| `/user/products/stock`, `/user/store-stock/`, `/admin/warehouses/`, `/admin/logistics-network/` | `inventory-server` (8005) |
+| `/admin/inventory/` | `fastapi-server` (8000). 다음 단계에서 연결 |
+| 결제·취소의 재고 차감과 복원 | `fastapi-server` (8000). 주문과 같은 DB 트랜잭션 |
+
+`haproxy.cfg`의 `webserver`에서 아래 규칙은 `use_backend fastapi-server if is_api`보다 위에 있어야 합니다.
+
+```haproxy
+    acl is_inventory path /api/v1/user/products/stock
+    acl is_inventory path_beg /api/v1/user/store-stock/ /api/v1/admin/warehouses/ /api/v1/admin/logistics-network/
+    use_backend inventory-server if is_inventory
+
+backend inventory-server
+    mode http
+    option httpchk GET /health
+    http-check expect status 200
+    server Inventory-01 192.168.0.127:8005 check
+    server Inventory-02 192.168.0.128:8005 check backup
+```
+
+- **재고나 공통 코드를 바꿀 때:** 8000도 함께 배포해야 되돌릴 경로가 유지됩니다.
+- **reload 직후의 `UP 1/3`:** 첫 상태 점검이 끝나기 전의 표시입니다. 이때 전환 스크립트를 실행하면 `활성 서버가 UP 상태가 아니라 중단합니다`로 끝나고 설정은 바뀌지 않습니다. 통계에서 `UP`이 된 것을 확인하고 다시 실행합니다.
+
+#### 재고 조회를 되돌리기
+
+트래픽 전환이므로 먼저 승인을 받습니다. **[설계 7-3장](../../../docs/superpowers/specs/2026-12-24-order-inventory-service-design.md#7-3-8000으로-되돌리기-전-확인)의 조건을 모두 확인했을 때만 8000으로 보냅니다.** 일부 상품의 재고 값이 같아도 두 버전의 재고 계산 규칙은 다를 수 있습니다.
+
+1. HAProxy 통계에서 지금 요청을 처리하는 서버를 찾고, **그 서버의** 버전을 확인합니다. 배포나 장애 전환으로 처리하는 서버가 바뀔 수 있습니다.
+
+   ```sh
+   # 재고(8005)와 통합 앱(8000)의 서버 상태
+   curl -fsS 'http://192.168.0.124:9000/stats;csv' | awk -F, '($1=="inventory-server" || $1=="fastapi-server") && $2!="BACKEND" {print $1, $2, $18, ($20==1 ? "활성" : "예비")}'
+   ```
+
+   - 재고: `활성`이 `UP`이면 그 서버가, `활성`이 `DOWN`이고 `예비`가 `UP`이면 예비 서버가 처리합니다. `Inventory-01`은 127, `Inventory-02`는 128입니다.
+   - 통합 앱: `UP`인 서버가 처리합니다. `MAINT`는 요청을 받지 않는 대기 서버입니다. `Fastapi-01`은 127, `Fastapi-02`는 128입니다.
+
+   ```sh
+   curl -fsS http://<현재 요청을 처리하는 재고 서버 IP>:8005/health
+   curl -fsS http://<현재 요청을 처리하는 8000 서버 IP>:8000/health
+   cat /home/test/omni_backend/current/REVISION   # 8000의 /health에 revision이 없을 때, 그 8000 서버에서 실행
+   ```
+
+2. 두 버전의 공통 코드, 재고 코드, DB 구조 차이를 봅니다. 재고 계산이 다르거나 8000이 현재 DB 구조에서 동작하지 않으면 8000으로 보내지 않습니다.
+
+   ```sh
+   git diff <8000 버전> <8005 버전> -- backend/common backend/services/inventory backend/sql
+   ```
+
+3. 되돌릴 조회 주소를 1번에서 찾은 8000 서버에 직접 요청해 정상 응답과 재고 값을 확인합니다.
+4. 결과에 따라 되돌립니다.
+
+   | 확인 결과 | 방법 |
+   | --- | --- |
+   | 모두 만족 | `haproxy.cfg`를 백업하고 위 `acl`과 `use_backend` 3줄만 뺍니다. `sudo haproxy -c -f /etc/haproxy/haproxy.cfg`를 통과하면 `sudo systemctl reload haproxy`를 실행합니다 |
+   | 하나라도 다르거나 확인할 수 없음. 예비 서버에 이전 버전이 있음 | `--service inventory --action switch`로 이전 버전 서버로 전환합니다 ([HAProxy 트래픽 전환](#haproxy-트래픽-전환)) |
+   | 위와 같지만 두 서버가 이미 같은 새 버전 | `standby-off`로 예비 서버를 뺀 뒤 그 서버를 직전 릴리스로 되돌리고([수동 롤백](#확인-및-수동-롤백)에서 `omni_backend`는 `omni_inventory`, 8000은 8005로 바꿈), `/health`를 확인한 다음 `switch`로 전환합니다 |
+
+5. 복구한 뒤 운영 주소로 다시 확인합니다. 5분 동안 5xx가 없고 재고 값이 맞아야 합니다.
 
 ## 확인 및 수동 롤백
 
