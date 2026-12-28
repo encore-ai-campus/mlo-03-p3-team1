@@ -365,12 +365,15 @@ PY
                 script {
                     // PR마다 따로 판단해서, 서로 다른 PR의 라벨이 섞여 배포되지 않게 한다.
                     def deployPrs = []
+                    def noColorPrs = []
+                    def foundPrs = false
                     def wantBlue = false
                     def wantGreen = false
                     for (line in readFile(file: 'deploy_info.txt', encoding: 'UTF-8').split('\n')) {
                         if (!line.contains('|')) {
                             continue
                         }
+                        foundPrs = true
                         def prNumber = line.substring(0, line.indexOf('|'))
                         def labels = line.substring(line.indexOf('|') + 1)
                         if (!(labels ==~ /.*\b${env.SERVICE_LABEL}\b.*/)) {
@@ -380,6 +383,8 @@ PY
                         def green = labels ==~ /.*\bgreen\b.*/
                         if (blue || green) {
                             deployPrs << prNumber
+                        } else {
+                            noColorPrs << prNumber
                         }
                         wantBlue = wantBlue || blue
                         wantGreen = wantGreen || green
@@ -392,20 +397,29 @@ PY
                     if (wantGreen) {
                         targets << DEPLOY_TARGETS.green
                     }
-                    def prNumbers = deployPrs.join(',')
+                    env.DEPLOY_PRS = deployPrs.join(', ')
 
                     env.DEPLOY_TARGETS = targets.join(',')
                     if (targets) {
                         env.RELEASE_ID = "${env.BUILD_NUMBER}-${env.COMMIT_ID.substring(0, 7)}"
-                        currentBuild.description = "PR ${prNumbers} -> ${targets.join(', ')}"
+                        currentBuild.description = "PR ${env.DEPLOY_PRS} -> ${targets.join(', ')}"
                         echo "배포 대상: ${env.DEPLOY_TARGETS} / 릴리스: ${env.RELEASE_ID}"
+                        // 라벨은 배포를 시작할지만 정한다. 배포할 때는 main 전체를 올리므로 이 PR들의 변경도 함께 배포된다.
+                        if (noColorPrs) {
+                            echo "색상 라벨이 없지만 이번 커밋에 포함된 ${env.SERVICE_LABEL} PR: ${noColorPrs.join(', ')}"
+                        }
                         // 참고용: 이번 커밋들이 영향을 주는 서비스. 이 작업이 배포하지 않는 서비스가 있으면 함께 배포해야 한다.
                         if (env.PREVIOUS_COMMIT) {
                             sh 'PYTHONIOENCODING=utf-8 python3 infra/jenkins/backend/affected_services.py --base "$PREVIOUS_COMMIT" || true'
                         }
                     } else {
-                        currentBuild.description = "PR ${prNumbers ?: '-'} 배포 대상 아님"
-                        echo "${env.SERVICE_LABEL} 라벨과 Blue/Green 라벨이 함께 있는 머지 PR이 없어 배포를 건너뜁니다."
+                        // 배포하지 않아도 빌드는 성공으로 끝나므로, 배포 완료로 오해하지 않게 이유를 빌드 목록에 표시한다.
+                        def reason = "배포 대상 아님 — ${foundPrs ? env.SERVICE_LABEL + ' 라벨 없음' : '머지된 PR 없음'}"
+                        if (noColorPrs) {
+                            reason = "배포 생략 — 색상 라벨 없음 (${noColorPrs.join(', ')})"
+                        }
+                        currentBuild.description = reason
+                        echo "${env.SERVICE_LABEL} 라벨과 Blue/Green 라벨이 함께 있는 머지 PR이 없어 배포를 건너뜁니다. (${reason})"
                     }
                 }
             }
@@ -583,6 +597,7 @@ fi
         success {
             script {
                 if (env.DEPLOY_TARGETS) {
+                    currentBuild.description = "배포 완료: ${env.DEPLOY_ORDER.replace(',', ', ')} (커밋 ${env.COMMIT_ID.substring(0, 7)}, 배포 트리거 ${env.DEPLOY_PRS})"
                     echo "배포 완료: ${env.DEPLOY_ORDER ?: env.DEPLOY_TARGETS} (${env.RELEASE_ID}). 트래픽: ${env.SWITCH_RESULT ?: '-'}"
                 }
             }
