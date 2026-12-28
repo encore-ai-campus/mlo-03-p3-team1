@@ -122,7 +122,7 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 **동작 흐름**
 
 1. 사용자가 브라우저에서 `www.omni.o-r.kr`로 접속합니다.
-2. HAProxy가 웹 요청은 Nginx로, API 요청은 FastAPI로 전달합니다. 검색은 8001, 재고 조회는 8005, 나머지 API는 8000번 포트로 보냅니다.
+2. HAProxy가 웹 요청은 Nginx로, API 요청은 FastAPI로 전달합니다. 검색은 8001, 재고 조회와 입고·조정·이동은 8005, 나머지 API는 8000번 포트로 보냅니다.
 3. HAProxy는 각 FastAPI 서버의 서비스 포트로 `GET /health`를 보내 서버 상태를 확인합니다.
 4. FastAPI 서버는 MariaDB(DB-01)에 접속해 데이터를 읽고 씁니다.
 5. 상품 검색은 설정에 따라 MariaDB 또는 Elasticsearch를 사용합니다. 매장 검색은 MariaDB를 사용합니다.

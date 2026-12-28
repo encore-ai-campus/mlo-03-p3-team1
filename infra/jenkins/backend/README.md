@@ -11,8 +11,8 @@ GitHub PR이 `main`에 머지되면 Jenkins(`192.168.0.251:8080`) 작업이 머�
 | Jenkins 작업 | 라벨 | 폴더·systemd 서비스 | 포트 | 실행 앱 | HAProxy 백엔드 | 상태 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `mlo-01/backend` | `⚙️ Backend` | `omni_backend` | 8000 | `app.main:app` | `fastapi-server` | 운영 중 |
-| `mlo-01/order` | `Order` | `omni_order` | 8004 | `services.order.main:app` | `order-server` | 서버·작업·라벨 설정 전 |
-| `mlo-01/inventory` | `🗃️ Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | 재고 조회 운영 중. 재고 변경(`/admin/inventory/`)은 8000이 처리 ([연결 상태](#재고8005-haproxy-연결-상태)) |
+| `mlo-01/order` | `🧾 Order` | `omni_order` | 8004 | `services.order.main:app` | `order-server` | HAProxy 연결 전. 주문 요청은 8000이 처리 |
+| `mlo-01/inventory` | `🗃️ Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | 재고 조회·변경 운영 중. 결제·취소의 재고 차감은 8000이 처리 ([연결 상태](#재고8005-haproxy-연결-상태)) |
 
 - 폴더는 모두 `/home/test/` 아래에 있습니다. 검색(8001)은 이 작업으로 배포하지 않습니다.
 - 작업 이름이 표와 다르면 아무것도 하지 않고 실패합니다. 작업을 복사하거나 이름을 바꿀 때 주의합니다.
@@ -394,23 +394,22 @@ systemctl is-enabled omni_order   # enabled
 systemctl is-active omni_order    # active
 ```
 
-**재고(8005) 설치 이력:** #165로 처음 설치하고 #167로 다시 배포한 뒤, 2026-12-28에 HAProxy에 연결했습니다. 지금은 운영 중이므로 `omni_inventory`를 끄지 않습니다. 문제가 있으면 아래 [재고 조회를 되돌리기](#재고-조회를-되돌리기)를 따릅니다.
+**재고(8005) 설치 이력:** #165로 처음 설치하고 #167로 다시 배포한 뒤, 2026-12-28에 HAProxy에 연결했습니다. 지금은 운영 중이므로 `omni_inventory`를 끄지 않습니다. 문제가 있으면 아래 [재고를 8000으로 되돌리기](#재고를-8000으로-되돌리기)를 따릅니다.
 
 ### 재고(8005) HAProxy 연결 상태
 
-2026-12-28에 재고 **조회** 주소를 8005로 연결했습니다. 처음 연결할 때 127을 활성, 128을 예비(`backup`)로 두었고, 이후 활성 서버는 배포할 때마다 바뀔 수 있습니다.
+2026-12-28에 재고 조회와 재고 변경 주소를 차례로 8005로 연결했습니다. 처음 연결할 때 127을 활성, 128을 예비(`backup`)로 두었고, 이후 활성 서버는 배포할 때마다 바뀔 수 있습니다.
 
 | 주소 (`/api/v1` 생략) | 처리 |
 | --- | --- |
-| `/user/products/stock`, `/user/store-stock/`, `/admin/warehouses/`, `/admin/logistics-network/` | `inventory-server` (8005) |
-| `/admin/inventory/` | `fastapi-server` (8000). 다음 단계에서 연결 |
+| `/user/products/stock`, `/user/store-stock/`, `/admin/warehouses/`, `/admin/logistics-network/`, `/admin/inventory/` | `inventory-server` (8005) |
 | 결제·취소의 재고 차감과 복원 | `fastapi-server` (8000). 주문과 같은 DB 트랜잭션 |
 
 `haproxy.cfg`의 `webserver`에서 아래 규칙은 `use_backend fastapi-server if is_api`보다 위에 있어야 합니다.
 
 ```haproxy
     acl is_inventory path /api/v1/user/products/stock
-    acl is_inventory path_beg /api/v1/user/store-stock/ /api/v1/admin/warehouses/ /api/v1/admin/logistics-network/
+    acl is_inventory path_beg /api/v1/user/store-stock/ /api/v1/admin/warehouses/ /api/v1/admin/logistics-network/ /api/v1/admin/inventory/
     use_backend inventory-server if is_inventory
 
 backend inventory-server
@@ -422,9 +421,27 @@ backend inventory-server
 ```
 
 - **재고나 공통 코드를 바꿀 때:** 8000도 함께 배포해야 되돌릴 경로가 유지됩니다.
+- **재고 변경 요청의 중복:** 입고·조정·이동 API에는 중복 방지 기능이 없어 같은 요청을 두 번 보내면 두 번 반영됩니다. 502·503·504나 시간 초과로 결과를 모르면 [재고 변경 결과를 모를 때](#재고-변경-결과를-모를-때)를 따릅니다. 같은 이유로 HAProxy에 `retry-on`을 추가하지 않습니다.
+- **활성 서버가 멈췄을 때:** 2026-12-28 시험에서 127의 재고 서비스를 멈추자 약 5초 뒤 128이 이어받았고, 그 사이의 조회 일부가 503으로 실패했습니다.
 - **reload 직후의 `UP 1/3`:** 첫 상태 점검이 끝나기 전의 표시입니다. 이때 전환 스크립트를 실행하면 `활성 서버가 UP 상태가 아니라 중단합니다`로 끝나고 설정은 바뀌지 않습니다. 통계에서 `UP`이 된 것을 확인하고 다시 실행합니다.
 
-#### 재고 조회를 되돌리기
+#### 재고 변경 결과를 모를 때
+
+DB에는 반영됐는데 응답만 받지 못했을 수 있습니다. **반영되지 않은 것이 확실할 때만 다시 보냅니다.**
+
+1. 바로 다시 보내지 않습니다. 보낸 시각, 거점, 상품, 수량, 작업 유형(입고·조정·이동)을 적어 둡니다.
+2. `GET /api/v1/admin/inventory/movements?warehouse_id=<거점>&product_id=<상품>`으로 이력을 찾아 위 항목과 대조합니다. 이력 시각은 UTC라 한국 시각보다 9시간 느립니다. 이동은 보낸 거점과 받은 거점을 모두 확인합니다.
+3. 결과에 따라 처리합니다.
+
+   | 이력 | 처리 |
+   | --- | --- |
+   | 이 요청의 이력이 있음 | 이미 반영됨. 다시 보내지 않음 |
+   | 1분 뒤 다시 조회해도 맞는 이력이 없고, 처리 중이던 요청도 없음 | 반영되지 않음. 한 번만 다시 보내고 이력을 확인 |
+   | 비슷한 이력이 있어 구분되지 않거나 확신할 수 없음 | 다시 보내지 않고 재고 담당자에게 확인 |
+
+이력에는 요청 번호와 작업자가 없어 거점·상품·수량이 같은 다른 작업과 구분하지 못할 수 있습니다. 요청 번호로 중복을 막는 기능은 DB 구조를 바꿔야 하므로 별도로 정합니다.
+
+#### 재고를 8000으로 되돌리기
 
 트래픽 전환이므로 먼저 승인을 받습니다. **[설계 7-3장](../../../docs/superpowers/specs/2026-12-24-order-inventory-service-design.md#7-3-8000으로-되돌리기-전-확인)의 조건을 모두 확인했을 때만 8000으로 보냅니다.** 일부 상품의 재고 값이 같아도 두 버전의 재고 계산 규칙은 다를 수 있습니다.
 
@@ -450,7 +467,20 @@ backend inventory-server
    git diff <8000 버전> <8005 버전> -- backend/common backend/services/inventory backend/sql
    ```
 
-3. 되돌릴 조회 주소를 1번에서 찾은 8000 서버에 직접 요청해 정상 응답과 재고 값을 확인합니다.
+3. 되돌릴 조회 주소를 1번에서 찾은 8000 서버에 직접 요청해 정상 응답과 재고 값을 확인합니다. 재고를 바꾸는 요청은 보내지 않습니다.
+
+   관리자 인증도 확인합니다. 요청을 처리하는 8000과 8005가 모두 인증하면 `200`, 인증하지 않으면 `401`이어야 합니다. `503`이면 그 서버에 `ADMIN_API_TOKEN`이 없는 것이고, 인증했는데 `401`이면 토큰이 다른 것입니다. 조회만 하므로 재고는 바뀌지 않습니다.
+
+   ```sh
+   read -rs ADMIN_TOKEN   # 관리자 토큰 입력. 화면과 명령 기록에 남지 않는다
+   for host in http://<8000 서버 IP>:8000 http://<재고 서버 IP>:8005; do
+     url="$host/api/v1/admin/inventory/movements?limit=1"
+     printf 'X-Admin-Token: %s\n' "$ADMIN_TOKEN" | curl -s -o /dev/null -w "$host 인증 %{http_code}\n" -H @- "$url"
+     curl -s -o /dev/null -w "$host 미인증 %{http_code}\n" "$url"
+   done
+   unset ADMIN_TOKEN
+   ```
+
 4. 결과에 따라 되돌립니다.
 
    | 확인 결과 | 방법 |
@@ -459,7 +489,7 @@ backend inventory-server
    | 하나라도 다르거나 확인할 수 없음. 예비 서버에 이전 버전이 있음 | `--service inventory --action switch`로 이전 버전 서버로 전환합니다 ([HAProxy 트래픽 전환](#haproxy-트래픽-전환)) |
    | 위와 같지만 두 서버가 이미 같은 새 버전 | `standby-off`로 예비 서버를 뺀 뒤 그 서버를 직전 릴리스로 되돌리고([수동 롤백](#확인-및-수동-롤백)에서 `omni_backend`는 `omni_inventory`, 8000은 8005로 바꿈), `/health`를 확인한 다음 `switch`로 전환합니다 |
 
-5. 복구한 뒤 운영 주소로 다시 확인합니다. 5분 동안 5xx가 없고 재고 값이 맞아야 합니다.
+5. 복구한 뒤 운영 주소로 다시 확인합니다. 5분 동안 5xx가 없고 재고 값이 맞아야 합니다. 3번의 관리자 인증 확인도 운영 주소로 다시 합니다. 되돌리는 순간에 보낸 입고·조정·이동은 [재고 변경 결과를 모를 때](#재고-변경-결과를-모를-때)에 따라 확인합니다.
 
 ## 확인 및 수동 롤백
 
