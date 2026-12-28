@@ -162,6 +162,23 @@ assert result.failure && result.steps == ['deploy'] && result.notice == ''
 result = simulate(job: 'backend', labels: '#1|order blue\n', haproxy: 'blue disabled')
 assert result.trace.isEmpty()
 
+// 배포하지 않은 이유를 빌드 설명에 남겨, 성공한 빌드를 배포 완료로 오해하지 않게 한다.
+['#1|inventory\n#2|backend blue\n#3|infra inventory\n': '배포 생략 — 색상 라벨 없음 (#1, #3)',
+ '#1|backend blue\n': '배포 대상 아님 — inventory 라벨 없음',
+ '': '배포 대상 아님 — 머지된 PR 없음'].each { labels, description ->
+    result = simulate(job: 'inventory', labels: labels, haproxy: 'none none')
+    assert result.failure == null && result.trace.isEmpty()
+    assert result.build.description == description
+}
+// 배포를 마치면 PR, 배포한 서버(배포한 순서), 커밋을 남긴다.
+result = simulate(job: 'inventory', labels: '#1|inventory\n#2|inventory blue green\n', haproxy: 'none none')
+assert result.build.description == 'PR #2 배포 완료: mlo-01-fastapi-blue, mlo-01-fastapi-green (커밋 aaaaaaa)'
+result = simulate(job: 'backend', labels: both, haproxy: 'blue disabled')
+assert result.build.description == 'PR #1 배포 완료: mlo-01-fastapi-green, mlo-01-fastapi-blue (커밋 aaaaaaa)'
+// 배포에 실패하면 완료라고 적지 않는다.
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', failAt: 'deploy blue')
+assert result.failure && !result.build.description.contains('완료')
+
 // 모르는 작업 이름이면 아무것도 하지 않고 실패한다.
 result = simulate(job: 'backend-copy', labels: both, haproxy: 'blue disabled')
 assert result.failure.contains('알 수 없는 작업 이름') && result.trace.isEmpty()
