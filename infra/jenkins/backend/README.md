@@ -186,7 +186,8 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
    - `import app.main` 검사 실패 시 현재 서비스를 그대로 두고 종료
    - `current` 링크 전환 후 `systemctl restart omni_backend`
    - `GET /health` 응답과 8000번 포트를 연 프로세스가 서비스인지 확인 (최대 30초)
-   - `/openapi.json`에 그 서비스의 API가 있는지 확인. `/health`로는 어느 앱인지 구분할 수 없기 때문입니다
+   - `/health`의 `revision`이 배포한 커밋인지 확인
+   - `/openapi.json`의 주소 목록이 배포한 앱의 목록과 모두 같은지 확인. 통합 앱에는 다른 서비스의 API도 있어, 필요한 주소가 있는지만 보면 어느 앱인지 구분할 수 없기 때문입니다
    - 실패하면 직전 릴리스로 되돌리고 Jenkins 빌드를 실패 처리
    - 성공하면 최근 릴리스 5개만 남기고 정리
 9. 트래픽 전환 대상 서버 배포가 끝나면 Publish Over SSH `mlo-01-haproxy`(root)로 `switch_backend_traffic.py`를 실행합니다.

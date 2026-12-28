@@ -212,5 +212,59 @@ class ConsistencyTest(unittest.TestCase):
                          {name: tuple(service) for name, service in switch.SERVICES.items()})
 
 
+@unittest.skipUnless(BASH, "bash 가 필요합니다.")
+class RunningAppCheckTest(unittest.TestCase):
+    """deploy_backend.sh 의 check_api 를 꺼내 실행한다. curl 과 배포한 앱은 가짜다."""
+
+    USER = ["/health", "/login", "/session"]
+    ALL = USER + ["/checkout"]
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        (self.tmp / "venv/bin").mkdir(parents=True)
+        write_command(self.tmp / "venv/bin/python", f'exec "{Path(sys.executable).as_posix()}" "$@"')
+        write_command(self.tmp / "curl", 'for url; do :; done\ncase "$url" in */health) cat health.json ;; *) cat spec.json ;; esac')
+        (self.tmp / "REVISION").write_text("abc1234\n", encoding="utf-8")
+
+    def check(self, served, deployed=USER, revision="abc1234"):
+        (self.tmp / "fake_app.py").write_text(
+            f"class app:\n    openapi = staticmethod(lambda: {{'paths': dict.fromkeys({deployed!r})}})\n", encoding="utf-8")
+        (self.tmp / "spec.json").write_text(json.dumps({"paths": dict.fromkeys(served, {})}), encoding="utf-8")
+        (self.tmp / "health.json").write_text(f'{{"status":"ok","revision":"{revision}"}}', encoding="utf-8")
+        function = re.search(r"^check_api\(\) \{\n.*?^\}\n", read("deploy_backend.sh"), re.M | re.S).group()
+        script = ('set -Eeuo pipefail\nlog() { echo "$*"; }\nPATH="$PWD:$PATH"\nRELEASE_DIR="$PWD"\nAPP_PORT=8002\n'
+                  'HEALTH_URL=http://127.0.0.1:8002/health\nAPP_MODULE=fake_app:app\nREQUIRED_PATHS=(/login /session)\n'
+                  + function + "if check_api; then exit 0; else exit 1; fi\n")
+        (self.tmp / "check.sh").write_bytes(script.encode("utf-8"))
+        result = subprocess.run([BASH, "check.sh"], cwd=self.tmp, timeout=30, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        return result.returncode, result.stdout.decode("utf-8", "replace")
+
+    def test_same_app_passes(self):
+        code, output = self.check(self.USER)
+        self.assertEqual(code, 0, output)
+
+    def test_integrated_app_on_service_port_fails(self):
+        # 통합 앱에는 필요한 주소가 모두 있어 예전 검사로는 통과했다.
+        code, output = self.check(self.ALL)
+        self.assertEqual(code, 1)
+        self.assertIn("/checkout", output)
+
+    def test_missing_path_fails(self):
+        for served, deployed in ((self.USER, self.ALL), (["/health", "/login"], ["/health", "/login"])):
+            with self.subTest(served=served):
+                self.assertEqual(self.check(served, deployed)[0], 1)
+
+    def test_other_revision_fails(self):
+        code, output = self.check(self.USER, revision="old9999")
+        self.assertEqual(code, 1)
+        self.assertIn("abc1234", output)
+
+    def test_release_without_revision_checks_only_paths(self):
+        (self.tmp / "REVISION").unlink()
+        self.assertEqual(self.check(self.USER, revision="old9999")[0], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

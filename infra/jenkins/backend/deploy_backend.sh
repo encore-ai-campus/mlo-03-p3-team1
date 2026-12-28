@@ -24,7 +24,7 @@ for name in DEPLOY_ROOT SERVICE_NAME APP_PORT APP_MODULE; do
 done
 target="$SERVICE_NAME $DEPLOY_ROOT $APP_PORT $APP_MODULE"
 # 허용 조합. Jenkinsfile, setup_backend_server.sh 의 값과 같아야 한다. (tests/test_deploy_targets.py 에서 확인)
-# REQUIRED_PATHS: 배포 후 API 정의에 있어야 하는 주소. 다른 앱이 실행된 것을 찾아낸다.
+# REQUIRED_PATHS: 배포 후 API 정의에 있어야 하는 주소. 이 서비스의 API가 빠진 채 배포되는 것을 막는다.
 case "$target" in
     "omni_backend /home/test/omni_backend 8000 app.main:app")
         REQUIRED_PATHS=(/api/v1/user/auth/login /api/v1/user/auth/checkout /api/v1/admin/inventory/receipts) ;;
@@ -82,14 +82,29 @@ check_health() {
     return 1
 }
 
-# 실행된 앱의 API 정의에 이 서비스의 주소가 있는지 확인한다. /health 는 모든 앱이 똑같이 응답한다.
+# 방금 배포한 코드의 이 서비스 앱이 실행 중인지 확인한다. /health 의 상태는 모든 앱이 똑같이 응답한다.
+# 통합 앱에는 모든 서비스의 주소가 있으므로 필요한 주소가 있는지만 보지 않고, 배포한 앱의 주소 목록과 전부 비교한다.
 check_api() {
-    local spec path
+    local spec path revision
+    if [[ -s "$RELEASE_DIR/REVISION" ]]; then
+        revision="$(tr -d '[:space:]' <"$RELEASE_DIR/REVISION")"
+        [[ "$(curl -fsS -m 5 "$HEALTH_URL")" == *"\"revision\":\"$revision\""* ]] \
+            || { log "실행 중인 앱의 커밋이 배포한 커밋($revision)과 다릅니다."; return 1; }
+    fi
     spec="$(curl -fsS -m 15 "http://127.0.0.1:${APP_PORT}/openapi.json")" || return 1
     for path in "${REQUIRED_PATHS[@]}"; do
         [[ "$spec" == *"\"$path\""* ]] || { log "API 정의에 $path 가 없습니다."; return 1; }
     done
-    log "API 확인 성공: ${REQUIRED_PATHS[*]}"
+    (cd "$RELEASE_DIR" && ./venv/bin/python -c '
+import json, sys
+from importlib import import_module
+module, name = sys.argv[1].split(":")
+expected = set(getattr(import_module(module), name).openapi()["paths"])
+served = set(json.load(sys.stdin)["paths"])
+if expected != served:
+    sys.exit(f"배포한 앱에 없는 주소: {sorted(served - expected)[:5]}, 실행 중인 앱에 없는 주소: {sorted(expected - served)[:5]}")
+' "$APP_MODULE" <<<"$spec") || { log "실행 중인 앱의 API 목록이 $APP_MODULE 과 다릅니다."; return 1; }
+    log "API 확인 성공: $APP_MODULE 의 주소와 모두 일치"
 }
 
 # 1. 사전 점검
