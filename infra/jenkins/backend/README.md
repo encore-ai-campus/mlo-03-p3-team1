@@ -11,8 +11,8 @@ GitHub PR이 `main`에 머지되면 Jenkins(`192.168.0.251:8080`) 작업이 머�
 | Jenkins 작업 | 라벨 | 폴더·systemd 서비스 | 포트 | 실행 앱 | HAProxy 백엔드 | 상태 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `mlo-01/backend` | `⚙️ Backend` | `omni_backend` | 8000 | `app.main:app` | `fastapi-server` | 운영 중 |
-| `mlo-01/order` | `🧾 Order` | `omni_order` | 8004 | `services.order.main:app` | `order-server` | HAProxy 연결 전. 주문 요청은 8000이 처리 |
-| `mlo-01/inventory` | `🗃️ Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | 재고 조회·변경 운영 중. 결제·취소의 재고 차감은 8000이 처리 ([연결 상태](#재고8005-haproxy-연결-상태)) |
+| `mlo-01/order` | `🧾 Order` | `omni_order` | 8004 | `services.order.main:app` | `order-server` | 운영 중. 결제·취소의 재고 차감과 복원도 처리 ([연결 상태](#주문8004-haproxy-연결-상태)) |
+| `mlo-01/inventory` | `🗃️ Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | 재고 조회·변경 운영 중. 결제·취소의 재고 차감은 주문(8004)이 처리 ([연결 상태](#재고8005-haproxy-연결-상태)) |
 
 - 폴더는 모두 `/home/test/` 아래에 있습니다. 검색(8001)은 이 작업으로 배포하지 않습니다.
 - 작업 이름이 표와 다르면 아무것도 하지 않고 실패합니다. 작업을 복사하거나 이름을 바꿀 때 주의합니다.
@@ -50,11 +50,11 @@ python3 infra/jenkins/backend/affected_services.py backend/common/stock/ledger.p
 | 활성 서버 한 대 | **배포하지 않고 실패.** 재시작하는 동안 요청을 받을 서버가 없기 때문. 아래 [활성 서버 점검](#활성-서버-점검) 참고 |
 | blue와 green 모두 | ① 대기 서버 배포 → ② 대기 서버로 전환 → ③ 기존 활성 서버 배포 |
 | 배포 실패·중단 | 그 뒤 배포와 전환은 진행하지 않음. 예비 서버를 뺀 상태였으면 [자동 장애 전환 복구](#배포-실패-시-자동-장애-전환-복구)를 시도 |
-| HAProxy에 백엔드가 아직 없음 (주문 처음 설치) | 배포와 확인만 하고 전환하지 않음 |
+| HAProxy에 백엔드가 아직 없음 (새 서비스 처음 설치) | 배포와 확인만 하고 전환하지 않음 |
 | 예비 서버가 `backup` | 배포 전에 `disabled`로 바꿈 |
 | 주문·재고를 두 서버에 모두 배포 | 마지막에 예비 서버를 `backup`으로 바꿔 장애 때 자동으로 이어받게 함 |
 
-재고(8005)는 HAProxy에 연결되어 있으므로 라벨 조합에 따라 다음과 같이 처리합니다. **일반 배포에는 `Inventory` + `Blue` + `Green`을 붙입니다.**
+주문(8004)과 재고(8005)는 HAProxy에 연결되어 있으므로 라벨 조합에 따라 다음과 같이 처리합니다. **일반 배포에는 서비스 라벨 + `Blue` + `Green`을 붙입니다.** 아래는 재고 예시이며, 주문은 `Inventory` 자리에 `Order`를 씁니다.
 
 | 머지된 PR의 라벨 | 결과 |
 | --- | --- |
@@ -360,7 +360,7 @@ Jenkins를 올려 Groovy 버전이 바뀌면 `.github/workflows/deploy_script_te
 
 ### 주문(8004) 최초 설치 점검
 
-주문을 처음 설치할 때 씁니다. **운영 중인 재고(`omni_inventory`)에는 아래 명령을 쓰지 않습니다.**
+주문은 2026-12-28에 #171로 설치하고 HAProxy에 연결했습니다. **지금은 운영 중이므로 아래의 끄는 명령을 `omni_order`와 `omni_inventory`에 쓰지 않습니다.** 당시 점검 기록이며, 다른 서비스를 새로 설치할 때 이름과 포트를 바꿔 참고합니다.
 
 **배포 PR을 머지하기 전:** HAProxy에 연결되어 있지 않은지 확인합니다. `order-server`가 이미 등록되어 있으면 Jenkins가 최초 설치가 아닌 일반 배포로 처리해 활성 서버를 바꿀 수 있으므로 머지하지 않습니다.
 
@@ -383,7 +383,7 @@ grep -nE 'order-server|:8004' /etc/haproxy/haproxy.cfg                      # HA
 
 운영 DB를 함께 쓰므로 주문, 취소, 단계 변경처럼 데이터를 바꾸는 요청은 보내지 않습니다.
 **관리자 토큰을 넣은 주문 조회(`GET /admin/orders`)와 로그인한 주문 검색은 조회여도 시간이 지난 주문의 단계를 DB에 저장합니다.** DB 연결까지 확인하려고 쓸 때는 먼저 승인을 받고, 8004와 8000의 `ORDER_STAGE_INTERVAL_SECONDS`가 같은지 확인합니다.
-처음 설치는 되돌릴 이전 릴리스가 없습니다. HAProxy에 연결하기 전이라면 `sudo systemctl disable --now omni_order`로 끕니다. 주문 요청은 계속 8000이 처리합니다.
+처음 설치는 되돌릴 이전 릴리스가 없습니다. HAProxy에 연결하기 전이라면 `sudo systemctl disable --now omni_order`로 끕니다. 요청은 계속 8000이 처리합니다.
 
 `disable`은 서버를 재부팅할 때의 자동 시작도 해제합니다. 배포 스크립트는 `restart`만 하므로 다시 배포해도 자동 시작은 켜지지 않습니다.
 다시 배포해 정상인 것을 확인한 뒤, 서비스를 껐던 서버마다 자동 시작을 켭니다.
@@ -396,6 +396,82 @@ systemctl is-active omni_order    # active
 
 **재고(8005) 설치 이력:** #165로 처음 설치하고 #167로 다시 배포한 뒤, 2026-12-28에 HAProxy에 연결했습니다. 지금은 운영 중이므로 `omni_inventory`를 끄지 않습니다. 문제가 있으면 아래 [재고를 8000으로 되돌리기](#재고를-8000으로-되돌리기)를 따릅니다.
 
+### 주문(8004) HAProxy 연결 상태
+
+2026-12-28에 주문 검색을 먼저, 결제·취소·관리자 주문을 이어서 8004로 연결했습니다. 처음 연결할 때 127을 활성, 128을 예비(`backup`)로 두었고, 이후 활성 서버는 배포할 때마다 바뀔 수 있습니다.
+
+| 주소 (`/api/v1` 생략) | 처리 |
+| --- | --- |
+| `/user/auth/checkout`, `/user/auth/direct-checkout`, `/user/auth/claim`, `/user/auth/orders/search` | `order-server` (8004) |
+| `/admin/orders`, `/admin/orders/` 아래 | `order-server` (8004) |
+| 로그인·세션 등 나머지 `/user/auth/` | `fastapi-server` (8000) |
+
+아래 규칙도 `use_backend fastapi-server if is_api`보다 위에 있어야 합니다. `/user/auth/`는 사용자·상품 API도 나눠 쓰므로 전체를 보내지 않습니다.
+
+```haproxy
+    acl is_order path /api/v1/user/auth/checkout /api/v1/user/auth/direct-checkout /api/v1/user/auth/claim /api/v1/user/auth/orders/search /api/v1/admin/orders
+    acl is_order path_beg /api/v1/admin/orders/
+    use_backend order-server if is_order
+
+backend order-server
+    mode http
+    option httpchk GET /health
+    http-check expect status 200
+    server Order-01 192.168.0.127:8004 check
+    server Order-02 192.168.0.128:8004 check backup
+```
+
+- **주문이나 공통 코드를 바꿀 때:** 8000도 함께 배포해야 되돌릴 경로가 유지됩니다.
+- **결제 중복과 결과를 모를 때:** [결제 결과를 모를 때](#결제-결과를-모를-때)를 따릅니다. 취소는 주문마다 한 번만 처리됩니다.
+- **주문 단계:** 로그인·세션(8000)과 주문(8004)이 모두 시간이 지난 주문의 단계를 저장합니다. `ORDER_STAGE_INTERVAL_SECONDS`를 바꾸면 두 서비스를 모두 재시작합니다.
+
+#### 결제 결과를 모를 때
+
+회원 정보의 `revision`이 일부 중복만 막습니다. 결제 요청마다 붙는 고유 번호는 없습니다.
+
+| 다시 보낸 방법 | 결과 |
+| --- | --- |
+| 첫 결제가 반영된 뒤 같은 `revision`으로 다시 보냄 (새로고침하지 않은 화면) | 409로 거부. 주문이 더 생기지 않음 |
+| 새로고침해 최신 `revision`을 받은 뒤 `바로 주문`으로 다시 결제 | **막지 못함.** 새 주문과 결제가 생기고 재고도 다시 차감됨 |
+
+502·503·504나 시간 초과가 나면 다음과 같이 합니다.
+
+1. 바로 다시 결제하지 않습니다.
+2. 주문 내역에서 결제한 시각, 상품, 수량, 금액이 같은 주문과 그 결제 상태를 확인합니다.
+3. 주문이 있으면 반영된 것이므로 다시 결제하지 않습니다.
+4. 1분 뒤 다시 확인해도 주문이 없고 처리 중이던 요청도 없을 때만 다시 결제합니다.
+5. 확실하지 않으면 재결제를 보류하고 주문·재고 담당자에게 확인합니다.
+
+#### 주문을 8000으로 되돌리기
+
+트래픽 전환이므로 먼저 승인을 받습니다. 배포 직후의 문제라면 8000보다 이전 버전이 남은 주문 서버로 전환하는 것(`--service order --action switch`)을 먼저 검토합니다.
+
+1. 지금 요청을 처리하는 주문 서버와 8000 서버를 찾고, **그 서버의** 버전을 확인합니다. 장애 전환 중이면 예비 서버가 처리할 수 있습니다.
+
+   ```sh
+   # 주문(8004)과 통합 앱(8000)의 서버 상태
+   curl -fsS 'http://192.168.0.124:9000/stats;csv' | awk -F, '($1=="order-server" || $1=="fastapi-server") && $2!="BACKEND" {print $1, $2, $18, ($20==1 ? "활성" : "예비")}'
+   ```
+
+   - 주문: `활성`이 `UP`이면 그 서버가, `활성`이 `DOWN`이고 `예비`가 `UP`이면 예비 서버가 처리합니다. `Order-01`은 127, `Order-02`는 128입니다.
+   - 통합 앱: `UP`인 서버가 처리합니다. `MAINT`는 요청을 받지 않는 대기 서버입니다.
+
+   ```sh
+   curl -fsS http://<현재 요청을 처리하는 주문 서버 IP>:8004/health
+   curl -fsS http://<현재 요청을 처리하는 8000 서버 IP>:8000/health
+   cat /home/test/omni_backend/current/REVISION   # 8000의 /health에 revision이 없을 때, 그 8000 서버에서 실행
+   ```
+
+2. 두 버전의 차이를 봅니다. 주문·재고 규칙이 다르거나 8000이 현재 DB 구조에서 동작하지 않으면 8000으로 보내지 않습니다.
+
+   ```sh
+   git diff <8000 버전> <8004 버전> -- backend/common backend/services/order backend/sql
+   ```
+
+3. 8000 서버에 직접 요청해 로그인 없는 `GET /api/v1/user/auth/orders/search`와 토큰 없는 `GET /api/v1/admin/orders`가 모두 401인지 확인합니다. 토큰을 넣은 주문 조회는 주문 단계를 DB에 저장하므로, 토큰은 [재고의 이력 조회](#재고를-8000으로-되돌리기)로 확인합니다.
+4. `haproxy.cfg`를 백업하고 위 `acl`과 `use_backend` 3줄만 뺍니다. `sudo haproxy -c -f /etc/haproxy/haproxy.cfg`를 통과하면 `sudo systemctl reload haproxy`를 실행합니다.
+5. 5분 동안 5xx가 없는지 확인합니다. 되돌리는 순간에 보낸 결제는 [결제 결과를 모를 때](#결제-결과를-모를-때)에 따라, 취소는 주문 내역에서 반영 여부를 확인합니다.
+
 ### 재고(8005) HAProxy 연결 상태
 
 2026-12-28에 재고 조회와 재고 변경 주소를 차례로 8005로 연결했습니다. 처음 연결할 때 127을 활성, 128을 예비(`backup`)로 두었고, 이후 활성 서버는 배포할 때마다 바뀔 수 있습니다.
@@ -403,7 +479,7 @@ systemctl is-active omni_order    # active
 | 주소 (`/api/v1` 생략) | 처리 |
 | --- | --- |
 | `/user/products/stock`, `/user/store-stock/`, `/admin/warehouses/`, `/admin/logistics-network/`, `/admin/inventory/` | `inventory-server` (8005) |
-| 결제·취소의 재고 차감과 복원 | `fastapi-server` (8000). 주문과 같은 DB 트랜잭션 |
+| 결제·취소·반품의 재고 차감과 복원 | `order-server` (8004). 주문과 같은 DB 트랜잭션 |
 
 `haproxy.cfg`의 `webserver`에서 아래 규칙은 `use_backend fastapi-server if is_api`보다 위에 있어야 합니다.
 
