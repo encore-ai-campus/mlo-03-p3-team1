@@ -52,14 +52,22 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # Groovy 2.4가 지원하는 Java 11을 쓴다. (ubuntu-latest에 설치되어 있음)
       - name: Groovy 준비
+        id: setup_groovy
         run: |
+          java="${JAVA_HOME_11_X64:-}/bin/java"
+          if [ ! -x "$java" ]; then
+            echo "::error::Java 11을 찾을 수 없습니다: $java (실행 이미지에서 빠졌으면 actions/setup-java로 설치)"
+            exit 1
+          fi
+          "$java" -version
           curl -fsSL --retry 3 --max-time 60 -o "$RUNNER_TEMP/groovy.jar" \
             "https://repo1.maven.org/maven2/org/codehaus/groovy/groovy-all/$GROOVY_VERSION/groovy-all-$GROOVY_VERSION.jar"
           echo "$GROOVY_SHA256  $RUNNER_TEMP/groovy.jar" | sha256sum --check
-      # Groovy 2.4가 지원하는 Java 11을 쓴다. (ubuntu-latest에 설치되어 있음)
       - name: 백엔드 파이프라인
         run: '"$JAVA_HOME_11_X64/bin/java" -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/groovy.jar" groovy.ui.GroovyMain infra/jenkins/backend/tests/test_pipeline.groovy'
       - name: 프론트엔드 파이프라인
-        if: ${{ !cancelled() }}
+        # 백엔드 테스트가 실패해도 실행하지만, 내려받은 Groovy를 확인하지 못했으면 실행하지 않는다.
+        if: ${{ !cancelled() && steps.setup_groovy.outcome == 'success' }}
         run: '"$JAVA_HOME_11_X64/bin/java" -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/groovy.jar" groovy.ui.GroovyMain infra/jenkins/frontend/test_pipeline.groovy'
