@@ -127,21 +127,31 @@ esac''')
 esac''')
         write_command(self.bin / "ss", "echo 'users:((python,pid=123,fd=6))'")
         write_command(self.bin / "journalctl", "echo log")
-        # 실행 중인 릴리스의 openapi.json 을 돌려준다.
-        write_command(self.bin / "curl", f'cat "{self.root}/current/openapi.json"')
-        write_command(self.bin / "python", '''case "$*" in
+        # 실행 중인 릴리스의 커밋과 openapi.json 을 돌려준다.
+        write_command(self.bin / "curl", f'''case "$*" in
+*/health) printf '{{"status":"ok","revision":"%s"}}' "$(cat "{self.root}/current/REVISION")" ;;
+*) cat "{self.root}/current/openapi.json" ;;
+esac''')
+        write_command(self.bin / "python", f'''case "$*" in
 --version) echo "Python 3.14" ;;
 "-m venv "*) mkdir -p "$3/bin" && cp "$0" "$3/bin/python" ;;
 "-c import services.order.main") [ ! -f broken ] ;;
+*" services.order.main:app") exec "{sys.executable}" "$@" ;;
 "-m pip "*) ;;
 *) echo "예상하지 못한 실행: $*"; exit 1 ;;
 esac''')
 
-    def deploy(self, release, paths=("/api/v1/user/auth/checkout", "/api/v1/admin/orders"), broken=False):
+    ORDER_PATHS = ("/api/v1/user/auth/checkout", "/api/v1/admin/orders")
+
+    def deploy(self, release, paths=ORDER_PATHS, broken=False):
         source = self.tmp / f"source-{release}"
         source.mkdir()
         (source / "requirements.txt").write_text("fastapi")
+        # paths 는 실행 중인 앱이 응답하는 주소다. 배포한 코드의 앱은 항상 주문 주소만 가진다.
         (source / "openapi.json").write_text(json.dumps({"paths": dict.fromkeys(paths, {})}))
+        (source / "services/order").mkdir(parents=True)
+        (source / "services/order/main.py").write_text(
+            f"class app:\n    openapi = staticmethod(lambda: {{'paths': dict.fromkeys({self.ORDER_PATHS!r})}})\n")
         if broken:
             (source / "broken").write_text("")
         incoming = self.root / "incoming" / release
@@ -174,6 +184,14 @@ esac''')
         self.assertIn("롤백 완료", output)
         self.assertIn("현재 commit-r1 -> 배포 commit-r2", output)
         self.assertEqual((self.current(), self.restarts()), ("r1", 3))
+
+    def test_rollback_when_integrated_app_is_running(self):
+        self.assertEqual(self.deploy("r1")[0], 0)
+        code, output = self.deploy("r2", paths=(*self.ORDER_PATHS, "/api/v1/user/auth/login"))
+        self.assertNotEqual(code, 0)
+        self.assertIn("배포한 앱에 없는 주소: ['/api/v1/user/auth/login']", output)
+        self.assertIn("롤백 완료", output)
+        self.assertEqual(self.current(), "r1")
 
     def test_import_failure_keeps_current_release(self):
         self.assertEqual(self.deploy("r1")[0], 0)
