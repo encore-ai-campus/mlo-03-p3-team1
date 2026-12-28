@@ -33,4 +33,4 @@ curl -s http://127.0.0.1:8084/connectors/product_cdc_mongodb_sink/status
 systemctl status omni_mongodb_sink_connect.service
 ```
 
-문제가 있으면 `POST /connectors/product_cdc_mongodb_sink/pause`로 소비를 멈추고 원인을 확인합니다. Source worker `:8083`과 기존 `omni_mongo_consumer`는 별도 프로세스입니다.
+문제가 있으면 `PUT /connectors/product_cdc_mongodb_sink/pause`로 소비를 멈추고 원인을 확인합니다. Source worker `:8083`과 기존 `omni_mongo_consumer`는 별도 프로세스입니다.
