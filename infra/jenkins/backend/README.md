@@ -12,7 +12,7 @@ GitHub PR이 `main`에 머지되면 Jenkins(`192.168.0.251:8080`) 작업이 머�
 | --- | --- | --- | --- | --- | --- | --- |
 | `mlo-01/backend` | `⚙️ Backend` | `omni_backend` | 8000 | `app.main:app` | `fastapi-server` | 운영 중 |
 | `mlo-01/user` | `User` | `omni_user` | 8002 | `services.user.main:app` | `user-server` | 서버·작업·라벨 설정 전. 8000이 처리 ([분리 계획](../../../docs/superpowers/specs/2026-12-28-user-product-service-plan.md)) |
-| `mlo-01/product` | `🏷️ Product` | `omni_product` | 8003 | `services.product.main:app` | `product-server` | 설치만 하고 HAProxy에는 연결하지 않음. 8000이 처리 ([설치 점검](#상품8003-최초-설치-점검), [분리 계획](../../../docs/superpowers/specs/2026-12-28-user-product-service-plan.md)) |
+| `mlo-01/product` | `🏷️ Product` | `omni_product` | 8003 | `services.product.main:app` | `product-server` | 운영 중. 상품 조회, 리뷰·문의 작성, 관리자 상품·문의 처리 ([연결 상태](#상품8003-haproxy-연결-상태)) |
 | `mlo-01/order` | `🧾 Order` | `omni_order` | 8004 | `services.order.main:app` | `order-server` | 운영 중. 결제·취소의 재고 차감과 복원도 처리 ([연결 상태](#주문8004-haproxy-연결-상태)) |
 | `mlo-01/inventory` | `🗃️ Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | 재고 조회·변경 운영 중. 결제·취소의 재고 차감은 주문(8004)이 처리 ([연결 상태](#재고8005-haproxy-연결-상태)) |
 
@@ -54,9 +54,9 @@ python3 infra/jenkins/backend/affected_services.py backend/common/stock/ledger.p
 | 배포 실패·중단 | 그 뒤 배포와 전환은 진행하지 않음. 예비 서버를 뺀 상태였으면 [자동 장애 전환 복구](#배포-실패-시-자동-장애-전환-복구)를 시도 |
 | HAProxy에 백엔드가 아직 없음 (새 서비스 처음 설치) | 배포와 확인만 하고 전환하지 않음 |
 | 예비 서버가 `backup` | 배포 전에 `disabled`로 바꿈 |
-| 주문·재고를 두 서버에 모두 배포 | 마지막에 예비 서버를 `backup`으로 바꿔 장애 때 자동으로 이어받게 함 |
+| 상품·주문·재고를 두 서버에 모두 배포 | 마지막에 예비 서버를 `backup`으로 바꿔 장애 때 자동으로 이어받게 함 |
 
-주문(8004)과 재고(8005)는 HAProxy에 연결되어 있으므로 라벨 조합에 따라 다음과 같이 처리합니다. **일반 배포에는 서비스 라벨 + `Blue` + `Green`을 붙입니다.** 아래는 재고 예시이며, 주문은 `Inventory` 자리에 `Order`를 씁니다.
+상품(8003), 주문(8004), 재고(8005)는 HAProxy에 연결되어 있으므로 라벨 조합에 따라 다음과 같이 처리합니다. **일반 배포에는 서비스 라벨 + `Blue` + `Green`을 붙입니다.** 아래는 재고 예시이며, `Inventory` 자리에 상품은 `Product`, 주문은 `Order`를 씁니다.
 
 | 머지된 PR의 라벨 | 결과 |
 | --- | --- |
@@ -84,7 +84,7 @@ blue와 green을 함께 배포할 때 예시 (현재 blue 활성):
 1. 두 서버의 `/health`에서 `status`가 `ok`이고 `revision`이 같은지 확인합니다. 다르면 두 색상을 모두 붙여 같은 버전으로 배포합니다.
 2. `--action switch`로 예비 서버를 활성으로 바꿉니다. ([HAProxy 트래픽 전환](#haproxy-트래픽-전환))
 3. 이제 요청을 받지 않는 서버를 재시작하고 `/health`를 확인합니다. (예: `sudo systemctl restart omni_order`)
-4. 주문·재고는 `--action standby-on`으로 자동 장애 전환을 다시 켭니다.
+4. 상품·주문·재고는 `--action standby-on`으로 자동 장애 전환을 다시 켭니다.
 
 예비 서버를 쓸 수 없어 활성 서버를 바로 재시작해야 하면 그동안 서비스가 중단되므로, 시간을 정해 미리 알리고 진행합니다.
 
@@ -400,6 +400,8 @@ systemctl is-active omni_order    # active
 
 ### 상품(8003) 최초 설치 점검
 
+상품은 2026-12-28에 #176으로 설치하고 HAProxy에 연결했습니다. **지금은 운영 중이므로 아래의 끄는 명령을 쓰지 않습니다.** 당시 점검 기록입니다.
+
 위 [주문 설치 점검](#주문8004-최초-설치-점검)과 같은 순서로 하고, 이름과 포트만 `product-server`, `omni_product`, 8003으로 바꿉니다. HAProxy에 `product-server`가 이미 있으면 배포 PR을 머지하지 않습니다.
 
 배포한 뒤 두 서버의 8003 포트에 직접 요청해 확인합니다.
@@ -415,6 +417,51 @@ systemctl is-active omni_order    # active
 
 운영 DB와 Kafka를 함께 쓰므로 상품 등록·재발행, 리뷰·문의 작성, 문의 답변은 이 단계에서 보내지 않습니다. 상품 조회는 데이터를 바꾸지 않습니다.
 HAProxy에 연결하기 전에 문제가 있으면 `sudo systemctl disable --now omni_product`로 끕니다. 요청은 계속 8000이 처리합니다.
+
+### 상품(8003) HAProxy 연결 상태
+
+2026-12-28에 상품 조회를 먼저, 리뷰·문의 작성과 관리자 상품·문의를 이어서 8003으로 연결했습니다. 처음 연결할 때 127을 활성, 128을 예비(`backup`)로 두었고, 이후 활성 서버는 배포할 때마다 바뀔 수 있습니다.
+
+| 주소 (`/api/v1` 생략) | 처리 |
+| --- | --- |
+| `/user/products`, `/user/products/` 아래 (`stock` 제외) | `product-server` (8003) |
+| `/user/auth/review`, `/user/auth/inquiry` | `product-server` (8003) |
+| `/admin/products`, `/admin/inquiries`와 그 아래 | `product-server` (8003) |
+| `/user/products/stock` | `inventory-server` (8005) |
+
+아래 규칙은 재고 규칙(`use_backend inventory-server if is_inventory`)보다 아래, `use_backend fastapi-server if is_api`보다 위에 있어야 합니다. 재고 규칙보다 위에 두면 `/user/products/stock`이 상품으로 가서 재고 조회가 실패합니다.
+
+```haproxy
+    acl is_product path /api/v1/user/products /api/v1/user/auth/review /api/v1/user/auth/inquiry /api/v1/admin/products /api/v1/admin/inquiries
+    acl is_product path_beg /api/v1/user/products/ /api/v1/admin/products/ /api/v1/admin/inquiries/
+    use_backend product-server if is_product
+
+backend product-server
+    mode http
+    option httpchk GET /health
+    http-check expect status 200
+    server Product-01 192.168.0.127:8003 check
+    server Product-02 192.168.0.128:8003 check backup
+```
+
+- **상품이나 공통 코드를 바꿀 때:** 8000도 함께 배포해야 되돌릴 경로가 유지됩니다.
+- **새 리뷰·Q&A가 상품 상세에 바로 보이지 않음:** 상품 상세는 MongoDB에 미리 만든 데이터를 읽고 실시간으로 갱신하지 않습니다. 8000에서도 같습니다. 갱신은 [상세 문서 적재와 검증](../../../backend/README.md#상세-문서-적재와-검증)을 따릅니다.
+- **시험하지 않은 것:** 관리자 상품 등록과 Kafka 발행, 상품 서버의 장애 전환.
+
+#### 상품을 8000으로 되돌리기
+
+트래픽 전환이므로 먼저 승인을 받습니다. 배포 직후의 문제라면 이전 버전이 남은 상품 서버로 전환하는 것(`--service product --action switch`)을 먼저 검토합니다.
+
+1. 지금 요청을 처리하는 상품 서버와 8000 서버를 HAProxy 통계에서 찾고, 그 서버의 버전을 확인합니다.
+2. 두 버전의 상품 코드와 공통 코드 차이를 봅니다. DB 저장 방식이 다르거나 8000이 현재 DB 구조에서 동작하지 않으면 8000으로 보내지 않습니다.
+
+   ```sh
+   git diff <8000 버전> <8003 버전> -- backend/common backend/services/product backend/sql
+   ```
+
+3. 8000 서버에 직접 요청해 `GET /api/v1/user/products`가 200, 토큰 없는 `GET /api/v1/admin/inquiries`가 401인지 확인합니다.
+4. `haproxy.cfg`를 백업하고 위 `acl`과 `use_backend` 3줄만 뺍니다. `sudo haproxy -c -f /etc/haproxy/haproxy.cfg`를 통과하면 `sudo systemctl reload haproxy`를 실행합니다.
+5. 5분 동안 5xx가 없는지 확인합니다. 두 버전이 같은 DB를 쓰므로 작성된 리뷰와 문의는 그대로 남습니다.
 
 ### 주문(8004) HAProxy 연결 상태
 
