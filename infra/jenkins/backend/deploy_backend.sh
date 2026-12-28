@@ -28,6 +28,10 @@ target="$SERVICE_NAME $DEPLOY_ROOT $APP_PORT $APP_MODULE"
 case "$target" in
     "omni_backend /home/test/omni_backend 8000 app.main:app")
         REQUIRED_PATHS=(/api/v1/user/auth/login /api/v1/user/auth/checkout /api/v1/admin/inventory/receipts) ;;
+    "omni_user /home/test/omni_user 8002 services.user.main:app")
+        REQUIRED_PATHS=(/api/v1/user/auth/login /api/v1/user/auth/session) ;;
+    "omni_product /home/test/omni_product 8003 services.product.main:app")
+        REQUIRED_PATHS=(/api/v1/user/products /api/v1/admin/products) ;;
     "omni_order /home/test/omni_order 8004 services.order.main:app")
         REQUIRED_PATHS=(/api/v1/user/auth/checkout /api/v1/admin/orders) ;;
     "omni_inventory /home/test/omni_inventory 8005 services.inventory.main:app")

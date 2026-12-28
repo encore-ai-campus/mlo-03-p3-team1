@@ -18,6 +18,8 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent.parent
 TARGETS = {
     "backend": ("/home/test/omni_backend", "omni_backend", "8000", "app.main:app"),
+    "user": ("/home/test/omni_user", "omni_user", "8002", "services.user.main:app"),
+    "product": ("/home/test/omni_product", "omni_product", "8003", "services.product.main:app"),
     "order": ("/home/test/omni_order", "omni_order", "8004", "services.order.main:app"),
     "inventory": ("/home/test/omni_inventory", "omni_inventory", "8005", "services.inventory.main:app"),
 }
@@ -183,6 +185,10 @@ esac''')
 
 class ConsistencyTest(unittest.TestCase):
     """배포 대상 값은 네 파일에 따로 적혀 있다. 한쪽만 바꾸면 여기서 실패한다."""
+
+    def test_ports_and_names_are_not_shared(self):
+        for index in range(4):
+            self.assertEqual(len({values[index] for values in TARGETS.values()}), len(TARGETS))
 
     def test_deploy_script(self):
         found = set(re.findall(r'^    "(omni_\S+) (\S+) (\d+) (\S+)"\)', read("deploy_backend.sh"), re.M))

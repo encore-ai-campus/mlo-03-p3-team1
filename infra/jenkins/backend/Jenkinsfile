@@ -1,10 +1,10 @@
 // FastAPI 백엔드 Blue-Green 서버 자동 배포 파이프라인
-// Jenkins 작업 mlo-01/backend, mlo-01/order, mlo-01/inventory 가 이 파일을 함께 쓴다.
+// Jenkins 작업 mlo-01/backend, mlo-01/user, mlo-01/product, mlo-01/order, mlo-01/inventory 가 이 파일을 함께 쓴다.
 // 배포할 서비스는 작업 이름으로 정한다. 아래 SERVICES 에 없는 이름이면 배포하지 않고 실패한다.
 //
 // 동작 조건
 //   main 브랜치에 새 커밋이 들어오면(PR 머지) GitHub API로 머지된 PR의 라벨을 조회한다.
-//   PR 라벨에 서비스 라벨(Backend, Order, Inventory)이 있고 Blue 또는 Green 라벨이 있을 때만 배포한다.
+//   PR 라벨에 서비스 라벨(Backend, User, Product, Order, Inventory)이 있고 Blue 또는 Green 라벨이 있을 때만 배포한다.
 //     서비스 라벨 + Blue          -> mlo-01-fastapi-blue
 //     서비스 라벨 + Green         -> mlo-01-fastapi-green
 //     서비스 라벨 + Blue + Green  -> 대기 서버 배포 -> 트래픽 전환 -> 기존 활성 서버 배포
@@ -26,6 +26,10 @@
 def SERVICES = [
     backend  : [label: 'backend', root: 'omni_backend', port: '8000', module: 'app.main:app',
                 haproxy: 'fastapi-server', blue: 'Fastapi-01', green: 'Fastapi-02', autoStandby: false],
+    user     : [label: 'user', root: 'omni_user', port: '8002', module: 'services.user.main:app',
+                haproxy: 'user-server', blue: 'User-01', green: 'User-02', autoStandby: true],
+    product  : [label: 'product', root: 'omni_product', port: '8003', module: 'services.product.main:app',
+                haproxy: 'product-server', blue: 'Product-01', green: 'Product-02', autoStandby: true],
     order    : [label: 'order', root: 'omni_order', port: '8004', module: 'services.order.main:app',
                 haproxy: 'order-server', blue: 'Order-01', green: 'Order-02', autoStandby: true],
     inventory: [label: 'inventory', root: 'omni_inventory', port: '8005', module: 'services.inventory.main:app',

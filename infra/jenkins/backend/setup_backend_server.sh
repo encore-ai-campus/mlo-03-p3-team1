@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # FastAPI 서버(192.168.0.127, 192.168.0.128)에서 Jenkins 자동 배포를 받기 위한 최초 1회 설정.
 #
-# 사용법: sudo bash setup_backend_server.sh <backend|order|inventory>
+# 사용법: sudo bash setup_backend_server.sh <backend|user|product|order|inventory>
 #
 # 수행 내용
 #   1. 배포 디렉터리 생성 (예: /home/test/omni_order)
 #   2. shared/.env 준비 (없을 때만). backend 는 빈 양식을 만들고 값은 직접 입력한다.
-#      order, inventory 는 통합 앱의 .env 를 링크로 함께 쓴다. 주문 단계 간격과 관리자 토큰이 서비스마다 달라지지 않게 한다.
+#      나머지 서비스는 통합 앱의 .env 를 링크로 함께 쓴다. 주문 단계 간격과 관리자 토큰이 서비스마다 달라지지 않게 한다.
 #   3. systemd 서비스 등록 (부팅 시 자동 시작)
 #   4. test 계정이 이 서비스만 비밀번호 없이 재시작하도록 sudoers 등록
 #   5. backend 만: 수동으로 실행 중인 uvicorn(main:app) 종료 (STOP_LEGACY=0 이면 건너뜀)
@@ -20,9 +20,11 @@ BACKEND_ENV="/home/${DEPLOY_USER}/omni_backend/shared/.env"
 # deploy_backend.sh 의 허용 조합과 같아야 한다. (tests/test_deploy_targets.py 에서 확인)
 case "${1:-}" in
     backend)   SERVICE_NAME=omni_backend;   APP_PORT=8000; APP_MODULE=app.main:app ;;
+    user)      SERVICE_NAME=omni_user;      APP_PORT=8002; APP_MODULE=services.user.main:app ;;
+    product)   SERVICE_NAME=omni_product;   APP_PORT=8003; APP_MODULE=services.product.main:app ;;
     order)     SERVICE_NAME=omni_order;     APP_PORT=8004; APP_MODULE=services.order.main:app ;;
     inventory) SERVICE_NAME=omni_inventory; APP_PORT=8005; APP_MODULE=services.inventory.main:app ;;
-    *) echo "사용법: sudo bash $0 <backend|order|inventory>" >&2; exit 1 ;;
+    *) echo "사용법: sudo bash $0 <backend|user|product|order|inventory>" >&2; exit 1 ;;
 esac
 DEPLOY_ROOT="/home/${DEPLOY_USER}/${SERVICE_NAME}"
 STOP_LEGACY="${STOP_LEGACY:-1}"
