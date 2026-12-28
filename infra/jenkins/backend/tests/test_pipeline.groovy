@@ -115,6 +115,22 @@ result = simulate(job: 'inventory', labels: both, haproxy: 'none none')
 assert result.failure == null
 assert result.trace == ["deploy blue omni_inventory/incoming/${release}", "deploy green omni_inventory/incoming/${release}"]*.toString()
 
+// 사용자·상품도 같은 방식으로 처리하고, 다른 서비스 라벨만 있으면 배포하지 않는다.
+[['user', '8002'], ['product', '8003']].each { job, port ->
+    def labels = "#1|${job} 🔵 blue 🟢 green\n".toString()
+    result = simulate(job: job, labels: labels, haproxy: 'none none')
+    assert result.failure == null
+    assert result.trace == ["deploy blue omni_${job}/incoming/${release}", "deploy green omni_${job}/incoming/${release}"]*.toString()
+    assert result.commands[0].contains("SERVICE_NAME='omni_${job}' APP_PORT='${port}' APP_MODULE='services.${job}.main:app' bash")
+    result = simulate(job: job, labels: labels, haproxy: 'green backup')
+    assert result.failure == null
+    assert result.trace == ["standby-off ${job} ${job}-server ${port}", "deploy blue omni_${job}/incoming/${release}",
+                            "switch 192.168.0.127 ${job} ${job}-server ${port}", "deploy green omni_${job}/incoming/${release}",
+                            "standby-on ${job} ${job}-server ${port}"]*.toString()
+    result = simulate(job: job, labels: both, haproxy: 'none none')
+    assert result.failure == null && result.trace.isEmpty()
+}
+
 // 실패하면 그 뒤 배포·전환은 하지 않고, 서버의 배포가 끝나기를 기다린 뒤 복구를 시도한다.
 def all = ['standby-off', 'deploy', 'switch', 'deploy']
 [['standby-off', 1, 0], ['deploy blue', 2, 1], ['switch 192.168.0.127', 3, 1], ['deploy green', 4, 2]].each { failAt, count, waits ->

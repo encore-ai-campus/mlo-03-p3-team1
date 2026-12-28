@@ -6,11 +6,13 @@ GitHub PR이 `main`에 머지되면 Jenkins(`192.168.0.251:8080`) 작업이 머�
 
 ## 배포 서비스
 
-세 Jenkins 작업이 이 폴더의 `Jenkinsfile` 하나를 함께 쓰고, **작업 이름으로 배포할 서비스를 정합니다.**
+다섯 Jenkins 작업이 이 폴더의 `Jenkinsfile` 하나를 함께 쓰고, **작업 이름으로 배포할 서비스를 정합니다.**
 
 | Jenkins 작업 | 라벨 | 폴더·systemd 서비스 | 포트 | 실행 앱 | HAProxy 백엔드 | 상태 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `mlo-01/backend` | `⚙️ Backend` | `omni_backend` | 8000 | `app.main:app` | `fastapi-server` | 운영 중 |
+| `mlo-01/user` | `User` | `omni_user` | 8002 | `services.user.main:app` | `user-server` | 서버·작업·라벨 설정 전. 8000이 처리 ([분리 계획](../../../docs/superpowers/specs/2026-12-28-user-product-service-plan.md)) |
+| `mlo-01/product` | `Product` | `omni_product` | 8003 | `services.product.main:app` | `product-server` | 서버·작업·라벨 설정 전. 8000이 처리 ([분리 계획](../../../docs/superpowers/specs/2026-12-28-user-product-service-plan.md)) |
 | `mlo-01/order` | `🧾 Order` | `omni_order` | 8004 | `services.order.main:app` | `order-server` | 운영 중. 결제·취소의 재고 차감과 복원도 처리 ([연결 상태](#주문8004-haproxy-연결-상태)) |
 | `mlo-01/inventory` | `🗃️ Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | 재고 조회·변경 운영 중. 결제·취소의 재고 차감은 주문(8004)이 처리 ([연결 상태](#재고8005-haproxy-연결-상태)) |
 
@@ -35,7 +37,7 @@ python3 infra/jenkins/backend/affected_services.py backend/common/stock/ledger.p
 
 ## 라벨과 배포 순서
 
-아래 `Backend` 자리에 `Order`, `Inventory`를 쓰면 그 서비스를 같은 방식으로 배포합니다.
+아래 `Backend` 자리에 `User`, `Product`, `Order`, `Inventory`를 쓰면 그 서비스를 같은 방식으로 배포합니다.
 
 | PR 라벨 | 배포 대상 (Publish Over SSH 이름) |
 | --- | --- |
@@ -219,7 +221,7 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 수동 uvicorn을 유지하려면 `sudo STOP_LEGACY=0 bash /tmp/setup_backend_server.sh backend`로 실행합니다.
 이 경우 8000번 포트가 겹쳐 배포가 실패하므로 첫 배포 전에 직접 종료해야 합니다.
 
-주문과 재고는 통합 앱을 먼저 설정한 서버에서 `backend` 대신 `order`, `inventory`로 실행합니다.
+나머지 서비스는 통합 앱을 먼저 설정한 서버에서 `backend` 대신 `user`, `product`, `order`, `inventory`로 실행합니다.
 이때 `.env`는 새로 만들지 않고 통합 앱의 파일을 링크로 함께 쓰며, 실행 중인 uvicorn은 종료하지 않습니다.
 함께 쓰는 `.env`를 바꾸면 그 값을 쓰는 서비스를 모두 재시작해야 합니다. 검색(8001)의 `.env`는 따로 있습니다.
 
@@ -232,7 +234,7 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 | Definition | Pipeline script from SCM |
 | Script Path | `infra/jenkins/backend/Jenkinsfile` |
 
-- 주문·재고 작업도 같은 폴더에 `order`, `inventory`라는 이름으로 만들고 같은 Script Path를 씁니다.
+- 다른 서비스의 작업도 같은 폴더에 `user`, `product`, `order`, `inventory`라는 이름으로 만들고 같은 Script Path를 씁니다.
   `backend` 작업을 복사해 만들고, 설정 화면에서 Script Path를 확인한 뒤 저장합니다.
   배포 PR을 머지하기 전에 한 번 빌드해 `배포 대상 아님`으로 성공하는지 확인합니다. 이 빌드가 있어야 `pollSCM`이 등록되어 이후 머지를 감지합니다.
 - `Jenkinsfile`을 바꾸려면 수정한 뒤 PR로 `main`에 머지합니다. Jenkins 화면에 따로 붙여 넣지 않습니다.
