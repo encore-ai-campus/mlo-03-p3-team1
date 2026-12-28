@@ -494,9 +494,29 @@ backend user-server
    git diff <8000 버전> <8002 버전> -- backend/common backend/services/user backend/sql
    ```
 
-4. 8000 서버에 직접 요청해 쿠키 없는 `GET /api/v1/user/auth/session`이 200, [설치 점검표](#사용자8002-최초-설치-점검)의 인증 실패 요청이 401인지 확인합니다.
-5. `haproxy.cfg`를 백업하고 위 `acl`과 `use_backend` 2줄만 뺍니다. `sudo haproxy -c -f /etc/haproxy/haproxy.cfg`를 통과하면 `sudo systemctl reload haproxy`를 실행합니다.
-6. 5분 동안 5xx가 없는지 확인하고, 화면에서 로그인과 새로고침을 확인합니다.
+4. **주문 단계 갱신 간격이 같은지 확인합니다.** 되돌리면 8000, 8003, 8004가 함께 주문 단계를 저장합니다. 127과 128에서 각각 실행합니다.
+
+   ```sh
+   grep '^ORDER_STAGE_INTERVAL_SECONDS=' /home/test/omni_backend/shared/.env
+   stat -c '%y' /home/test/omni_backend/shared/.env
+   for s in omni_backend omni_user omni_product omni_order; do
+     echo "$s $(readlink -f /home/test/$s/current/.env) $(systemctl show "$s" -p ActiveEnterTimestamp --value)"
+   done
+   ```
+
+   두 서버의 값이 같고, 네 서비스가 모두 이 `.env`를 쓰며, `.env` 수정 시각보다 나중에 시작했어야 합니다. 하나라도 다르면 값을 맞추고 재시작할 때까지 되돌리지 않습니다. 2026-12-28에는 두 서버의 네 서비스 모두 600초였습니다.
+5. 8000 서버에 직접 요청해 쿠키 없는 `GET /api/v1/user/auth/session`이 200, [설치 점검표](#사용자8002-최초-설치-점검)의 인증 실패 요청이 401인지 확인합니다.
+6. **승인된 시험 계정으로 실제 로그인을 확인합니다.** 5번만으로는 8002의 로그인을 8000이 인식하는지 알 수 없습니다.
+   - 8002에서 로그인해 받은 `omni_session` 쿠키로 8000의 `GET /api/v1/user/auth/session`을 요청합니다. `data`가 `null`이 아니고 `user_id`가 8002의 응답과 같아야 합니다.
+   - 이전 규칙(15자 이상)으로 가입한 계정과 8~14자 비밀번호를 쓰는 계정이 8000에서 로그인되는지 각각 확인합니다.
+   - 로그인과 세션 조회는 조회처럼 보여도 그 회원의 주문 단계를 DB에 저장할 수 있습니다. 고객 계정은 쓰지 않습니다.
+   - 쿠키와 비밀번호는 명령 기록, 로그, PR에 남기지 않고, 확인이 끝나면 로그아웃합니다.
+   - 하나라도 실패하면 8000으로 보내지 않고 고친 버전을 사용자 서버에 배포합니다.
+7. `haproxy.cfg`를 백업하고 위 `acl`과 `use_backend` 2줄만 뺍니다. `sudo haproxy -c -f /etc/haproxy/haproxy.cfg`를 통과하면 `sudo systemctl reload haproxy`를 실행합니다.
+8. 5분 동안 5xx가 없는지 확인하고, 화면에서 다음을 확인합니다.
+   - 되돌리기 전에 로그인한 브라우저를 새로고침해도 로그인이 유지되고, 로그아웃 후 다시 로그인됨
+   - 장바구니 저장, 주문 내역 조회, 배송 완료된 주문의 리뷰 작성이 이어짐
+   - 로그인 직후, 새로고침 후, 주문 검색에서 같은 주문의 단계가 모두 같음
 
 ### 상품(8003) HAProxy 연결 상태
 
@@ -570,7 +590,7 @@ backend order-server
 
 - **주문이나 공통 코드를 바꿀 때:** 8000도 함께 배포해야 되돌릴 경로가 유지됩니다.
 - **결제 중복과 결과를 모를 때:** [결제 결과를 모를 때](#결제-결과를-모를-때)를 따릅니다. 취소는 주문마다 한 번만 처리됩니다.
-- **주문 단계:** 로그인·세션(8002)과 주문(8004)이 모두 시간이 지난 주문의 단계를 저장합니다. `ORDER_STAGE_INTERVAL_SECONDS`를 바꾸면 두 서비스를 모두 재시작합니다.
+- **주문 단계:** 로그인·세션 등 회원 요청(8002), 리뷰·문의 작성(8003), 주문(8004)이 모두 시간이 지난 주문의 단계를 저장합니다. `ORDER_STAGE_INTERVAL_SECONDS`를 바꾸면 세 서비스와 8000을 모두 재시작합니다.
 
 #### 결제 결과를 모를 때
 
