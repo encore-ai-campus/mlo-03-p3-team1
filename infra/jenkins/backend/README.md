@@ -428,11 +428,20 @@ backend inventory-server
 
 트래픽 전환이므로 먼저 승인을 받습니다. **[설계 7-3장](../../../docs/superpowers/specs/2026-12-24-order-inventory-service-design.md#7-3-8000으로-되돌리기-전-확인)의 조건을 모두 확인했을 때만 8000으로 보냅니다.** 일부 상품의 재고 값이 같아도 두 버전의 재고 계산 규칙은 다를 수 있습니다.
 
-1. 두 서비스의 버전을 확인합니다. 8005는 `/health`의 `revision`을 봅니다. 8000의 `/health`에 `revision`이 없으면(이 기능이 들어가기 전 버전) 활성 8000 서버의 파일을 봅니다.
+1. HAProxy 통계에서 지금 요청을 처리하는 서버를 찾고, **그 서버의** 버전을 확인합니다. 배포나 장애 전환으로 처리하는 서버가 바뀔 수 있습니다.
 
    ```sh
-   curl -fsS http://192.168.0.127:8005/health
-   cat /home/test/omni_backend/current/REVISION   # 활성 8000 서버에서 실행
+   # 재고(8005)와 통합 앱(8000)의 서버 상태
+   curl -fsS 'http://192.168.0.124:9000/stats;csv' | awk -F, '($1=="inventory-server" || $1=="fastapi-server") && $2!="BACKEND" {print $1, $2, $18, ($20==1 ? "활성" : "예비")}'
+   ```
+
+   - 재고: `활성`이 `UP`이면 그 서버가, `활성`이 `DOWN`이고 `예비`가 `UP`이면 예비 서버가 처리합니다. `Inventory-01`은 127, `Inventory-02`는 128입니다.
+   - 통합 앱: `UP`인 서버가 처리합니다. `MAINT`는 요청을 받지 않는 대기 서버입니다. `Fastapi-01`은 127, `Fastapi-02`는 128입니다.
+
+   ```sh
+   curl -fsS http://<현재 요청을 처리하는 재고 서버 IP>:8005/health
+   curl -fsS http://<현재 요청을 처리하는 8000 서버 IP>:8000/health
+   cat /home/test/omni_backend/current/REVISION   # 8000의 /health에 revision이 없을 때, 그 8000 서버에서 실행
    ```
 
 2. 두 버전의 공통 코드, 재고 코드, DB 구조 차이를 봅니다. 재고 계산이 다르거나 8000이 현재 DB 구조에서 동작하지 않으면 8000으로 보내지 않습니다.
@@ -441,7 +450,7 @@ backend inventory-server
    git diff <8000 버전> <8005 버전> -- backend/common backend/services/inventory backend/sql
    ```
 
-3. 되돌릴 조회 주소를 8000에 직접 요청해 정상 응답과 재고 값을 확인합니다.
+3. 되돌릴 조회 주소를 1번에서 찾은 8000 서버에 직접 요청해 정상 응답과 재고 값을 확인합니다.
 4. 결과에 따라 되돌립니다.
 
    | 확인 결과 | 방법 |
