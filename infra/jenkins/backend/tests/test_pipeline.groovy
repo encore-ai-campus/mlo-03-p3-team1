@@ -3,6 +3,7 @@
 def simulate(Map input) {
     def trace = []
     def commands = []
+    def logs = []
     def env = [BUILD_NUMBER: '42', JOB_BASE_NAME: input.job]
     def build = [currentResult: 'SUCCESS']
     def host = null
@@ -23,7 +24,7 @@ def simulate(Map input) {
         body.resolveStrategy = Closure.DELEGATE_FIRST
         body()
     }
-    vars.echo = { arg -> }
+    vars.echo = { arg -> logs << arg.toString() }
     vars.error = { message -> throw new IllegalStateException(message.toString()) }
     vars.stage = { name, body -> enabled = true; body() }
     vars.expression = { body -> body() }
@@ -69,7 +70,7 @@ def simulate(Map input) {
     } catch (IllegalStateException err) {
         failure = err.message
     }
-    return [trace: trace, commands: commands, failure: failure, env: env, build: build,
+    return [trace: trace, commands: commands, logs: logs, failure: failure, env: env, build: build,
             steps: trace.collect { it.split(' ')[0] }, notice: env.FAILOVER_NOTICE ?: '']
 }
 
@@ -170,11 +171,14 @@ assert result.trace.isEmpty()
     assert result.failure == null && result.trace.isEmpty()
     assert result.build.description == description
 }
-// 배포를 마치면 PR, 배포한 서버(배포한 순서), 커밋을 남긴다.
+// 배포를 마치면 배포한 서버(배포한 순서)와 커밋, 배포를 시작하게 한 PR을 남긴다.
+// main 전체를 배포하므로, 색상 라벨이 없어도 함께 배포되는 같은 서비스의 PR은 로그에 남긴다.
 result = simulate(job: 'inventory', labels: '#1|inventory\n#2|inventory blue green\n', haproxy: 'none none')
-assert result.build.description == 'PR #2 배포 완료: mlo-01-fastapi-blue, mlo-01-fastapi-green (커밋 aaaaaaa)'
+assert result.build.description == '배포 완료: mlo-01-fastapi-blue, mlo-01-fastapi-green (커밋 aaaaaaa, 배포 트리거 #2)'
+assert result.logs.contains('색상 라벨이 없지만 이번 커밋에 포함된 inventory PR: #1')
 result = simulate(job: 'backend', labels: both, haproxy: 'blue disabled')
-assert result.build.description == 'PR #1 배포 완료: mlo-01-fastapi-green, mlo-01-fastapi-blue (커밋 aaaaaaa)'
+assert result.build.description == '배포 완료: mlo-01-fastapi-green, mlo-01-fastapi-blue (커밋 aaaaaaa, 배포 트리거 #1)'
+assert !result.logs.any { it.contains('색상 라벨이 없지만') }
 // 배포에 실패하면 완료라고 적지 않는다.
 result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', failAt: 'deploy blue')
 assert result.failure && !result.build.description.contains('완료')
