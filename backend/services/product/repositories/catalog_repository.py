@@ -31,8 +31,9 @@ DISCLOSURE_FIELDS = (
 
 
 def read_stats(connection, pid, detail=None):
-    # 등록 이벤트에는 고시의 예시 여부가 없으므로 origin은 원본에서 확인한다.
-    fields = "" if detail else ", " + ", ".join("d." + field for field in DISCLOSURE_FIELDS)
+    # detail은 MongoDB에서 읽은 상품과 고시다. 고시가 없으면 원본에서 읽고, 예시 여부(origin)는 항상 원본에서 확인한다.
+    disclosure = detail["disclosure"] if detail else None
+    fields = "" if disclosure else ", " + ", ".join("d." + field for field in DISCLOSURE_FIELDS)
     row = connection.execute(text(f"""
         SELECT CAST(COALESCE(p.review_count,0)+(SELECT COUNT(*) FROM reviews WHERE product_id=:pid) AS UNSIGNED) AS reviews,
                COALESCE(p.review_count_capped,0) AS reviews_capped,
@@ -48,8 +49,7 @@ def read_stats(connection, pid, detail=None):
     stats = product_row(row)
     if detail:
         stats["product"] = detail["product"]
-        disclosure = dict(detail["disclosure"])
-    else:
+    if disclosure is None:
         disclosure = {field: stats.pop(field) for field in DISCLOSURE_FIELDS}
     # 관리자가 직접 입력한 고시가 아니면 쇼핑몰에서 예시 안내를 붙인다.
     disclosure["is_example"] = stats.pop("origin") != "ADMIN"

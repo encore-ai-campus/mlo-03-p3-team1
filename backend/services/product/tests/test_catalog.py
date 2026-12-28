@@ -107,32 +107,83 @@ def test_snapshot_detail_never_uses_sql(client, catalog_engine, monkeypatch):
     assert client.get(base + "/1/stats").status_code == 503
 
 
-def test_mongo_product_detail_and_fallback(client, catalog_engine, monkeypatch):
-    from unittest.mock import Mock
-    from pymongo.errors import ServerSelectionTimeoutError
+@pytest.fixture
+def cdc(monkeypatch, catalog_engine):
+    """Debezium Sink가 저장하는 형식의 상품·고시 문서. 실제 MongoDB와 같은 숫자 타입을 쓴다."""
+    from unittest.mock import MagicMock
+    from bson.decimal128 import Decimal128
+    from bson.int64 import Int64
     from services.product.repositories import mongo_product_repository as mongo
 
-    collection = Mock()
-    monkeypatch.setattr(mongo, "product_collection", lambda: collection)
     with catalog_engine.begin() as conn:
         conn.execute(text("INSERT INTO product_disclosures (product_id, ingredients) VALUES (1, '기존 성분')"))
-    event = {
-        "product_id": 1, "brand_name": "브랜드", "product_name": "상세 상품",
-        "sale_price": 15000, "list_price": 20000, "image_url": None,
-        "disclosure": {key: "상세 값" for key in mongo.DISCLOSURE_FIELDS},
+    key = {"product_id": Int64(1)}
+    rows = {
+        "product_cdc": {
+            "_id": key, "category_id": Int64(103), "brand_name": "브랜드", "product_name": "상세 상품",
+            "list_price": Int64(20000), "sale_price": Int64(15000), "rating_pct": Decimal128("92.50"),
+            "flags": None, "image_url": None, "source_goods_no": "internal",
+        },
+        "product_disclosure_cdc": {"_id": key, "origin": "ADMIN", **dict.fromkeys(mongo.DISCLOSURE_FIELDS, "상세 값")},
     }
-    collection.find_one.return_value = {"value": event, "headers": ["internal"]}
-    url = "/api/v1/user/products/1/stats"
-    data = client.get(url).json()["data"]
-    assert collection.find_one.call_args.args[0] == {"topic": "add_product", "value.product_id": 1}
-    assert collection.find_one.call_args.kwargs["sort"][0] == ("consumed_at", -1)
-    assert data["product"]["name"] == "상세 상품" and "headers" not in data
-    assert data["disclosure"]["ingredients"] == "상세 값" and data["disclosure"]["is_example"]
+    collections = {name: MagicMock() for name in rows}
+    for name, collection in collections.items():
+        collection.find_one.side_effect = lambda query, name=name: (
+            rows[name] if query == {"_id": {"product_id": 1}} else None)
+    events = MagicMock(database=collections)
+    monkeypatch.delenv("MONGO_DETAIL_COLLECTION", raising=False)
+    monkeypatch.setattr(mongo, "product_collection", lambda: events)
+    return rows, collections
+
+
+DETAIL_URL = "/api/v1/user/products/1/stats"
+
+
+def test_cdc_product_and_disclosure_with_live_stock(client, cdc):
+    data = client.get(DETAIL_URL).json()["data"]
+    assert data["product"] == {
+        "id": 1, "category": 103, "name": "상세 상품", "brand": "브랜드", "list": 20000, "price": 15000,
+        "image": None, "flags": None, "rating": 93,
+    }
+    # 고시 내용은 MongoDB, 예시 여부·재고·찜은 MariaDB 값이다.
+    assert data["disclosure"]["ingredients"] == "상세 값" and data["disclosure"]["is_example"] is True
+    assert "origin" not in data["disclosure"] and len(data["disclosure"]) == 14
     assert data["stock"] == 7 and data["likes"] == 1
-    collection.find_one.side_effect = [None, {"value": {"product_id": 1}}, ServerSelectionTimeoutError()]
-    for _ in range(3):
-        fallback = client.get(url).json()["data"]
-        assert "product" not in fallback and fallback["disclosure"]["ingredients"] == "기존 성분"
+    assert client.get("/api/v1/user/products/999/stats").json()["data"] is None
+
+
+def test_cdc_without_disclosure_reads_it_from_mariadb(client, cdc):
+    rows, _ = cdc
+    for disclosure in (None, {"_id": {"product_id": 1}, "ingredients": "일부만 있음"}):
+        rows["product_disclosure_cdc"] = disclosure
+        data = client.get(DETAIL_URL).json()["data"]
+        assert data["product"]["name"] == "상세 상품" and data["disclosure"]["ingredients"] == "기존 성분"
+
+
+def test_cdc_deleted_in_mariadb_is_not_shown(client, cdc, catalog_engine):
+    # 삭제가 MongoDB에 늦게 반영돼도 원본에 없는 고시와 상품은 보여 주지 않는다.
+    with catalog_engine.begin() as conn:
+        conn.execute(text("DELETE FROM product_disclosures"))
+    assert client.get(DETAIL_URL).json()["data"]["disclosure"] is None
+    with catalog_engine.begin() as conn:
+        conn.execute(text("DELETE FROM products WHERE product_id=1"))
+    assert client.get(DETAIL_URL).json()["data"] is None
+
+
+@pytest.mark.parametrize("broken", ["missing", "incomplete", "product_down", "disclosure_down"])
+def test_cdc_failure_falls_back_to_mariadb(client, cdc, broken):
+    from pymongo.errors import ServerSelectionTimeoutError
+    rows, collections = cdc
+    if broken == "missing":
+        rows["product_cdc"] = None
+    elif broken == "incomplete":
+        del rows["product_cdc"]["sale_price"]
+    else:
+        name = "product_cdc" if broken == "product_down" else "product_disclosure_cdc"
+        collections[name].find_one.side_effect = ServerSelectionTimeoutError()
+    data = client.get(DETAIL_URL).json()["data"]
+    assert "product" not in data and data["disclosure"]["ingredients"] == "기존 성분"
+    assert data["stock"] == 7
 
 
 def test_disclosure_only_on_matching_product_detail(client, catalog_engine):

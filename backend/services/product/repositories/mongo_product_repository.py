@@ -1,8 +1,10 @@
-"""쇼핑몰 공개 상세 문서와 기존 Kafka 상품 등록 이벤트를 조회한다."""
+"""쇼핑몰 공개 상세 문서와 CDC로 복제한 상품·고시를 조회한다."""
 import logging
 import os
+from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 
+from bson.decimal128 import Decimal128
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
@@ -12,6 +14,9 @@ from .catalog_repository import DISCLOSURE_FIELDS
 
 logger = logging.getLogger(__name__)
 SNAPSHOT_KIND = "shop_product_snapshot_v1"
+# Debezium Sink가 MariaDB products·product_disclosures를 상품 ID별 문서로 저장한다 (infra/kafka_connect).
+PRODUCT_CDC_COLLECTION = "product_cdc"
+DISCLOSURE_CDC_COLLECTION = "product_disclosure_cdc"
 
 
 class SnapshotUnavailable(AppException):
@@ -66,38 +71,42 @@ def product_collection():
 
 
 def read_product_detail(pid):
+    """CDC로 복제한 상품과 고시. 상품이 없거나 읽지 못하면 None, 고시만 없으면 disclosure가 None이다."""
     if not 0 < pid < 2**63:
         return None
     try:
         collection = product_collection()
         if collection is None:
             return None
-        event = collection.find_one(
-            {"topic": "add_product", "value.product_id": pid},
-            {"value": 1, "_id": 0},
-            sort=[("consumed_at", -1), ("offset", -1)],
-        )
+        database, key = collection.database, {"_id": {"product_id": pid}}
+        row = database[PRODUCT_CDC_COLLECTION].find_one(key)
+        disclosure = database[DISCLOSURE_CDC_COLLECTION].find_one(key) if row else None
     except (PyMongoError, ValueError):
         logger.warning("MongoDB 상품 조회 실패, 기존 조회 사용 product_id=%s", pid)
         return None
 
-    value = event.get("value") if event else None
-    if not isinstance(value, dict) or value.get("product_id") != pid:
+    if not row:
         return None
-    disclosure = value.get("disclosure")
-    if not isinstance(disclosure, dict) or not all(
-        key in disclosure and isinstance(disclosure[key], (str, type(None))) for key in DISCLOSURE_FIELDS
-    ):
+    if not all(isinstance(row.get(key), str) and row[key] for key in ("brand_name", "product_name")):
         return None
-    if not all(isinstance(value.get(key), str) and value[key] for key in ("brand_name", "product_name")):
+    # BIGINT는 int의 하위 클래스인 Int64로 저장된다.
+    if not all(isinstance(row.get(key), int) and row[key] >= 0 for key in ("category_id", "list_price", "sale_price")):
         return None
-    if not all(type(value.get(key)) is int and value[key] >= 0 for key in ("list_price", "sale_price")):
-        return None
+    if not disclosure or not all(isinstance(disclosure.get(key), str) for key in DISCLOSURE_FIELDS):
+        disclosure = None
     return {
         "product": {
-            "id": pid, "name": value["product_name"], "brand": value["brand_name"],
-            "list": value["list_price"], "price": value["sale_price"],
-            "image": value.get("image_url") if isinstance(value.get("image_url"), str) else None,
+            "id": pid, "category": int(row["category_id"]),
+            "name": row["product_name"], "brand": row["brand_name"],
+            "list": int(row["list_price"]), "price": int(row["sale_price"]),
+            "image": row.get("image_url"), "flags": row.get("flags"), "rating": _rating(row.get("rating_pct")),
         },
-        "disclosure": {key: disclosure[key] for key in DISCLOSURE_FIELDS},
+        "disclosure": disclosure and {key: disclosure[key] for key in DISCLOSURE_FIELDS},
     }
+
+
+def _rating(value):
+    # DECIMAL은 Decimal128로 저장된다. 목록 조회의 ROUND(rating_pct)와 같게 반올림한다.
+    if not isinstance(value, Decimal128):
+        return None
+    return int(value.to_decimal().quantize(Decimal(1), ROUND_HALF_UP))
