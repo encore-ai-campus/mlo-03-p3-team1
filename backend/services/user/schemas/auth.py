@@ -10,7 +10,7 @@ def validate_new_password(password: SecretStr) -> SecretStr:
     value = password.get_secret_value()
     if not (8 <= len(value) <= 128 and re.search(r"[A-Za-z]", value)
             and any(char in string.punctuation for char in value)):
-        raise InvalidRequestException("비밀번호는 영문과 특수문자를 포함해 8~128자로 입력해 주세요.")
+        raise InvalidRequestException("비밀번호는 영문과 특수문자를 포함해 8자 이상으로 입력해 주세요.")
     return password
 
 

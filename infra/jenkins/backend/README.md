@@ -11,7 +11,7 @@ GitHub PR이 `main`에 머지되면 Jenkins(`192.168.0.251:8080`) 작업이 머�
 | Jenkins 작업 | 라벨 | 폴더·systemd 서비스 | 포트 | 실행 앱 | HAProxy 백엔드 | 상태 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `mlo-01/backend` | `⚙️ Backend` | `omni_backend` | 8000 | `app.main:app` | `fastapi-server` | 운영 중 |
-| `mlo-01/user` | `User` | `omni_user` | 8002 | `services.user.main:app` | `user-server` | 서버·작업·라벨 설정 전. 8000이 처리 ([분리 계획](../../../docs/superpowers/specs/2026-12-28-user-product-service-plan.md)) |
+| `mlo-01/user` | `👤 User` | `omni_user` | 8002 | `services.user.main:app` | `user-server` | 설치 단계. HAProxy 연결 전이라 요청은 8000이 처리 ([설치 점검](#사용자8002-최초-설치-점검)) |
 | `mlo-01/product` | `🏷️ Product` | `omni_product` | 8003 | `services.product.main:app` | `product-server` | 운영 중. 상품 조회, 리뷰·문의 작성, 관리자 상품·문의 처리 ([연결 상태](#상품8003-haproxy-연결-상태)) |
 | `mlo-01/order` | `🧾 Order` | `omni_order` | 8004 | `services.order.main:app` | `order-server` | 운영 중. 결제·취소의 재고 차감과 복원도 처리 ([연결 상태](#주문8004-haproxy-연결-상태)) |
 | `mlo-01/inventory` | `🗃️ Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | 재고 조회·변경 운영 중. 결제·취소의 재고 차감은 주문(8004)이 처리 ([연결 상태](#재고8005-haproxy-연결-상태)) |
@@ -417,6 +417,25 @@ systemctl is-active omni_order    # active
 
 운영 DB와 Kafka를 함께 쓰므로 상품 등록·재발행, 리뷰·문의 작성, 문의 답변은 이 단계에서 보내지 않습니다. 상품 조회는 데이터를 바꾸지 않습니다.
 HAProxy에 연결하기 전에 문제가 있으면 `sudo systemctl disable --now omni_product`로 끕니다. 요청은 계속 8000이 처리합니다.
+
+### 사용자(8002) 최초 설치 점검
+
+위 [주문 설치 점검](#주문8004-최초-설치-점검)과 같은 순서로 하고, 이름과 포트만 `user-server`, `omni_user`, 8002로 바꿉니다. HAProxy에 `user-server`가 이미 있으면 배포 PR을 머지하지 않습니다.
+
+배포한 뒤 두 서버의 8002 포트에 직접 요청해 확인합니다.
+
+| 확인 | 정상 |
+| --- | --- |
+| `GET /health` | 두 서버의 `revision`이 배포한 커밋과 같음 |
+| `GET /api/v1/user/auth/session` (쿠키 없이) | 응답이 8000과 같음 |
+| 로그인이 필요한 API (쿠키 없이) | 거절 응답이 8000과 같음 |
+| 규칙에 맞지 않는 비밀번호로 `POST /api/v1/user/auth/signup` | 400이고 저장되지 않음. 안내 문구는 `8자 이상`(8000은 다시 배포할 때까지 `8~128자`) |
+| 8000, 8001, 8003, 8004, 8005의 `GET /health` | 설치 전과 같이 200 |
+| Jenkins 로그 | `HAProxy에 user-server 가 없어 트래픽 전환 없이 배포만 합니다.`가 있고 `트래픽 전환` 단계가 없음 |
+| HAProxy 통계 | `user-server`가 여전히 없고, 다른 서비스의 활성 서버가 배포 전과 같음 |
+
+운영 DB를 함께 쓰므로 실제 가입, 로그인, 비밀번호 변경, 탈퇴는 이 단계에서 보내지 않습니다.
+HAProxy에 연결하기 전에 문제가 있으면 `sudo systemctl disable --now omni_user`로 끕니다. 요청은 계속 8000이 처리합니다.
 
 ### 상품(8003) HAProxy 연결 상태
 
