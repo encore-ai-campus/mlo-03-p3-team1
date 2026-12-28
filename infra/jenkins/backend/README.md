@@ -12,7 +12,7 @@ GitHub PR이 `main`에 머지되면 Jenkins(`192.168.0.251:8080`) 작업이 머�
 | --- | --- | --- | --- | --- | --- | --- |
 | `mlo-01/backend` | `⚙️ Backend` | `omni_backend` | 8000 | `app.main:app` | `fastapi-server` | 운영 중 |
 | `mlo-01/order` | `Order` | `omni_order` | 8004 | `services.order.main:app` | `order-server` | 서버·작업·라벨 설정 전 |
-| `mlo-01/inventory` | `🗃️ Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | HAProxy 연결 전. 재고 요청은 8000이 처리 |
+| `mlo-01/inventory` | `🗃️ Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | 재고 조회 운영 중. 재고 변경(`/admin/inventory/`)은 8000이 처리 ([연결 상태](#재고8005-haproxy-연결-상태)) |
 
 - 폴더는 모두 `/home/test/` 아래에 있습니다. 검색(8001)은 이 작업으로 배포하지 않습니다.
 - 작업 이름이 표와 다르면 아무것도 하지 않고 실패합니다. 작업을 복사하거나 이름을 바꿀 때 주의합니다.
@@ -352,6 +352,7 @@ Jenkins를 올려 Groovy 버전이 바뀌면 `.github/workflows/deploy_script_te
 ### 주문·재고 최초 설치 점검
 
 아래는 재고(8005) 기준입니다. 주문은 `order-server`, 8004, `omni_order`로 바꿔 확인합니다.
+재고는 2026-12-28에 HAProxy에 연결했으므로 이 점검은 주문을 처음 설치할 때만 씁니다. 재고 배포는 이제 활성·예비 서버를 바꾸는 일반 배포입니다.
 
 **배포 PR을 머지하기 전:** HAProxy에 연결되어 있지 않은지 확인합니다. `inventory-server`가 이미 등록되어 있으면 Jenkins가 최초 설치가 아닌 일반 배포로 처리해 활성 서버를 바꿀 수 있으므로 머지하지 않습니다.
 
@@ -383,6 +384,35 @@ sudo systemctl enable omni_inventory
 systemctl is-enabled omni_inventory   # enabled
 systemctl is-active omni_inventory    # active
 ```
+
+### 재고(8005) HAProxy 연결 상태
+
+2026-12-28에 재고 **조회** 주소를 8005로 연결했습니다. 처음 연결할 때 127을 활성, 128을 예비(`backup`)로 두었고, 이후 활성 서버는 배포할 때마다 바뀔 수 있습니다.
+
+| 주소 (`/api/v1` 생략) | 처리 |
+| --- | --- |
+| `/user/products/stock`, `/user/store-stock/`, `/admin/warehouses/`, `/admin/logistics-network/` | `inventory-server` (8005) |
+| `/admin/inventory/` | `fastapi-server` (8000). 다음 단계에서 연결 |
+| 결제·취소의 재고 차감과 복원 | `fastapi-server` (8000). 주문과 같은 DB 트랜잭션 |
+
+`haproxy.cfg`의 `webserver`에서 아래 규칙은 `use_backend fastapi-server if is_api`보다 위에 있어야 합니다.
+
+```haproxy
+    acl is_inventory path /api/v1/user/products/stock
+    acl is_inventory path_beg /api/v1/user/store-stock/ /api/v1/admin/warehouses/ /api/v1/admin/logistics-network/
+    use_backend inventory-server if is_inventory
+
+backend inventory-server
+    mode http
+    option httpchk GET /health
+    http-check expect status 200
+    server Inventory-01 192.168.0.127:8005 check
+    server Inventory-02 192.168.0.128:8005 check backup
+```
+
+- **8000으로 되돌리기:** 설정을 백업하고 위 `acl`과 `use_backend` 3줄만 뺀 뒤, `sudo haproxy -c -f /etc/haproxy/haproxy.cfg`를 통과하면 `sudo systemctl reload haproxy`를 실행합니다. 먼저 8000에 같은 조회 요청을 직접 보내 재고 값이 맞는지 확인합니다. 트래픽 전환이므로 승인을 받습니다.
+- **재고나 공통 코드를 바꿀 때:** 8000도 함께 배포해야 되돌릴 경로가 유지됩니다.
+- **reload 직후의 `UP 1/3`:** 첫 상태 점검이 끝나기 전의 표시입니다. 이때 전환 스크립트를 실행하면 `활성 서버가 UP 상태가 아니라 중단합니다`로 끝나고 설정은 바뀌지 않습니다. 통계에서 `UP`이 된 것을 확인하고 다시 실행합니다.
 
 ## 확인 및 수동 롤백
 
