@@ -115,7 +115,7 @@ async function detailStats(id){
     const { disclosure: info, product, store_stock, review_board, question_board, examples, ...summary } = data
     detailStock.value = store_stock ?? null
     if (product?.id === id) {
-      current.value = { ...current.value, ...product, ...productDisplay(product), review_board, question_board, examples }
+      current.value = { ...current.value, ...product, ...productDisplay(product), question_board, examples }
     }
     if (data) stats.value[id] = summary
     if(Number.isInteger(data?.stock))stockTracker.apply(stocks.value,ticket,{[id]:data.stock})

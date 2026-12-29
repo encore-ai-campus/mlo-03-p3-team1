@@ -43,7 +43,7 @@ def read_snapshot(key):
     if isinstance(key, int):
         product = data.get("product", {})
         if not isinstance(product, dict) or product.get("id") != key or not all(k in data for k in (
-            "store_stock", "review_board", "question_board", "disclosure", "category"
+            "store_stock", "question_board", "disclosure", "category"
         )) or not all(k in product for k in ("reviews", "reviews_capped", "likes", "stock")):
             raise SnapshotUnavailable("상품 상세 데이터가 불완전합니다.")
         for field in ("reviews", "reviews_capped", "likes", "stock"):
@@ -63,6 +63,32 @@ def product_collection():
         authSource=os.getenv("MONGO_AUTH_SOURCE") or "admin", timeoutMS=2000,
     )
     return client[os.environ["MONGO_DB"]][os.environ["MONGO_COLLECTION"]]
+
+
+def read_cdc_reviews(pid, limit, offset):
+    """Return a page of public reviews, or None in a SQL-only installation."""
+    try:
+        events = product_collection()
+        if events is None:
+            if snapshot_enabled() or os.getenv("MONGO_HOST"):
+                raise SnapshotUnavailable("MongoDB 연결 설정을 확인해 주세요.")
+            return None
+        reviews = events.database["reviews_cdc"]
+        query = {"_id.product_id": pid}
+        summary = next(reviews.aggregate([
+            {"$match": query},
+            {"$group": {"_id": None, "total": {"$sum": 1}, "average": {"$avg": "$stars"}}},
+        ]), None)
+        rows = reviews.find(query, {"_id": 0, "review_id": 1, "created_at": 1, "body": 1, "stars": 1})
+        page = rows.sort([("created_at", -1), ("review_id", -1)]).skip(offset).limit(limit)
+        return {
+            "total": summary["total"] if summary else 0,
+            "average": round(summary["average"], 1) if summary else None,
+            "items": [{"id": row["review_id"], "date": row["created_at"], "body": row["body"],
+                       "stars": row["stars"], "author": "회원***"} for row in page],
+        }
+    except (PyMongoError, ValueError) as exc:
+        raise SnapshotUnavailable("리뷰 저장소에 연결할 수 없습니다.") from exc
 
 
 def read_product_detail(pid):

@@ -100,8 +100,22 @@ def test_snapshot_detail_never_uses_sql(client, catalog_engine, monkeypatch):
     assert data["review_board"]["total"] == len(data["review_board"]["items"])
     assert all("@" not in item["author"] for item in data["review_board"]["items"])
     assert data["question_board"]["total"] == 1
-    for kind in ("reviews", "questions"):
-        assert client.get(base + "/1/" + kind).json()["data"] == data[kind[:-1] + "_board"]
+    assert client.get(base + "/1/questions").json()["data"] == data["question_board"]
+    reviews = Mock()
+    reviews.aggregate.return_value = iter([{"total": 12, "average": 4.25}])
+    cursor = reviews.find.return_value
+    cursor.sort.return_value.skip.return_value.limit.return_value = [
+        {"review_id": 99, "created_at": "2026-12-28T12:00:00Z", "stars": 5, "body": "CDC 리뷰"}
+    ]
+    monkeypatch.setattr(mongo, "product_collection", lambda: Mock(database={"reviews_cdc": reviews}))
+    result = client.get(base + "/1/reviews?offset=10&limit=1").json()["data"]
+    assert result == {"total": 12, "average": 4.2, "items": [
+        {"id": 99, "date": "2026-12-28T12:00:00Z", "stars": 5, "body": "CDC 리뷰", "author": "회원***"}]}
+    assert reviews.aggregate.call_args.args[0][0] == {"$match": {"_id.product_id": 1}}
+    assert reviews.find.call_args.args[0] == {"_id.product_id": 1}
+    cursor.sort.assert_called_once_with([("created_at", -1), ("review_id", -1)])
+    cursor.sort.return_value.skip.assert_called_once_with(10)
+    cursor.sort.return_value.skip.return_value.limit.assert_called_once_with(1)
     assert client.get(base + "/999/stats").json()["data"] is None
     collection.find_one.side_effect = ServerSelectionTimeoutError()
     assert client.get(base + "/1/stats").status_code == 503
