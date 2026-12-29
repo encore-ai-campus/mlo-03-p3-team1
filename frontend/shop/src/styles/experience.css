@@ -52,7 +52,6 @@
 .shop .pairBuy .quick svg{display:none}
 .shop .buyMenu{min-width:140px}
 .shop .trailMenu{left:auto;right:0;min-width:120px}
-.shop .productPage{grid-template-columns:minmax(0,1fr)}
 .shop .orderTable{min-width:0;display:block}
 .shop .orderTable thead{display:none}
 .shop .orderTable tbody,.shop .orderTable tr{display:block;width:100%}
@@ -161,3 +160,19 @@
 .shop .productBoard summary{cursor:pointer;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .shop .publicChoice{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .shop .publicChoice small{flex-basis:100%;color:#626866}
+
+.shop .productAccordion{padding-top:0}
+.shop .productAccordion>summary{align-items:center;flex-wrap:nowrap;padding:16px 0}
+.shop .productAccordion>summary h3{margin:0;flex-wrap:wrap}
+.shop .productAccordion>summary::after{
+  content:"";
+  width:8px;
+  height:8px;
+  margin-right:4px;
+  border:solid currentColor;
+  border-width:0 2px 2px 0;
+  transform:rotate(45deg);
+  flex-shrink:0;
+}
+.shop .productAccordion[open]>summary::after{transform:rotate(225deg)}
+.shop .productAccordion>.boardHead{justify-content:flex-end;margin-bottom:8px}

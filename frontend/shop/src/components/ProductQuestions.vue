@@ -26,9 +26,9 @@ onMounted(() => load())
 </script>
 
 <template>
-  <section class="productBoard" aria-labelledby="product-questions-title">
+  <details class="productBoard productAccordion" aria-labelledby="product-questions-title">
+    <summary><h3 id="product-questions-title">상품 Q&amp;A <b>{{ total.toLocaleString() }}</b></h3></summary>
     <div class="boardHead">
-      <h3 id="product-questions-title">상품 Q&amp;A <b>{{ total.toLocaleString() }}</b></h3>
       <button class="acBtn" @click="$emit('ask')">질문하기</button>
     </div>
     <p class="boardHint">공개 질문과 예시 질문을 보여요.</p>
@@ -44,5 +44,5 @@ onMounted(() => load())
     <button v-else-if="items.length < total && !failed" class="acBtn" @click="load(true)">
       질문 더 보기 · {{ items.length }}/{{ total }}
     </button>
-  </section>
+  </details>
 </template>

@@ -20,8 +20,8 @@ const fields = [
 </script>
 
 <template>
-  <section class="productBoard disclosure" aria-labelledby="disclosure-title">
-    <h3 id="disclosure-title">상품 상세 정보</h3>
+  <details class="productBoard productAccordion disclosure" aria-labelledby="disclosure-title">
+    <summary><h3 id="disclosure-title">상품정보제공고시</h3></summary>
     <p v-if="state === 'loading'" class="boardHint" role="status">상세 정보를 불러오는 중이에요.</p>
     <p v-else-if="state === 'error'" class="boardEmpty" role="alert">
       상세 정보를 불러오지 못했어요. <button type="button" @click="$emit('retry')">다시 시도</button>
@@ -36,7 +36,7 @@ const fields = [
         </div>
       </dl>
     </template>
-  </section>
+  </details>
 </template>
 
 <style scoped>
