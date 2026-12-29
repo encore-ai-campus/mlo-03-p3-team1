@@ -3,6 +3,7 @@ import { useRef } from 'react';
 import { config } from '../../config';
 import { useGameStore } from '../../state/gameStore';
 import { input } from '../core/input';
+import { playClock } from '../core/playClock';
 import { balanceRuntime, playerRuntime } from '../core/runtime';
 import { BALANCE, loadDifficulty, stepBalance } from '../minigames/balance';
 import { gaussian } from '../minigames/rng';
@@ -20,7 +21,7 @@ export function BalanceSystem() {
   const prevHeading = useRef(playerRuntime.heading);
   useFrame((_, raw) => {
     const dt = Math.min(raw, 0.05);
-    if (!hasGameServices() || dt <= 0) return;
+    if (!hasGameServices() || dt <= 0 || playClock.paused) return;
     const store = useGameStore.getState();
     const { playerWork, score } = getGameServices();
     const b = balanceRuntime;

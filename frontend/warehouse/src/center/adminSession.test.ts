@@ -33,8 +33,8 @@ describe('admin session', () => {
     session.stop();
   });
 
-  it('does not trust an answer without the admin number or the time left', async () => {
-    for (const old of [{ name: '홍길동' }, { admin_id: 1, name: '홍길동' }, { name: '홍길동', expires_in: 3600 }]) {
+  it('does not trust an incomplete or malformed answer', async () => {
+    for (const old of [{ name: '홍길동' }, { admin_id: 1, name: '홍길동' }, { name: '홍길동', expires_in: 3600 }, { ...A, admin_id: -1 }, { ...A, admin_id: '1' }, { ...A, name: ' ' }, { ...A, name: undefined }, { ...A, expires_in: -5 }, { ...A, expires_in: 1.5 }, { ...A, expires_in: 86_401 }]) {
       const { session } = server(old);
       expect(await session.check()).toBe('failed');
       session.stop();
@@ -46,7 +46,7 @@ describe('admin session', () => {
     await session.check();
     s.who = A; // before the center runs, whoever signs in may open it
     expect(await session.check()).toBe('ok');
-    session.pin();
+    session.pin(1);
     s.who = B;
     expect(await session.check()).toBe('changed');
     s.who = null;
@@ -72,7 +72,7 @@ describe('admin session', () => {
   it('refuses a change unless the same admin is signed in', async () => {
     const { s, session, status } = server();
     await session.check();
-    session.pin();
+    session.pin(1);
     await session.confirm();
     for (const [who, down, expected] of [[B, false, 'changed'], [null, false, 'signed-out'], [A, true, 'failed']] as const) {
       Object.assign(s, { who, down });
@@ -104,6 +104,40 @@ describe('admin session', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(status()).toBe('signed-out');
     expect(s.calls).toBe(2);
+  });
+
+  it('never lets a change through on an answer from before a logout or another login', async () => {
+    const signedIn = (who: object) => new Response(JSON.stringify({ success: true, data: who }), { status: 200 });
+    for (const [learned, expected] of [
+      [(s: AdminSession) => s.signedOut(), 'signed-out'],
+      [(s: AdminSession, answers: ((r: Response) => void)[]) => (void s.check(), answers[2](signedIn(B))), 'changed'],
+      [(s: AdminSession, answers: ((r: Response) => void)[]) => (void s.check(), answers[2](new Response('{}', { status: 401 }))), 'signed-out'],
+    ] as const) {
+      const answers: ((r: Response) => void)[] = [];
+      const session = new AdminSession(() => new Promise((r) => answers.push(r)));
+      const first = session.check();
+      answers[0](signedIn(A));
+      await first;
+      session.pin(1);
+      const post = vi.fn();
+      const change = session.confirm().then(post, (e: unknown) => e);
+      learned(session, answers);
+      await vi.waitFor(() => expect(session.store.getState().status).toBe(expected));
+      answers[1](signedIn(A)); // late: A was still signed in when it was asked
+      expect(await change).toMatchObject({ uncertain: false });
+      expect(post).not.toHaveBeenCalled();
+      expect(session.store.getState().status).toBe(expected);
+      session.stop();
+    }
+  });
+
+  it('lets a change through when an overlapping check finds the same admin', async () => {
+    const { session, status } = server();
+    await session.check();
+    session.pin(1);
+    await Promise.all([session.confirm(), session.check()]);
+    expect(status()).toBe('ok');
+    session.stop();
   });
 
   it('keeps the latest of overlapping checks, and a logout from another tab', async () => {

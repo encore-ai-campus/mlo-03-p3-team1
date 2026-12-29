@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useStore } from 'zustand';
 import { connection, session } from '../../center';
 import { input, releasePointer } from '../../game/core/input';
+import { playClock } from '../../game/core/playClock';
 import { useGameStore } from '../../state/gameStore';
 import { LoginActions, RetryButton } from './SessionActions';
 
@@ -26,9 +27,11 @@ function Lock() {
     dialog.current?.showModal();
     releasePointer();
     input.enabled = false;
+    playClock.pause();
     window.addEventListener('keydown', stopKeys, true);
     return () => {
       window.removeEventListener('keydown', stopKeys, true);
+      playClock.resume();
       input.enabled = useGameStore.getState().phase === 'playing';
       focused?.focus?.();
     };

@@ -23,6 +23,8 @@ export interface SessionState {
 }
 
 const TIMEOUT_MS = 15_000;
+/** Upper limit of ADMIN_SESSION_SECONDS on the server. */
+const MAX_SECONDS = 86_400;
 
 const REFUSAL: Record<Exclude<SessionStatus, 'ok'>, string> = {
   checking: '로그인 상태를 확인하고 있어 등록하지 않았어요. 잠시 후 다시 시도하세요.',
@@ -33,16 +35,20 @@ const REFUSAL: Record<Exclude<SessionStatus, 'ok'>, string> = {
 
 export class AdminSession {
   readonly store = createStore<SessionState>()(() => ({ status: 'checking', admin: null }));
-  private pinned = false;
-  /** Only the latest of overlapping checks changes the screen. */
-  private turn = 0;
+  private pinned: number | null = null;
+  /** The check that started last. Only its answer changes the screen and lets a change through. */
+  private latest: Promise<SessionStatus> = Promise.resolve('checking');
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly fetcher: Fetch = (url, init) => fetch(url, init)) {}
 
   /** The center runs from now on: it stays with this admin until the page is loaded again. */
-  pin(): void {
-    this.pinned = true;
+  pin(adminId: number): void {
+    this.pinned = adminId;
+  }
+
+  get ok(): boolean {
+    return this.store.getState().status === 'ok';
   }
 
   /** Asks the server who is signed in. The center is covered until it answers. */
@@ -53,18 +59,25 @@ export class AdminSession {
 
   /** Right before a change: throws unless the admin of this center is still signed in. */
   async confirm(): Promise<void> {
-    const status = await this.ask();
+    void this.ask();
+    let asked: Promise<SessionStatus>;
+    let status: SessionStatus;
+    // Another check or a logout may come in between: what was learned last counts.
+    do {
+      asked = this.latest;
+      status = await asked;
+    } while (asked !== this.latest);
     if (status !== 'ok') throw new LedgerError(REFUSAL[status], false);
   }
 
   /** The ledger refused the login: find out why, unless the center is covered already. */
   refused(): void {
-    if (this.store.getState().status === 'ok') void this.check();
+    if (this.ok) void this.check();
   }
 
   /** Another tab signed out. */
   signedOut(): void {
-    this.turn += 1;
+    this.latest = Promise.resolve('signed-out');
     this.stop();
     this.store.setState({ status: 'signed-out' });
   }
@@ -86,22 +99,24 @@ export class AdminSession {
     });
   }
 
-  private async ask(): Promise<SessionStatus> {
-    const turn = (this.turn += 1);
-    const { admin: known } = this.store.getState();
-    const answer = await this.read();
-    if (typeof answer === 'string') {
-      if (turn === this.turn) this.store.setState({ status: answer });
-      return answer;
-    }
-    // Names are not unique: only the number tells who it is.
-    const status = this.pinned && known?.id !== answer.admin.id ? 'changed' : 'ok';
-    if (turn === this.turn) {
-      this.stop();
-      this.timer = setTimeout(() => void this.check(), answer.expiresIn * 1000);
-      this.store.setState(status === 'ok' ? { status, admin: answer.admin } : { status });
-    }
-    return status;
+  private ask(): Promise<SessionStatus> {
+    const asked: Promise<SessionStatus> = this.read().then((answer) => {
+      const outdated = asked !== this.latest;
+      if (typeof answer === 'string') {
+        if (!outdated) this.store.setState({ status: answer });
+        return answer;
+      }
+      // Names are not unique: only the number tells who it is.
+      const status = this.pinned !== null && this.pinned !== answer.admin.id ? 'changed' : 'ok';
+      if (!outdated) {
+        this.stop();
+        this.timer = setTimeout(() => void this.check(), answer.expiresIn * 1000);
+        this.store.setState(status === 'ok' ? { status, admin: answer.admin } : { status });
+      }
+      return status;
+    });
+    this.latest = asked;
+    return asked;
   }
 
   private async read(): Promise<'signed-out' | 'failed' | { admin: Admin; expiresIn: number }> {
@@ -114,11 +129,15 @@ export class AdminSession {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (response.status === 401) return 'signed-out';
-      const { data } = (await response.json()) as { data?: { admin_id?: number; name?: string; expires_in?: number } };
-      if (!response.ok || !data?.admin_id || !data.expires_in) return 'failed';
-      return { admin: { id: data.admin_id, name: data.name ?? '' }, expiresIn: data.expires_in };
+      const { success, data } = (await response.json()) as { success?: boolean; data?: { admin_id?: unknown; name?: unknown; expires_in?: unknown } };
+      if (!response.ok || success !== true || !data) return 'failed';
+      const { admin_id: id, name, expires_in: expiresIn } = data;
+      if (!isWhole(id, Number.MAX_SAFE_INTEGER) || !isWhole(expiresIn, MAX_SECONDS) || typeof name !== 'string' || !name.trim()) return 'failed';
+      return { admin: { id, name }, expiresIn };
     } catch {
       return 'failed';
     }
   }
 }
+
+const isWhole = (value: unknown, max: number): value is number => Number.isInteger(value) && (value as number) > 0 && (value as number) <= max;

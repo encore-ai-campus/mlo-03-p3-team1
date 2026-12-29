@@ -3,6 +3,7 @@
  * drops come in; the HUD gets the totals and a result card per finished job. The best total is kept in
  * localStorage (the session total starts at 0 on every load, like the local simulation).
  */
+import { playClock } from '../core/playClock';
 import { useGameStore } from '../../state/gameStore';
 import type { MiniGameResult } from '../minigames/types';
 import { PLAYER_JOB_LABEL, type WorkEvent } from '../work/PlayerWork';
@@ -30,7 +31,7 @@ export class ScoreKeeper {
   readonly book = new ScoreBook();
   private best = readBest();
 
-  constructor(private readonly now: () => number = () => Date.now() / 1000) {
+  constructor(private readonly now: () => number = playClock.now) {
     this.publish();
   }
 

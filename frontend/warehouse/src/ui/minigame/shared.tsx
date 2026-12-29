@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { playClock } from '../../game/core/playClock';
 import { miniGames } from '../../game/minigames/controller';
 import type { MiniGameResult, ProductCard } from '../../game/minigames/types';
+
+/** Longest step of one frame (s): the browser draws none while the tab is hidden. */
+const MAX_FRAME = 0.25;
 
 export interface GameProps<S> {
   spec: S;
@@ -9,7 +13,8 @@ export interface GameProps<S> {
 }
 
 /**
- * Calls `fn(t, dt)` every animation frame (t: seconds since the game started) and re-renders the game.
+ * Calls `fn(t, dt)` every animation frame (t: seconds played) and re-renders the game. Time in another
+ * tab or behind the lock does not count.
  * `active: false` freezes it (the result is shown).
  */
 export function useGameLoop(fn: (t: number, dt: number) => void, active = true): number {
@@ -19,14 +24,16 @@ export function useGameLoop(fn: (t: number, dt: number) => void, active = true):
   useEffect(() => {
     if (!active) return;
     let raf = 0;
-    const start = performance.now() - t * 1000;
+    let time = t;
     let last = performance.now();
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const passed = Math.max(0, (now - last) / 1000);
       last = now;
-      const time = (now - start) / 1000;
-      ref.current(time, dt);
-      setT(time);
+      if (!playClock.paused) {
+        time += Math.min(MAX_FRAME, passed);
+        ref.current(time, Math.min(0.05, passed));
+        setT(time);
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);

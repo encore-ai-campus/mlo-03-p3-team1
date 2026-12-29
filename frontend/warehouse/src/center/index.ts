@@ -6,9 +6,10 @@ import { useGameStore } from '../state/gameStore';
 import { CenterOperations } from './CenterOperations';
 import { CENTERS } from './centers';
 import { AdminSession } from './adminSession';
-import { LedgerApi, LedgerError } from './ledgerApi';
+import { LedgerApi } from './ledgerApi';
 import { LocalCenterLink, memoryStore, NETWORK_KEY, type KeyValueStore } from './link';
 import { LiveStock } from './liveStock';
+import { openLedger, type Connection } from './openLedger';
 import { centerKey, restoreCenter, saveCenter } from './persistence';
 
 const TICK_MS = 500;
@@ -30,33 +31,7 @@ export const getLiveStock = (): LiveStock | null => live;
 export const session = new AdminSession();
 
 /** What the start screen shows while a center waits for the login and the stock. */
-export const connection = createStore<{ status: 'closed' | 'waiting' | 'connecting' | 'connected'; error: string | null }>()(() => ({ status: 'closed', error: null }));
-
-/** Resolves once an admin is signed in and the ledger answered. Every successful check tries again. */
-function openLedger(centerId: string, link: LocalCenterLink, storage: KeyValueStore): Promise<LiveStock> {
-  return new Promise((resolve) => {
-    const connect = async () => {
-      if (connection.getState().status !== 'waiting') return;
-      connection.setState({ status: 'connecting', error: null });
-      try {
-        const stock = new LiveStock(centerId, new LedgerApi(session), link, localWms, storage);
-        await stock.connect();
-        stop();
-        session.pin();
-        connection.setState({ status: 'connected' });
-        resolve(stock);
-      } catch (err) {
-        connection.setState({ status: 'waiting', error: err instanceof LedgerError ? err.message : '재고를 불러오지 못했어요.' });
-      }
-    };
-    const stop = session.store.subscribe((s, before) => {
-      if (s.status === 'ok' && before.status !== 'ok') void connect();
-    });
-    connection.setState({ status: 'waiting', error: null });
-    session.watch();
-    void session.check();
-  });
-}
+export const connection = createStore<Connection>()(() => ({ status: 'closed', error: null }));
 
 function browserStore(): KeyValueStore {
   try {
@@ -89,7 +64,18 @@ export async function startCenter(): Promise<boolean> {
   if (!(await claimTab(center.id))) return false;
   const storage = browserStore();
   const link = new LocalCenterLink(storage);
-  const stock = await openLedger(center.id, link, storage);
+  const opening = openLedger(
+    session,
+    async () => {
+      const loaded = new LiveStock(center.id, new LedgerApi(session), link, localWms, storage, undefined, () => session.ok);
+      await loaded.connect();
+      return loaded;
+    },
+    (c) => connection.setState(c),
+  );
+  session.watch();
+  void session.check();
+  const stock = await opening;
   // Signed in again, or back in this tab: the stock on screen may be old.
   session.store.subscribe((s, before) => {
     if (s.status !== 'ok' || before.status === 'ok') return;
@@ -119,7 +105,7 @@ export async function startCenter(): Promise<boolean> {
   ops.tick();
   setInterval(() => ops.tick(), TICK_MS);
   setInterval(() => {
-    if (!document.hidden && session.store.getState().status === 'ok') void stock.sync();
+    if (!document.hidden) void stock.sync();
   }, SYNC_MS);
   let saved = localWms.getState().queueVersion;
   setInterval(() => {
