@@ -258,7 +258,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 공통 (찜·장바구니 변경) | - | `BeautyShop` | 로그인 시 `POST /auth/preferences`, 비로그인 시 브라우저에 저장 |
 | 홈 | `/` | `BeautyShop` | 공통 API만 사용 |
 | 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 메인 상품 검색어 입력 시 `GET /search/storefront/products` |
-| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products`로 카탈로그를 조회하고 `GET /products/{pid}/stats`의 `detail_image_urls`와 `disclosure`로 상세 이미지와 등록된 고시를 표시한다. 리뷰·공개 Q&A는 각각 `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`로, 매장 재고는 `GET /store-stock/stores/{store_code}`로 조회한다. 예시 질문은 제목의 접두어와 작성자 표시를 생략한다. 리뷰 작성 권한은 주문 내역과 `GET /auth/session`으로 확인한다. |
+| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products`로 카탈로그를 조회하고 `GET /products/{pid}/stats`의 `detail_image_urls`와 `disclosure`로 상세 이미지와 등록된 고시를 표시한다. 리뷰·공개 Q&A는 각각 `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`로, 매장 재고는 `GET /store-stock/stores/{store_code}`로 조회한다. 고시·리뷰·공개 Q&A 목록 위 안내 문구와 예시 질문의 제목 접두어·작성자 표시는 생략한다. 리뷰 작성 권한은 주문 내역과 `GET /auth/session`으로 확인한다. |
 | 브랜드관, 최근 본 상품 | `/?page={화면명}` | `BeautyShop` | 공통 API만 사용 |
 | 랭킹, 신상품, 세일, 뷰티 추천 | - | `BeautyShop` | 임시 비활성화 (`catalog.js`의 `pausedMenus`) |
 | 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products` |

@@ -905,7 +905,7 @@ watch(stockView,view=>{
         </section>
         <ProductDisclosure :info="disclosure" :state="disclosureState" @retry="detailStats(current.id)" />
         <template v-if="disclosureState === 'ready'">
-          <ProductReviews :key="'reviews-'+current.id" :product="current" :summary="stats[current.id]||current" :notice="reviewNotice" @write="writeReview(current)" />
+          <ProductReviews :key="'reviews-'+current.id" :product="current" :notice="reviewNotice" @write="writeReview(current)" />
           <ProductQuestions :key="'questions-'+current.id" :product="current" @ask="askAbout(current)" />
         </template>
         <ProductGuide />
