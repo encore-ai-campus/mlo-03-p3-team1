@@ -178,9 +178,10 @@ def cdc(monkeypatch, catalog_engine):
         "product_cdc": {
             "_id": key, "category_id": Int64(103), "brand_name": "브랜드", "product_name": "상세 상품",
             "list_price": Int64(20000), "sale_price": Int64(15000), "rating_pct": Decimal128("92.50"),
-            "flags": None, "image_url": None, "source_goods_no": "internal",
+            "flags": None, "image_url": "https://image.example/new.jpg", "source_goods_no": "internal",
         },
-        "product_disclosure_cdc": {"_id": key, "origin": "ADMIN", **dict.fromkeys(mongo.DISCLOSURE_FIELDS, "상세 값")},
+        "product_disclosure_cdc": {"_id": key, "origin": "GENERATED", "updated_at": "2026-12-28T07:48:55Z",
+                                   **dict.fromkeys(mongo.DISCLOSURE_FIELDS, "상세 값")},
     }
     collections = {name: MagicMock() for name in rows}
     for name, collection in collections.items():
@@ -199,18 +200,41 @@ def test_cdc_product_and_disclosure_with_live_stock(client, cdc):
     data = client.get(DETAIL_URL).json()["data"]
     assert data["product"] == {
         "id": 1, "category": 103, "name": "상세 상품", "brand": "브랜드", "list": 20000, "price": 15000,
-        "image": None, "flags": None, "rating": 93,
+        "image": "https://image.example/new.jpg", "flags": None, "rating": 93,
     }
-    # 고시 내용은 MongoDB, 예시 여부·재고·찜은 MariaDB 값이다.
+    # 고시 내용은 MongoDB, 재고·찜은 MariaDB 값이다.
     assert data["disclosure"]["ingredients"] == "상세 값" and data["disclosure"]["is_example"] is True
     assert "origin" not in data["disclosure"] and len(data["disclosure"]) == 14
     assert data["stock"] == 7 and data["likes"] == 1
     assert client.get("/api/v1/user/products/999/stats").json()["data"] is None
 
 
+def test_price_always_matches_checkout(client, cdc, catalog_engine):
+    # 가격 변경이 MongoDB에 아직 반영되지 않아도 결제와 같은 MariaDB 가격을 보여 준다.
+    with catalog_engine.begin() as conn:
+        conn.execute(text("UPDATE products SET list_price=22000, sale_price=9900 WHERE product_id=1"))
+    product = client.get(DETAIL_URL).json()["data"]["product"]
+    assert (product["list"], product["price"]) == (22000, 9900) and product["name"] == "상세 상품"
+    listed = client.get("/api/v1/user/products").json()["data"]["products"][0]
+    assert (listed["list"], listed["price"]) == (22000, 9900)
+
+
+@pytest.mark.parametrize("change", ["origin='ADMIN'", "updated_at='2026-12-29 01:00:00'",
+                                    "origin='ADMIN', updated_at='2026-12-29 01:00:00'"])
+def test_stale_disclosure_copy_is_not_mixed_with_mariadb(client, cdc, catalog_engine, change):
+    # 13개 항목이 모두 있어도 원본과 버전이 다르면 내용과 예시 여부를 모두 MariaDB에서 읽는다.
+    with catalog_engine.begin() as conn:
+        conn.execute(text(f"UPDATE product_disclosures SET ingredients='관리자 성분', {change}"))
+    disclosure = client.get(DETAIL_URL).json()["data"]["disclosure"]
+    assert disclosure["ingredients"] == "관리자 성분" and len(disclosure) == 14
+    assert disclosure["is_example"] is ("ADMIN" not in change)
+
+
 def test_cdc_without_disclosure_reads_it_from_mariadb(client, cdc):
     rows, _ = cdc
-    for disclosure in (None, {"_id": {"product_id": 1}, "ingredients": "일부만 있음"}):
+    whole = rows["product_disclosure_cdc"]
+    for disclosure in (None, {"_id": {"product_id": 1}, "ingredients": "일부만 있음"},
+                       {**whole, "updated_at": None}, {**whole, "updated_at": "알 수 없음"}):
         rows["product_disclosure_cdc"] = disclosure
         data = client.get(DETAIL_URL).json()["data"]
         assert data["product"]["name"] == "상세 상품" and data["disclosure"]["ingredients"] == "기존 성분"
@@ -226,19 +250,32 @@ def test_cdc_deleted_in_mariadb_is_not_shown(client, cdc, catalog_engine):
     assert client.get(DETAIL_URL).json()["data"] is None
 
 
-@pytest.mark.parametrize("broken", ["missing", "incomplete", "product_down", "disclosure_down"])
+def test_disclosure_failure_keeps_cdc_product(client, cdc):
+    from pymongo.errors import ServerSelectionTimeoutError
+    _, collections = cdc
+    collections["product_disclosure_cdc"].find_one.side_effect = ServerSelectionTimeoutError()
+    data = client.get(DETAIL_URL).json()["data"]
+    assert data["product"]["name"] == "상세 상품" and data["disclosure"]["ingredients"] == "기존 성분"
+
+
+@pytest.mark.parametrize("broken", ["missing", "incomplete", "product_down"])
 def test_cdc_failure_falls_back_to_mariadb(client, cdc, broken):
     from pymongo.errors import ServerSelectionTimeoutError
     rows, collections = cdc
     if broken == "missing":
         rows["product_cdc"] = None
     elif broken == "incomplete":
-        del rows["product_cdc"]["sale_price"]
+        del rows["product_cdc"]["product_name"]
     else:
-        name = "product_cdc" if broken == "product_down" else "product_disclosure_cdc"
-        collections[name].find_one.side_effect = ServerSelectionTimeoutError()
+        collections["product_cdc"].find_one.side_effect = ServerSelectionTimeoutError()
     data = client.get(DETAIL_URL).json()["data"]
-    assert "product" not in data and data["disclosure"]["ingredients"] == "기존 성분"
+    assert data["product"] == {
+        "id": 1, "category": 103, "name": "독도 수분 크림 80ml", "brand": "라운드랩", "list": 20000, "price": 15000,
+        "image": "https://image.example/1.jpg", "flags": "쿠폰,증정", "rating": 92,
+    }
+    assert data["disclosure"]["ingredients"] == "기존 성분"
+    # MongoDB 연결이 안 되면 고시까지 기다리지 않아 지연이 한 번으로 끝난다.
+    assert not collections["product_disclosure_cdc"].find_one.called
     assert data["stock"] == 7
 
 
@@ -246,7 +283,7 @@ def test_disclosure_only_on_matching_product_detail(client, catalog_engine):
     with catalog_engine.begin() as conn:
         conn.execute(text("""INSERT INTO product_disclosures VALUES
             (1, '80ml', '모든 피부', '36개월', '바르세요', '제조사', '판매사', '해당 없음', '대한민국',
-             '정제수, 글리세린', '해당 없음', '주의사항', '보증 기준', '000-0000', 'GENERATED')"""))
+             '정제수, 글리세린', '해당 없음', '주의사항', '보증 기준', '000-0000', 'GENERATED', '2026-12-28 07:48:55')"""))
     base = "/api/v1/user/products"
     product = client.get(base).json()["data"]["products"][0]
     match = client.get("/api/v1/user/search/products", params={"q": "독도"}).json()["data"]["items"][0]

@@ -1,5 +1,6 @@
 # 테스트에서 공통으로 사용할 설정과 픽스처를 정의합니다.
 from contextlib import contextmanager
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -43,6 +44,8 @@ def catalog_engine(target_app):
     @event.listens_for(engine, "connect")
     def add_mariadb_functions(dbapi_connection, _):
         dbapi_connection.create_function("GREATEST", -1, max)
+        dbapi_connection.create_function("UNIX_TIMESTAMP", 1, lambda value: value and int(
+            datetime.fromisoformat(value).replace(tzinfo=timezone.utc).timestamp()))
 
     with engine.begin() as conn:
         conn.execute(text("""CREATE TABLE product_categories (
@@ -58,7 +61,8 @@ def catalog_engine(target_app):
             customized_seller TEXT, country_of_origin TEXT, ingredients TEXT,
             functional_cosmetic_status TEXT, precautions TEXT, quality_guarantee TEXT,
             customer_service_phone TEXT,
-            origin TEXT NOT NULL DEFAULT 'GENERATED')"""))
+            origin TEXT NOT NULL DEFAULT 'GENERATED',
+            updated_at TEXT NOT NULL DEFAULT '2026-12-28 07:48:55')"""))
         conn.execute(text("""CREATE TABLE product_category_links (
             product_id INTEGER, category_id INTEGER, display_rank INTEGER)"""))
         conn.execute(text("""CREATE TABLE reviews (

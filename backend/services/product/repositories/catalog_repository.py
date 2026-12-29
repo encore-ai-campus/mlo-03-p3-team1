@@ -28,18 +28,21 @@ DISCLOSURE_FIELDS = (
     "ingredients", "functional_cosmetic_status", "precautions", "quality_guarantee",
     "customer_service_phone",
 )
+PRODUCT_KEYS = ("category", "name", "brand", "list", "price", "image", "flags", "rating")
 
 
 def read_stats(connection, pid, detail=None):
-    # detail은 MongoDB에서 읽은 상품과 고시다. 고시가 없으면 원본에서 읽고, 예시 여부(origin)는 항상 원본에서 확인한다.
-    disclosure = detail["disclosure"] if detail else None
-    fields = "" if disclosure else ", " + ", ".join("d." + field for field in DISCLOSURE_FIELDS)
+    # detail은 MongoDB에서 읽은 상품과 고시다. 읽지 못한 값은 원본으로 채운다.
+    # 가격은 결제 금액과 어긋나지 않도록 항상 원본을 쓴다.
     row = connection.execute(text(f"""
         SELECT CAST(COALESCE(p.review_count,0)+(SELECT COUNT(*) FROM reviews WHERE product_id=:pid) AS UNSIGNED) AS reviews,
                COALESCE(p.review_count_capped,0) AS reviews_capped,
                (SELECT COUNT(*) FROM wishlists WHERE product_id=:pid) AS likes,
                CAST(COALESCE((SELECT st.quantity FROM {ONLINE_STOCK} st WHERE st.product_id=:pid),0) AS UNSIGNED) AS stock,
-               d.product_id AS disclosure_id, d.origin{fields}
+               p.category_id AS category, p.product_name AS name, p.brand_name AS brand,
+               p.list_price AS list, p.sale_price AS price, p.image_url AS image, p.flags,
+               CAST(ROUND(p.rating_pct) AS UNSIGNED) AS rating,
+               d.product_id AS disclosure_id, d.origin, UNIX_TIMESTAMP(d.updated_at) AS disclosure_updated
         FROM products p
         LEFT JOIN product_disclosures d ON d.product_id=p.product_id
         WHERE p.product_id=:pid
@@ -47,14 +50,25 @@ def read_stats(connection, pid, detail=None):
     if row is None:
         return None
     stats = product_row(row)
-    if detail:
-        stats["product"] = detail["product"]
-    if disclosure is None:
-        disclosure = {field: stats.pop(field) for field in DISCLOSURE_FIELDS}
-    # 관리자가 직접 입력한 고시가 아니면 쇼핑몰에서 예시 안내를 붙인다.
-    disclosure["is_example"] = stats.pop("origin") != "ADMIN"
-    stats["disclosure"] = disclosure if stats.pop("disclosure_id") is not None else None
+    stats["product"] = {"id": pid, **{key: stats.pop(key) for key in PRODUCT_KEYS}, **(detail["product"] if detail else {})}
+    stats["disclosure"] = _disclosure(
+        connection, pid, detail and detail["disclosure"],
+        stats.pop("disclosure_id"), stats.pop("origin"), stats.pop("disclosure_updated"))
     return stats
+
+
+def _disclosure(connection, pid, copy, exists, origin, updated):
+    if exists is None:
+        return None
+    # 복제본이 원본과 같은 버전일 때만 쓴다. 내용과 예시 여부가 서로 다른 버전에서 섞이지 않게 한다.
+    if copy and copy["origin"] == origin and copy["updated"] == int(updated):
+        fields = copy["fields"]
+    else:
+        fields = connection.execute(text(f"""
+            SELECT {", ".join(DISCLOSURE_FIELDS)} FROM product_disclosures WHERE product_id=:pid
+        """), {"pid": pid}).mappings().one()
+    # 관리자가 직접 입력한 고시가 아니면 쇼핑몰에서 예시 안내를 붙인다.
+    return {**fields, "is_example": origin != "ADMIN"}
 
 
 def mask_author(email):

@@ -1,6 +1,7 @@
 """쇼핑몰 공개 상세 문서와 CDC로 복제한 상품·고시를 조회한다."""
 import logging
 import os
+from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 
@@ -99,16 +100,15 @@ def read_cdc_reviews(pid, limit, offset):
 
 
 def read_product_detail(pid):
-    """CDC로 복제한 상품과 고시. 상품이 없거나 읽지 못하면 None, 고시만 없으면 disclosure가 None이다."""
+    """CDC로 복제한 상품과 고시. 상품이 없거나 읽지 못하면 None, 고시만 없거나 읽지 못하면 disclosure가 None이다.
+    가격은 넣지 않는다. 복제가 늦으면 결제 금액과 달라지므로 MariaDB 값을 쓴다."""
     if not 0 < pid < 2**63:
         return None
     try:
         collection = product_collection()
         if collection is None:
             return None
-        database, key = collection.database, {"_id": {"product_id": pid}}
-        row = database[PRODUCT_CDC_COLLECTION].find_one(key)
-        disclosure = database[DISCLOSURE_CDC_COLLECTION].find_one(key) if row else None
+        row = collection.database[PRODUCT_CDC_COLLECTION].find_one({"_id": {"product_id": pid}})
     except (PyMongoError, ValueError):
         logger.warning("MongoDB 상품 조회 실패, 기존 조회 사용 product_id=%s", pid)
         return None
@@ -118,19 +118,33 @@ def read_product_detail(pid):
     if not all(isinstance(row.get(key), str) and row[key] for key in ("brand_name", "product_name")):
         return None
     # BIGINT는 int의 하위 클래스인 Int64로 저장된다.
-    if not all(isinstance(row.get(key), int) and row[key] >= 0 for key in ("category_id", "list_price", "sale_price")):
+    if not isinstance(row.get("category_id"), int):
         return None
-    if not disclosure or not all(isinstance(disclosure.get(key), str) for key in DISCLOSURE_FIELDS):
-        disclosure = None
     return {
         "product": {
             "id": pid, "category": int(row["category_id"]),
             "name": row["product_name"], "brand": row["brand_name"],
-            "list": int(row["list_price"]), "price": int(row["sale_price"]),
             "image": row.get("image_url"), "flags": row.get("flags"), "rating": _rating(row.get("rating_pct")),
         },
-        "disclosure": disclosure and {key: disclosure[key] for key in DISCLOSURE_FIELDS},
+        "disclosure": _read_disclosure(collection.database, pid),
     }
+
+
+def _read_disclosure(database, pid):
+    """고시 내용과 원본의 버전(origin, 수정 시각). 고시를 읽지 못해도 상품 정보는 쓸 수 있도록 따로 처리한다."""
+    try:
+        row = database[DISCLOSURE_CDC_COLLECTION].find_one({"_id": {"product_id": pid}})
+    except (PyMongoError, ValueError):
+        logger.warning("MongoDB 고시 조회 실패, MariaDB 고시 사용 product_id=%s", pid)
+        return None
+    if not row or not all(isinstance(row.get(key), str) for key in (*DISCLOSURE_FIELDS, "origin", "updated_at")):
+        return None
+    try:
+        # Debezium은 TIMESTAMP를 "2026-12-28T07:48:55Z" 같은 UTC 문자열로 저장한다.
+        updated = int(datetime.fromisoformat(row["updated_at"]).timestamp())
+    except ValueError:
+        return None
+    return {"fields": {key: row[key] for key in DISCLOSURE_FIELDS}, "origin": row["origin"], "updated": updated}
 
 
 def _rating(value):
