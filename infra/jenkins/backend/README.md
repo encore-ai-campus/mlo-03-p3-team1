@@ -188,10 +188,11 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
    - `releases/<릴리스>`에 압축 해제, `shared/.env` 연결
    - `requirements.txt`가 같으면 기존 가상환경 재사용, 다르면 새로 생성
    - `import app.main` 검사 실패 시 현재 서비스를 그대로 두고 종료
+   - `.env`의 숫자 설정이 잘못되었으면 설정 이름을 출력하고 현재 서비스를 그대로 두고 종료 (`python -m scripts.check_settings`)
    - `current` 링크 전환 후 `systemctl restart omni_backend`
    - `GET /health` 응답과 8000번 포트를 연 프로세스가 서비스인지 확인 (최대 30초)
    - `/health`가 HTTP 200이고 `status`가 `ok`, `revision`이 배포한 커밋인지 확인
-   - `/openapi.json`의 HTTP 메서드와 주소가 배포한 앱과 모두 같은지 확인. 통합 앱에는 다른 서비스의 API도 있어, 필요한 주소가 있는지만 보면 어느 앱인지 구분할 수 없기 때문입니다
+   - `/openapi.json`의 HTTP 메서드와 주소가 배포한 앱과 모두 같은지 확인. 통합 앱에는 다른 서비스의 API도 있어, 필요한 주소가 있는지만 보면 어느 앱인지 구분할 수 없기 때문입니다. 꼭 있어야 하는 주소(`REQUIRED_PATHS`)는 새 릴리스에서만 따로 확인합니다
    - 재시작이나 확인에 실패하면 직전 릴리스로 되돌리고 Jenkins 빌드를 실패 처리. 되돌린 앱도 같은 방법으로 확인하고, 통과할 때만 `롤백 완료`로 남깁니다
    - 결과를 `.deploy_result`에 남깁니다. 배포에 실패하면 Jenkins가 이 파일을 읽어 Discord 알림에 `복구 미확인`인지 넣습니다
    - 성공하면 최근 릴리스 5개만 남기고 정리
@@ -741,6 +742,79 @@ DB에는 반영됐는데 응답만 받지 못했을 수 있습니다. **반영�
    | 위와 같지만 두 서버가 이미 같은 새 버전 | `standby-off`로 예비 서버를 뺀 뒤 그 서버를 직전 릴리스로 되돌리고([수동 롤백](#확인-및-수동-롤백)에서 `omni_backend`는 `omni_inventory`, 8000은 8005로 바꿈), `/health`를 확인한 다음 `switch`로 전환합니다 |
 
 5. 복구한 뒤 운영 주소로 다시 확인합니다. 5분 동안 5xx가 없고 재고 값이 맞아야 합니다. 3번의 관리자 인증 확인도 운영 주소로 다시 합니다. 되돌리는 순간에 보낸 입고·조정·이동은 [재고 변경 결과를 모를 때](#재고-변경-결과를-모를-때)에 따라 확인합니다.
+
+### 관리자 로그인 전환
+
+[설계 7장](../../../docs/superpowers/specs/2026-12-29-admin-login-design.md#7-적용-순서)의 순서로 진행하며, 배포·HAProxy·`.env` 변경은 각각 승인을 받습니다.
+
+#### 배포 확인
+
+8002, 8000, 8003, 8004, 8005를 두 서버에 모두 배포하고 관리자 계정을 만든 뒤, 서버 한 곳에서 실행합니다. 이메일과 비밀번호는 실행한 사람이 직접 입력합니다.
+
+```sh
+cd /home/test/omni_backend/current
+./venv/bin/python -m scripts.check_admin_login 192.168.0.127 192.168.0.128
+```
+
+두 서버의 8000·8002에서 각각 로그인하고, 그 로그인을 두 서버의 모든 서비스가 인식하는지와 로그아웃하면 모두 거절하는지 확인합니다. 업무 데이터는 읽거나 바꾸지 않습니다. `모두 정상입니다.`가 나와야 다음 단계로 갑니다.
+
+HAProxy의 `is_user` 규칙에 `/api/v1/admin/auth/login`, `/api/v1/admin/auth/session`, `/api/v1/admin/auth/logout`을 추가하기 전과 후에, 운영 주소로 온 요청을 실제로 처리한 서비스를 확인합니다. 추가 전에는 `omni_backend`, 추가 후에는 `omni_user`의 활성 서버에만 나와야 합니다.
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' https://admin.omni.o-r.kr/api/v1/admin/auth/session   # 로그인 없이 401
+# 두 서버에서 각각 실행
+for unit in omni_backend omni_user; do
+  echo "$unit $(journalctl -u $unit --since '-1 min' --no-pager -q | grep -c 'GET /api/v1/admin/auth/session')"
+done
+```
+
+#### 기존 토큰과 조회 키를 비우기 전
+
+관리자 화면과 가상 물류센터를 모두 전환한 뒤 두 서버에서 각각 실행합니다. 처리 시각, 구분(`token`은 `ADMIN_API_TOKEN`, `stock_key`는 `WAREHOUSE_ADMIN_KEY`), 요청 주소가 나옵니다.
+
+```sh
+for unit in omni_backend omni_product omni_order omni_inventory; do
+  echo "== $unit"
+  journalctl -u $unit --since '-24 hours' --no-pager -q -o short-iso | grep -E '관리자 요청 admin_id=(token|stock_key) '
+done
+```
+
+- **비워도 되는 기준:** 화면 전환이 끝난 뒤 24시간 동안, 업무 시간을 포함해 두 서버 모두 0건.
+- **남아 있으면:** 주소로 쓰는 곳을 찾습니다. `/warehouses/`와 `/inventory/`는 가상 물류센터, `/orders`·`/inquiries`·`/products`는 관리자 화면입니다. 열어 둔 이전 화면이면 새로고침하고, 직접 만든 스크립트면 담당자를 찾아 바꾼 뒤 24시간을 다시 셉니다.
+- 이 문서의 점검 명령처럼 토큰을 쓰는 절차도 로그인 방식으로 바꿔야 합니다.
+
+#### 되돌리기
+
+키를 비우기만 한 상태(설계 8번)에서는 새 키를 두 서버의 `.env`에 같은 값으로 넣고, `python -m scripts.check_settings`를 통과한 뒤 8000, 8003, 8004, 8005를 재시작하면 기존 방식이 다시 동작합니다. 거점 위치 API를 로그인 없이 부르던 이전 관리자 화면까지 되돌리려면 그 변경도 되돌려 배포해야 합니다.
+
+**기존 인증 코드를 삭제하기 전(설계 9번)에 두 방식을 모두 지원하는 마지막 버전을 기록합니다.** 서버에는 최근 릴리스 5개만 남으므로 폴더 이름이 아니라 커밋을 적습니다.
+
+| 대상 | 마지막 호환 커밋 | 확인 날짜 |
+| --- | --- | --- |
+| 백엔드 (8000, 8002, 8003, 8004, 8005) | 삭제 PR 직전에 기록 | |
+| 관리자 화면 | 삭제 PR 직전에 기록 | |
+| 가상 물류센터 | 삭제 PR 직전에 기록 | |
+
+코드를 삭제한 뒤에는 `.env`만 되돌려서는 이전 화면이 동작하지 않습니다. 다음 순서로 되돌립니다. 화면을 먼저 되돌리면 모든 요청이 401이 되므로 **백엔드가 먼저입니다.**
+
+1. 삭제 PR을 되돌리는 PR을 만들어 위 백엔드 서비스를 모두 배포합니다.
+2. 새 키를 만들어 두 서버의 `.env`에 같은 값으로 넣고, `python -m scripts.check_settings`를 통과한 뒤 재시작합니다.
+3. 두 서버가 같은 인증을 지원하는지 확인합니다. 위 `check_admin_login`이 통과하고, 새 토큰으로 두 서버의 8000, 8003, 8004, 8005에 직접 보낸 요청이 401이 아니어야 합니다. 업무 데이터를 읽지 않도록 422가 나오는 주소를 씁니다.
+
+   ```sh
+   read -rs ADMIN_TOKEN   # 화면과 명령 기록에 남지 않는다
+   for host in 192.168.0.127 192.168.0.128; do
+     for target in 8000/api/v1/admin/orders 8003/api/v1/admin/inquiries 8004/api/v1/admin/orders 8005/api/v1/admin/inventory/movements; do
+       printf 'X-Admin-Token: %s\n' "$ADMIN_TOKEN" | curl -s -o /dev/null -w "$host:$target %{http_code} (기대 422)\n" -H @- "http://$host:$target?limit=0"
+     done
+   done
+   unset ADMIN_TOKEN
+   ```
+
+4. 한 서버라도 다르면 `standby-off`로 예비 서버를 뺀 상태를 유지합니다. 활성 서버가 다르면 통과한 서버로 [트래픽을 전환](#haproxy-트래픽-전환)합니다. 두 서버가 모두 통과한 뒤에만 `standby-on`으로 예비 서버를 다시 넣습니다.
+5. 가상 물류센터, 관리자 화면 순서로 되돌리는 PR을 배포하고 화면을 확인합니다.
+
+**HAProxy 설정은 대부분 되돌리지 않습니다.** 두 방식을 모두 지원하는 버전에는 8002에 로그인 API가 있기 때문입니다. 8002를 관리자 로그인 API가 없는 버전까지 되돌릴 때만, 배포하기 전에 `is_user`에서 관리자 주소 세 개를 뺍니다. 뺀 뒤에는 8000이 처리하므로 8000에 로그인 API가 있는지 먼저 확인합니다. 테이블 `admin_users`, `admin_sessions`는 지우지 않습니다.
 
 ## 확인 및 수동 롤백
 

@@ -1,7 +1,7 @@
 from secrets import token_urlsafe
 
 from common.admin_session import digest
-from common.core.config import get_settings
+from common.core.config import admin_session_seconds
 from common.core.permissions import AdminUnauthorized
 from common.member.service import Unauthorized
 
@@ -23,6 +23,7 @@ def _matches(row, password):
 
 
 def login(engine, old, body):
+    seconds = admin_session_seconds()
     with engine.begin() as connection:
         row = repository.find_for_login(connection, str(body.email).lower())
         matched = _matches(row, body.password)
@@ -30,7 +31,7 @@ def login(engine, old, body):
             if matched:
                 token = token_urlsafe(32)
                 repository.start_session(connection, row.admin_id, digest(token), digest(old),
-                                         get_settings().admin_session_seconds)
+                                         seconds)
                 return token, {"name": row.name}
             if row.failed_count + 1 >= MAX_FAILURES:
                 repository.lock(connection, row.admin_id, LOCK_SECONDS)

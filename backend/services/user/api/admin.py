@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy import Engine
 
 from common.admin_session import ADMIN_COOKIE, find_admin
-from common.core.config import get_settings
+from common.core.config import admin_session_seconds
 from common.core.permissions import AdminUnauthorized, admin_cookie
 from common.database.dependencies import get_db_engine
 from common.member.http import MemberRoute
@@ -21,7 +21,7 @@ COOKIE_OPTIONS = {"path": "/api/v1/admin", "httponly": True, "secure": True, "sa
 def admin_login(body: LoginRequest, response: Response, old: str = Depends(admin_cookie),
                 engine: Engine = Depends(get_db_engine)):
     token, data = service.login(engine, old, body)
-    response.set_cookie(ADMIN_COOKIE, token, max_age=get_settings().admin_session_seconds, **COOKIE_OPTIONS)
+    response.set_cookie(ADMIN_COOKIE, token, max_age=admin_session_seconds(), **COOKIE_OPTIONS)
     return ok(data)
 
 

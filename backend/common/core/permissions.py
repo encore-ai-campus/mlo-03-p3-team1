@@ -40,7 +40,8 @@ def _same(sent: str | None, expected: str | None) -> bool:
     return bool(sent and expected) and compare_digest(sent.encode(), expected.encode())
 
 
-def _authorize(request: Request, response: Response, engine: Engine, legacy: bool) -> None:
+def _authorize(request: Request, response: Response, engine: Engine, legacy: str | None) -> None:
+    """legacy: 기존 인증을 통과했으면 로그에 남길 이름(token, stock_key), 아니면 None."""
     response.headers["Cache-Control"] = "private, no-store"
     cookie, ours = request.cookies.get(ADMIN_COOKIE, ""), _sent_from_our_page(request)
     admin = find_admin(engine, cookie) if ours else None
@@ -49,8 +50,9 @@ def _authorize(request: Request, response: Response, engine: Engine, legacy: boo
             raise InvalidRequestException("요청을 확인해 주세요.")
         raise AdminUnauthorized("관리자 토큰을 확인해 주세요." if "x-admin-token" in request.headers
                                 else "관리자 로그인이 필요합니다.")
-    if request.method != "GET":
-        logger.info("관리자 요청 admin_id=%s %s %s", admin.admin_id if admin else "token",
+    # 기존 인증은 조회도 남긴다. 토큰과 키를 없애기 전에 아직 쓰는 화면이나 스크립트가 있는지 확인하는 근거다.
+    if request.method != "GET" or not admin:
+        logger.info("관리자 요청 admin_id=%s %s %s", admin.admin_id if admin else legacy,
                     request.method, quote(request.url.path, safe="/%"))
 
 
@@ -59,11 +61,12 @@ def _has_admin_token(request: Request) -> bool:
 
 
 def require_admin(request: Request, response: Response, engine: Annotated[Engine, Depends(get_db_engine)]) -> None:
-    _authorize(request, response, engine, _has_admin_token(request))
+    _authorize(request, response, engine, "token" if _has_admin_token(request) else None)
 
 
 def require_stock_reader(request: Request, response: Response,
                          engine: Annotated[Engine, Depends(get_db_engine)]) -> None:
     """거점별 재고 조회용. 조회 키로는 재고 조회만 할 수 있고 다른 관리자 API는 쓸 수 없다."""
     key = os.getenv("WAREHOUSE_ADMIN_KEY")
-    _authorize(request, response, engine, _same(request.headers.get("Authorization"), key and f"Bearer {key}"))
+    has_key = _same(request.headers.get("Authorization"), key and f"Bearer {key}")
+    _authorize(request, response, engine, "stock_key" if has_key else None)

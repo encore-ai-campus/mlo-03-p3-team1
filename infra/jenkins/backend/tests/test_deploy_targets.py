@@ -139,6 +139,7 @@ esac''')
 --version) echo "Python 3.14" ;;
 "-m venv "*) mkdir -p "$3/bin" && cp "$0" "$3/bin/python" ;;
 "-c import services.order.main") [ ! -f broken ] ;;
+"-m scripts.check_settings") ! grep -s "1시간" .env ;;
 *" services.order.main:app "*) exec "{sys.executable}" "$@" ;;
 "-m pip "*) ;;
 *) echo "예상하지 못한 실행: $*"; exit 1 ;;
@@ -226,6 +227,26 @@ esac''')
         self.assertIn("services.order.main:app import 에 실패", output)
         self.assertEqual((self.current(), self.restarts()), ("r1", 1))
         self.assertEqual(self.result(), "r2 unchanged")
+
+    def test_wrong_settings_keep_current_release(self):
+        self.assertEqual(self.deploy("r1")[0], 0)
+        (self.root / "shared/.env").write_text("ADMIN_SESSION_SECONDS=1시간\n", encoding="utf-8")
+        code, output = self.deploy("r2")
+        self.assertNotEqual(code, 0)
+        self.assertIn(".env 설정이 잘못되었습니다", output)
+        self.assertEqual((self.current(), self.restarts(), self.result()), ("r1", 1, "r2 unchanged"))
+
+    def test_rollback_to_release_before_new_required_path(self):
+        # 이번 배포부터 필요한 주소가 늘었어도, 그 주소가 없는 직전 릴리스로 정상 복구한 것을 알아본다.
+        self.assertEqual(self.deploy("r1")[0], 0)
+        script = self.script.read_text(encoding="utf-8")
+        old = "REQUIRED_PATHS=(/api/v1/user/auth/checkout /api/v1/admin/orders)"
+        self.assertEqual(script.count(old), 1)
+        self.script.write_text(script.replace(old, old[:-1] + " /new)"), encoding="utf-8")
+        code, output = self.deploy("r2")
+        self.assertNotEqual(code, 0)
+        self.assertIn("API 정의에 /new 가 없습니다", output)
+        self.assertEqual((self.current(), self.result()), ("r1", "r2 restored"))
 
     def test_missing_revision_stops_before_restart(self):
         self.assertEqual(self.deploy("r1")[0], 0)
@@ -386,7 +407,7 @@ esac''')
         functions = "".join(re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", read("deploy_backend.sh"), re.M | re.S).group()
                             for name in ("read_revision", "check_api"))
         script = ('set -Eeuo pipefail\nlog() { echo "$*"; }\nPATH="$PWD:$PATH"\nAPP_PORT=8002\n'
-                  'HEALTH_URL=http://127.0.0.1:8002/health\nAPP_MODULE=fake_app:app\nREQUIRED_PATHS=(/login /session)\n'
+                  'HEALTH_URL=http://127.0.0.1:8002/health\nAPP_MODULE=fake_app:app\nREQUIRED_PATHS=(/login /session)\nRELEASE_DIR="$PWD"\n'
                   + functions + 'if check_api "$PWD"; then exit 0; else exit 1; fi\n')
         (self.tmp / "check.sh").write_bytes(script.encode("utf-8"))
         result = subprocess.run([BASH, "check.sh"], cwd=self.tmp, timeout=30, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

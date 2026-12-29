@@ -11,7 +11,7 @@ from app.main import app
 from common.admin_session import ADMIN_COOKIE, digest
 from common.core.config import get_settings
 from common.database.dependencies import get_db_engine
-from scripts import manage_admin
+from scripts import check_admin_login, check_settings, manage_admin
 from services.user.services.admin_auth_service import LOGIN_FAILED
 
 AUTH = "/api/v1/admin/auth"
@@ -229,13 +229,68 @@ def test_old_keys_work_only_within_their_scope(admin, monkeypatch):
 
 def test_changes_are_logged_with_admin_id(admin, monkeypatch, caplog):
     monkeypatch.setenv("ADMIN_API_TOKEN", "old-token")
+    monkeypatch.setenv("WAREHOUSE_ADMIN_KEY", "old-key")
     get_settings.cache_clear()
     logging.getLogger("uvicorn.error").propagate = True
     with caplog.at_level(logging.INFO, logger="uvicorn.error"):
         admin.post(RECEIPTS, json={}, headers={"X-Admin-Token": "old-token"})
+        # 기존 인증은 조회도 남긴다. 거절한 요청은 남기지 않는다.
+        admin.get(f"{MOVEMENTS}?limit=0", headers={"X-Admin-Token": "old-token"})
+        admin.get("/api/v1/admin/warehouses/products/0?q=secret", headers={"Authorization": "Bearer old-key"})
+        admin.get(MOVEMENTS, headers={"X-Admin-Token": "wrong"})
         login(admin)
         admin.post(RECEIPTS, json={}, headers=OURS)
         admin.get("/api/v1/admin/analytics/summary")
     lines = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
-    assert lines == [f"관리자 요청 admin_id=token POST {RECEIPTS}", f"관리자 요청 admin_id=1 POST {RECEIPTS}"]
-    assert EMAIL not in caplog.text
+    assert lines == [f"관리자 요청 admin_id=token POST {RECEIPTS}", f"관리자 요청 admin_id=token GET {MOVEMENTS}",
+                     "관리자 요청 admin_id=stock_key GET /api/v1/admin/warehouses/products/0",
+                     f"관리자 요청 admin_id=1 POST {RECEIPTS}"]
+    for secret in (EMAIL, "old-token", "old-key", "secret", admin.cookies[ADMIN_COOKIE]):
+        assert secret not in "\n".join(lines)
+
+
+@pytest.mark.parametrize("value", ["1시간", "3600.5", "59", "86401", "-1"])
+def test_wrong_session_length_breaks_only_admin_login(admin, monkeypatch, capsys, value):
+    login(admin)
+    monkeypatch.setenv("ADMIN_SESSION_SECONDS", value)
+    get_settings.cache_clear()
+    assert get_settings().db_port == 3306 and is_logged_in(admin)  # 다른 기능의 설정은 그대로 읽는다.
+    with pytest.raises(ValueError, match="ADMIN_SESSION_SECONDS"):
+        login(admin)
+    with pytest.raises(SystemExit, match="설정 오류: ADMIN_SESSION_SECONDS"):
+        check_settings.main()
+
+
+def test_settings_check(monkeypatch, engine):
+    check_settings.main()
+    monkeypatch.setenv("DB_PORT", "삼삼공육")
+    get_settings.cache_clear()
+    with pytest.raises(SystemExit, match="설정 오류: DB_PORT"):
+        check_settings.main()
+
+
+def check_login(broken=None, password=PASSWORD):
+    """확인 도구를 통합 앱에 연결해 실행한다. broken 주소는 로그인을 인식하지 못하는 것처럼 응답한다."""
+    lines, logins = [], []
+
+    def send(method, url, token="", body=None):
+        logins.append(url) if url.endswith("/login") else None
+        if broken and broken in url and token:
+            return 401, ""
+        with TestClient(app, base_url="https://testserver", cookies={ADMIN_COOKIE: token}) as client:
+            response = client.request(method, "/" + url.split("/", 3)[3], json=body, headers=OURS)
+            return response.status_code, response.cookies.get(ADMIN_COOKIE, "")
+
+    passed = check_admin_login.check(["a", "b"], EMAIL, password, send, lines.append)
+    return passed, [line for line in lines if line.startswith("실패")], logins
+
+
+def test_deployed_login_check(engine):
+    assert check_login() == (True, [], [f"http://{s}:{p}{AUTH}/login" for s in "ab" for p in (8002, 8000)])
+    passed, failures, _ = check_login(broken="b:8004")
+    assert not passed and failures and all("b:8004" in line for line in failures)
+    # 비밀번호가 틀리면 계정이 잠기지 않게 한 번만 시도한다.
+    passed, _, logins = check_login(password="wrong-Password!")
+    assert not passed and len(logins) == 1
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT COUNT(*) FROM admin_sessions")) == 0
