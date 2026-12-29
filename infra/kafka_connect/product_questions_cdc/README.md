@@ -2,8 +2,8 @@
 
 MariaDB `umni.product_questions` → Debezium `product-connector` → Kafka `product_questions_cdc` → MongoDB Kafka Sink의 Debezium `RdbmsHandler` → MongoDB `umni.product_questions_cdc`
 
-- 상품 상세의 공개 Q&A API는 MariaDB에서 회원 문의와 상품별 예시를 조회한다. 예시에는 음수 ID를 부여해 회원 문의 번호와 구분한다. 회원 문의는 공개 설정을 확인하고 작성자를 마스킹한다.
-- 신규 공개 상품 문의와 답변 변경은 MariaDB 트리거가 같은 트랜잭션에서 복제용 테이블에 반영한다. 공개 해제와 삭제는 복제 행을 지운다. 복제본에는 회원 ID나 이메일을 저장하지 않는다. 기존 공개 문의는 API에서 계속 조회할 수 있으며, 이관 이후 변경된 문의부터 CDC에 포함된다.
+- 상품 상세의 공개 Q&A API는 MongoDB 설정이 있는 환경에서 이 컬렉션의 공개 문의와 상품별 예시를 조회한다. 회원 문의를 먼저 보여 주고 작성자는 마스킹하며, 예시에는 음수 ID를 부여한다.
+- 신규 공개 상품 문의와 답변 변경은 MariaDB 트리거가 같은 트랜잭션에서 복제용 테이블에 반영한다. 공개 해제와 삭제는 복제 행을 지운다. 복제본에는 회원 ID나 이메일을 저장하지 않는다. 이관 이전 공개 문의는 이 컬렉션에 적재된 경우에 조회할 수 있다.
 
 ## 적용 순서
 
