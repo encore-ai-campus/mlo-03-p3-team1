@@ -799,42 +799,72 @@ done
 
 #### 기존 토큰과 조회 키를 비우기 전
 
-**아래 세 가지를 모두 확인한 뒤에만 비웁니다.** 사용 0건만으로는 비우지 않습니다. 주간·월간 작업이나 가끔 쓰는 도구는 관찰 기간에 나타나지 않을 수 있기 때문입니다.
+**아래 네 가지를 순서대로 모두 확인한 뒤에만 비웁니다.** 사용 0건만으로는 비우지 않습니다. 주간·월간 작업이나 가끔 쓰는 도구는 관찰 기간에 나타나지 않을 수 있기 때문입니다.
 
 **1. 사용처를 모두 전환했는지.** 아래 표에 빠진 것이 없는지 팀원 전체에게 묻고, 담당자가 전환 날짜를 적습니다. 개인 PC의 스크립트, 예약 작업, API 도구에 저장한 요청도 포함합니다.
 
 | 사용처 | 쓰는 값 | 실행 주기 | 담당자 | 전환 날짜 |
 | --- | --- | --- | --- | --- |
-| 관리자 화면 (주문·문의·상품·물류 네트워크) | 토큰, 조회 키 | 수시 | | |
-| 가상 물류센터 센터 운영 | 토큰, 조회 키 | 수시 | | |
-| 이 문서의 토큰 점검 명령 | 토큰, 조회 키 | 되돌릴 때만 | | |
+| 관리자 화면 (주문·문의·상품·물류 네트워크) | 토큰, 조회 키 | 수시 | `nomorehuman90` | |
+| 가상 물류센터 센터 운영 | 토큰, 조회 키 | 수시 | `nomorehuman90` | |
+| 이 문서의 토큰 점검 명령 | 토큰, 조회 키 | 되돌릴 때만 | `nomorehuman90` | |
+| 127·128의 `root` 예약 작업 | 확인 전 | 확인 전 | `nomorehuman90` | |
+| 다른 서버의 스크립트·예약 작업 | 확인 전 | 확인 전 | `nomorehuman90` | |
+| 개인 PC의 스크립트와 API 도구 | 확인 전 | 확인 전 | `nomorehuman90` | |
 
-2026-12-29에 127·128의 `test` 계정을 확인했을 때 예약 작업은 없었습니다. `root`와 다른 서버, 개인 PC는 확인하지 않았으므로 담당자에게 확인합니다.
+2026-12-29에 127·128의 `test` 계정을 확인했을 때 예약 작업은 없었습니다. `확인 전`인 항목은 확인한 뒤 쓰는 값과 전환 날짜를 적고, 쓰지 않으면 `사용 안 함`과 확인 날짜를 적습니다. 새 사용처를 찾으면 행을 추가합니다.
 
-**2. 관찰하는 동안 로그가 끊기지 않았는지.** 업무 시간을 포함한 24시간을 두 서버에서 각각 확인합니다. HAProxy가 계속 보내는 `/health` 기록으로 빈 시간을 찾습니다.
+**2. 인증 로그가 실제로 남는지.** 24시간을 세기 전에 확인합니다. `/health` 기록이 있어도 인증 로그는 빠질 수 있기 때문입니다.
+
+1. [되돌리기](#되돌리기) 3번의 명령을 지금 쓰는 토큰과 조회 키로 실행합니다. 모두 `422`여야 합니다.
+2. 5분 안에 두 서버에서 각각 실행해, 아래 표의 구분이 모두 나오는지 봅니다.
+
+   ```sh
+   for unit in omni_backend omni_product omni_order omni_inventory; do
+     echo "== $unit"
+     journalctl -u $unit --since '-5 min' --no-pager -q -o cat | grep -oE '관리자 요청 admin_id=(token|stock_key) ' | sort | uniq -c
+   done
+   ```
+
+   | 서비스 | 나와야 하는 구분 |
+   | --- | --- |
+   | `omni_backend`(8000), `omni_inventory`(8005) | `token`, `stock_key` |
+   | `omni_product`(8003), `omni_order`(8004) | `token` |
+
+3. 하나라도 없으면 로그 설정을 고치고 1번부터 다시 합니다.
+4. 모두 나오면 **점검 요청이 섞이지 않게** 잠시 기다린 뒤 시작 시각을 정합니다. 두 서버에서 같은 값을 쓰고 기록해 둡니다. 서버 시간은 UTC입니다.
+
+   ```sh
+   sleep 5; date '+%F %T'
+   ```
+
+관찰하는 동안에는 토큰이나 조회 키로 점검하지 않습니다. 점검했거나 위 서비스를 다시 배포했으면 1번부터 다시 하고 24시간을 새로 셉니다.
+
+**3. 관찰하는 동안 로그가 끊기지 않았는지.** 시작 시각부터 업무 시간을 포함해 24시간이 지난 뒤 두 서버에서 각각 확인합니다. HAProxy가 계속 보내는 `/health` 기록으로 빈 시간을 찾습니다.
 
 ```sh
+START='<2번에서 정한 시작 시각>'   # 예: 2026-12-30 09:00:00
 for unit in omni_backend omni_product omni_order omni_inventory; do
   echo "== $unit $(systemctl is-active $unit)"
-  journalctl -u $unit --since '-24 hours' --no-pager -q -o short-iso | grep 'GET /health' | cut -c1-13 | sort | uniq -c
+  journalctl -u $unit --since "$START" --no-pager -q -o short-iso | grep 'GET /health' | cut -c1-13 | sort | uniq -c
 done
-journalctl -u systemd-journald --since '-24 hours' --no-pager -q | grep -iE 'suppressed|missed'   # 아무것도 나오지 않아야 함
+journalctl -u systemd-journald --since "$START" --no-pager -q | grep -iE 'suppressed|missed'   # 아무것도 나오지 않아야 함
 ```
 
 - 8003, 8004, 8005는 두 서버 모두 24시간의 모든 시간대에 기록이 있어야 합니다. 정상이면 시간당 수백 건 이상입니다.
 - 8000은 HAProxy가 `MAINT` 서버를 확인하지 않아 한쪽의 기록이 적은 것이 정상입니다. **두 서버를 합쳐** 빈 시간대가 없어야 합니다.
-- 빈 시간대나 유실 기록이 있으면 0건으로 판단하지 않고, 원인을 해결한 뒤 24시간을 다시 셉니다.
+- 빈 시간대나 유실 기록이 있으면 0건으로 판단하지 않고, 원인을 해결한 뒤 2번부터 다시 합니다.
 
-**3. 같은 24시간 동안 기존 인증 사용이 0건인지.** 두 서버에서 각각 실행합니다. 처리 시각, 구분(`token`은 `ADMIN_API_TOKEN`, `stock_key`는 `WAREHOUSE_ADMIN_KEY`), 요청 주소가 나옵니다.
+**4. 같은 기간에 기존 인증 사용이 0건인지.** 같은 `START`로 두 서버에서 각각 실행합니다. 처리 시각, 구분(`token`은 `ADMIN_API_TOKEN`, `stock_key`는 `WAREHOUSE_ADMIN_KEY`), 요청 주소가 나옵니다.
 
 ```sh
 for unit in omni_backend omni_product omni_order omni_inventory; do
   echo "== $unit"
-  journalctl -u $unit --since '-24 hours' --no-pager -q -o short-iso | grep -E '관리자 요청 admin_id=(token|stock_key) '
+  journalctl -u $unit --since "$START" --no-pager -q -o short-iso | grep -E '관리자 요청 admin_id=(token|stock_key) '
 done
 ```
 
-남아 있으면 주소로 쓰는 곳을 찾습니다. `/orders`·`/inquiries`·`/products`는 관리자 화면, `/inventory/`는 가상 물류센터, `/warehouses/`는 두 화면 모두 쓸 수 있습니다. 열어 둔 이전 화면이면 새로고침하고, 직접 만든 스크립트면 담당자를 찾아 1번 표에 추가하고 바꾼 뒤 24시간을 다시 셉니다.
+남아 있으면 주소로 쓰는 곳을 찾습니다. `/orders`·`/inquiries`·`/products`는 관리자 화면, `/inventory/`는 가상 물류센터, `/warehouses/`는 두 화면 모두 쓸 수 있습니다. 열어 둔 이전 화면이면 새로고침하고, 직접 만든 스크립트면 담당자를 찾아 1번 표에 추가하고 바꾼 뒤 2번부터 다시 합니다.
 
 **비울 때는 같은 값이 남은 파일도 함께 정리합니다.** 2026-12-29 기준으로 두 서버의 `/home/test/omni_backend/shared/.env` 말고도 `/home/test/omni_search/shared/.env`와 `/home/test/omni_backend/shared/.env.es-search-backup-*`에 이 설정이 있습니다. 백업 파일은 내용을 확인하고 담당자 승인을 받은 뒤 정리합니다.
 
