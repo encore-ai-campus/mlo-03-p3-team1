@@ -63,7 +63,7 @@ FastAPI 서버의 `.env`에 컨슈머와 같은 `MONGO_HOST`, `MONGO_PORT`, `MON
 
 **MongoDB 단독 조회**를 사용하려면 API의 `MONGO_DETAIL_COLLECTION`에 상세 문서를 적재한 기존 컬렉션 이름을 설정하고 재시작합니다. Kafka 원문과 같은 컬렉션을 쓸 수 있습니다. 조회 문서는 `kind=shop_product_snapshot_v1`로 구분하며 숫자 상품 ID와 문자열 `catalog`를 각각 `_id`로 씁니다.
 
-- `GET /api/v1/user/products/{pid}/stats`는 상품 문서 1건에서 기본 정보, 고시, 카테고리, 온라인·매장 재고, 리뷰·찜 집계, 회원 리뷰와 공개 문의를 읽습니다. 응답에 `review_board`, `question_board`, `store_stock`이 포함됩니다. 미등록 상품은 null, MongoDB 연결 장애는 503으로 처리합니다.
+- `GET /api/v1/user/products/{pid}/stats`는 상품 문서 1건에서 기본 정보, 고시, 카테고리, 온라인·매장 재고, 누적 리뷰·찜 집계와 공개 문의를 읽습니다. 응답에 `question_board`, `store_stock`이 포함됩니다. 기존 문서의 `review_board`는 선택 필드입니다. 미등록 상품은 null, MongoDB 연결 장애는 503으로 처리합니다.
 - 상세 URL로 처음 들어오면 `GET /api/v1/user/products?detail=true`로 메뉴·추천용 카탈로그와 매장 목록을 MongoDB에서 한 번 읽습니다. 로그인한 회원의 세션·개인화 정보와 주문 처리는 기존 MariaDB를 사용합니다.
 - `MONGO_DETAIL_COLLECTION`을 비우고 재시작하면 아래 CDC 조회로 바뀝니다.
 
@@ -73,21 +73,28 @@ FastAPI 서버의 `.env`에 컨슈머와 같은 `MONGO_HOST`, `MONGO_PORT`, `MON
 | --- | --- |
 | 상품명·브랜드·가격·이미지·혜택·수집 평점 | MongoDB `product_cdc` |
 | 상품정보제공고시 13개 | MongoDB `product_disclosure_cdc`. 없으면 MariaDB |
-| 재고, 리뷰·찜 수, 고시 예시 여부, 리뷰·문의 목록 | MariaDB |
+| 리뷰 목록·건수·평점 | MongoDB `reviews_cdc` |
+| 재고, 누적 리뷰·찜 수, 고시 예시 여부, 문의 목록 | MariaDB |
 
-- 컬렉션은 `MONGO_DB`에서 찾습니다. MongoDB에 상품이 없거나 연결하지 못하면 503 없이 MariaDB만으로 응답하고 `product`를 생략합니다.
+- 컬렉션은 `MONGO_DB`에서 찾습니다. MongoDB에 상품이 없거나 연결하지 못하면 `stats`는 503 없이 MariaDB만으로 응답하고 `product`를 생략합니다.
 - 상품이 있는지는 MariaDB로 판단하므로, 삭제가 MongoDB에 늦게 반영돼도 상세에 나오지 않습니다.
-- 응답에 `review_board`, `question_board`, `store_stock`, `examples`가 없어 화면이 리뷰·문의·매장 재고를 따로 요청합니다. 시험용 예시 글은 표시되지 않습니다.
+- 응답에 `question_board`, `store_stock`, `examples`가 없어 화면이 문의와 매장 재고를 따로 요청합니다. 리뷰 목록은 두 방식 모두 따로 요청합니다. 시험용 예시 글은 표시되지 않습니다.
 - CDC가 멈추면 상품 정보가 예전 값에 머뭅니다. 전환 전에 커넥터 상태를 확인합니다.
 - 되돌리려면 상세 문서를 다시 적재한 뒤 `MONGO_DETAIL_COLLECTION`을 원래 값으로 넣고 재시작합니다.
 
+**리뷰 원본과 조회 저장소.** 리뷰 등록·수정·삭제는 MariaDB에 기록합니다. 쇼핑몰의 상품 서비스는 Debezium과 Kafka로 동기화된 MongoDB 문서에서 열람 가능한 리뷰 건수, 평균 평점, 최신순 목록을 읽습니다. 이 구조는 원본 쓰기와 상세 화면 조회를 분리합니다.
+
+상품 리뷰 목록은 `GET /api/v1/user/products/{pid}/reviews`에서 조회합니다. MongoDB 설정이 있는 환경은 `MONGO_DB`의 `reviews_cdc`에서 `_id.product_id`로 목록·건수·평점을 조회합니다. 작성 시각과 리뷰 번호 내림차순으로 정렬하며 `limit`과 `offset`으로 페이지를 지정합니다. 응답은 `total`, `average`, `items`이며 CDC 문서에 작성자 이름이 없어 화면에는 회원***로 표시합니다. MongoDB 설정이 없는 SQL 전용 환경은 기존 MariaDB 조회를 사용합니다.
+
 #### 배포 후 상품 상세 조회 확인
 
-아래 1~3번은 MongoDB 단독 조회 기준입니다. CDC 조회에서는 `stats` 응답에 `data.product`가 있고 `data.review_board`가 없는지 확인합니다.
+아래 1~3번은 MongoDB 단독 조회 기준입니다. CDC 조회에서는 `stats` 응답에 `data.product`가 있고 `data.store_stock`이 없는지 확인합니다.
 
-1. 배포 대상 FastAPI에 직접 요청한 뒤 쇼핑몰 운영 주소로 같은 검사를 반복합니다. 두 주소가 서로 다르게 응답하면 HAProxy의 `fastapi-server` 활성 대상을 확인합니다.
-2. 등록된 상품의 `GET /api/v1/user/products/{pid}/stats` 응답에서 `data.review_board`, `data.question_board`, `data.store_stock`이 모두 있는지 확인합니다. `data.product`만으로는 혼합 조회와 구분할 수 없습니다.
+1. 배포 대상 FastAPI에 직접 요청한 뒤 쇼핑몰 운영 주소로 같은 검사를 반복합니다. 두 주소가 서로 다르게 응답하면 HAProxy의 상품 서비스 `product-server` 활성 대상을 확인합니다.
+2. 등록된 상품의 `GET /api/v1/user/products/{pid}/stats` 응답에서 `data.question_board`와 `data.store_stock`이 있는지 확인합니다. `data.product`만으로는 혼합 조회와 구분할 수 없습니다.
 3. `GET /api/v1/user/products?detail=true` 응답에서 `data.stores`를 확인합니다. 누락됐다면 대상 서버의 `/openapi.json`에서 `GET /api/v1/user/products`에 `detail` 매개변수가 있는지 확인합니다. 매개변수가 없으면 배포 버전을, 있으면 API 프로세스의 `MONGO_DETAIL_COLLECTION` 적용 여부를 점검합니다.
+
+4. 리뷰가 10건 이상인 상품에서 리뷰 API의 총건수·평점을 확인합니다. 10건을 초과하면 다음 페이지를 조회해 마지막 페이지까지 리뷰 번호가 중복되지 않는지 확인합니다.
 
 #### 상세 문서 적재와 검증
 
@@ -95,7 +102,7 @@ FastAPI 서버의 `.env`에 컨슈머와 같은 `MONGO_HOST`, `MONGO_PORT`, `MON
 
 테스트용 `--examples` 옵션은 [올리브영 상품 상세](https://www.oliveyoung.co.kr/store/goods/getGoodsDetail.do?goodsNo=A000000211003)의 기획 구성·용량 표시를 참고해 만든 예시 리뷰와 문답을 별도 필드에 넣습니다. 회원 평점·건수에 합산하지 않습니다. 예시를 빼려면 해당 옵션 없이 다시 적재합니다.
 
-실시간 동기화는 없습니다. 가격·재고·회원 글·공개 여부 변경 후에는 재적재가 필요합니다. 원본에서 삭제된 상품 문서는 자동 삭제하지 않습니다. 테스트가 끝나면 기존 모드로 복귀할 수 있습니다.
+상세 스냅샷의 가격·재고·문의 공개 여부를 갱신하려면 재적재가 필요합니다. 상품 리뷰 목록은 별도 CDC 컬렉션을 읽습니다. 원본에서 삭제된 상품 문서는 자동 삭제하지 않습니다. 테스트가 끝나면 기존 모드로 복귀할 수 있습니다.
 
 ### 사용자 매장 재고 조회
 

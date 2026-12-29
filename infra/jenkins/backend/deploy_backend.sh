@@ -24,7 +24,7 @@ for name in DEPLOY_ROOT SERVICE_NAME APP_PORT APP_MODULE; do
 done
 target="$SERVICE_NAME $DEPLOY_ROOT $APP_PORT $APP_MODULE"
 # 허용 조합. Jenkinsfile, setup_backend_server.sh 의 값과 같아야 한다. (tests/test_deploy_targets.py 에서 확인)
-# REQUIRED_PATHS: 배포 후 API 정의에 있어야 하는 주소. 다른 앱이 실행된 것을 찾아낸다.
+# REQUIRED_PATHS: 배포 후 API 정의에 있어야 하는 주소. 이 서비스의 API가 빠진 채 배포되는 것을 막는다.
 case "$target" in
     "omni_backend /home/test/omni_backend 8000 app.main:app")
         REQUIRED_PATHS=(/api/v1/user/auth/login /api/v1/user/auth/checkout /api/v1/admin/inventory/receipts) ;;
@@ -56,6 +56,11 @@ VENVS_DIR="$SHARED_DIR/venvs"
 CURRENT_LINK="$DEPLOY_ROOT/current"
 ARCHIVE="$INCOMING_DIR/backend_release.tar.gz"
 
+# 공백을 뺀 커밋 번호. 파일이 없으면 빈 값이다.
+read_revision() {
+    if [[ -f "$1" ]]; then tr -d '[:space:]' <"$1"; fi
+}
+
 switch_current() {
     ln -sfn "$1" "$DEPLOY_ROOT/current.tmp"
     mv -Tf "$DEPLOY_ROOT/current.tmp" "$CURRENT_LINK"
@@ -82,14 +87,48 @@ check_health() {
     return 1
 }
 
-# 실행된 앱의 API 정의에 이 서비스의 주소가 있는지 확인한다. /health 는 모든 앱이 똑같이 응답한다.
+# 실행 중인 앱이 릴리스 폴더($1)의 앱과 같은지 확인한다. 배포와 롤백 모두 이 검사를 통과해야 성공이다.
+# 통합 앱에는 모든 서비스의 주소가 있으므로, 필요한 주소가 있는지만 보지 않고 (HTTP 메서드, 주소) 목록 전체를 비교한다.
 check_api() {
-    local spec path
-    spec="$(curl -fsS -m 15 "http://127.0.0.1:${APP_PORT}/openapi.json")" || return 1
+    local release="$1" revision reply spec path
+    revision="$(read_revision "$release/REVISION")"
+    [[ -n "$revision" ]] || { log "$release 에 커밋 정보(REVISION)가 없어 실행 중인 버전을 확인할 수 없습니다."; return 1; }
+    reply="$(curl -sS -m 5 -w '\n%{http_code}' "$HEALTH_URL")" || { log "/health 를 읽지 못했습니다."; return 1; }
+    [[ "${reply##*$'\n'}" == 200 ]] || { log "/health 의 HTTP 상태가 200이 아닙니다: ${reply##*$'\n'}"; return 1; }
+    spec="$(curl -fsS -m 15 "http://127.0.0.1:${APP_PORT}/openapi.json")" || { log "API 정의(openapi.json)를 읽지 못했습니다."; return 1; }
     for path in "${REQUIRED_PATHS[@]}"; do
         [[ "$spec" == *"\"$path\""* ]] || { log "API 정의에 $path 가 없습니다."; return 1; }
     done
-    log "API 확인 성공: ${REQUIRED_PATHS[*]}"
+    (cd "$release" && HEALTH="${reply%$'\n'*}" ./venv/bin/python -c '
+import json, os, sys
+from importlib import import_module
+
+def parse(name, text):
+    try:
+        value = json.loads(text)
+    except ValueError:
+        value = None
+    if not isinstance(value, dict):
+        sys.exit(f"{name} 응답이 올바른 JSON이 아닙니다.")
+    return value
+
+def operations(spec):
+    methods = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+    return {f"{method.upper()} {path}" for path, item in spec["paths"].items() for method in item if method in methods}
+
+target, revision = sys.argv[1:]
+health = parse("/health", os.environ["HEALTH"])
+if health.get("status") != "ok":
+    sys.exit("/health 의 status 가 ok 가 아닙니다: {}".format(health.get("status")))
+if health.get("revision") != revision:
+    sys.exit("실행 중인 앱의 커밋({})이 릴리스의 커밋({})과 다릅니다.".format(health.get("revision"), revision))
+served = operations(parse("openapi.json", sys.stdin.read()))
+module, name = target.split(":")
+expected = operations(getattr(import_module(module), name).openapi())
+if expected != served:
+    sys.exit(f"릴리스에 없는 API: {sorted(served - expected)[:5]}, 실행 중인 앱에 없는 API: {sorted(expected - served)[:5]}")
+' "$APP_MODULE" "$revision" <<<"$spec") || { log "실행 중인 앱이 $release 의 $APP_MODULE 과 다릅니다."; return 1; }
+    log "API 확인 성공: 커밋 $revision, $APP_MODULE 의 API와 모두 일치"
 }
 
 # 1. 사전 점검
@@ -104,14 +143,22 @@ mkdir -p "$RELEASES_DIR" "$VENVS_DIR"
 exec 9>"$DEPLOY_ROOT/.deploy.lock"
 flock -n 9 || fail "다른 배포가 진행 중입니다."
 
+# 끝날 때 서버의 상태를 남긴다. 배포가 실패하면 Jenkins가 읽어 Discord 알림에 수동 조치가 필요한지 넣는다.
+# unchanged: 기존 서비스를 바꾸지 않음, restored: 되돌린 앱까지 확인함, unverified: 확인하지 못함, deployed: 배포 성공
+deploy_result=unchanged
+trap 'echo "$RELEASE_ID $deploy_result" >"$DEPLOY_ROOT/.deploy_result" || true' EXIT
+
 log "$SERVICE_NAME(포트 $APP_PORT) 릴리스 $RELEASE_ID 배포 시작"
 log "커밋: 현재 $(cat "$CURRENT_LINK/REVISION" 2>/dev/null || echo 없음) -> 배포 $(cat "$INCOMING_DIR/REVISION" 2>/dev/null || echo unknown)"
+revision="$(read_revision "$INCOMING_DIR/REVISION")"
+[[ -n "$revision" ]] || fail "배포 파일에 커밋 정보(REVISION)가 없습니다. 현재 서비스는 변경하지 않았습니다."
 
 # 2. 릴리스 디렉터리 생성
 rm -rf "$RELEASE_DIR"
 mkdir -p "$RELEASE_DIR"
 tar -xzf "$ARCHIVE" -C "$RELEASE_DIR"
-cp "$INCOMING_DIR/REVISION" "$RELEASE_DIR/REVISION" 2>/dev/null || true
+cp "$INCOMING_DIR/REVISION" "$RELEASE_DIR/REVISION" && [[ "$(read_revision "$RELEASE_DIR/REVISION")" == "$revision" ]] \
+    || fail "커밋 정보(REVISION)를 복사하지 못했습니다. 현재 서비스는 변경하지 않았습니다."
 ln -sfn "$SHARED_DIR/.env" "$RELEASE_DIR/.env"
 [[ -f "$RELEASE_DIR/requirements.txt" ]] || fail "requirements.txt 가 배포 파일에 없습니다."
 
@@ -137,25 +184,30 @@ ln -sfn "$venv_dir" "$RELEASE_DIR/venv"
 # 5. 전환 및 재시작
 previous_release=""
 [[ -L "$CURRENT_LINK" ]] && previous_release="$(readlink -f "$CURRENT_LINK")"
+deploy_result=unverified
 switch_current "$RELEASE_DIR"
 log "current -> $RELEASE_DIR, 서비스 재시작"
-restart_service
 
-if ! { check_health && check_api; }; then
-    log "헬스 체크 또는 API 확인 실패. 최근 서비스 로그:"
+# 재시작 명령이 실패해도 set -e 로 끝나지 않고 롤백하도록 조건문 안에서 실행한다.
+if ! { restart_service && check_health && check_api "$RELEASE_DIR"; }; then
+    log "재시작, 헬스 체크 또는 API 확인 실패. 최근 서비스 로그:"
     journalctl -u "$SERVICE_NAME" -n 30 --no-pager 2>/dev/null || true
     if [[ -n "$previous_release" && -d "$previous_release" && "$previous_release" != "$RELEASE_DIR" ]]; then
         log "직전 릴리스로 롤백: $previous_release"
         switch_current "$previous_release"
-        restart_service
-        if check_health; then
+        if restart_service && check_health && check_api "$previous_release"; then
+            deploy_result=restored
             log "롤백 완료"
         else
-            log "롤백 후에도 헬스 체크에 실패했습니다. 서버를 직접 확인하세요."
+            log "복구 미확인: 직전 릴리스가 정상 실행 중인지 확인하지 못했습니다. 서버를 직접 확인하세요."
         fi
+    else
+        log "복구 미확인: 되돌릴 직전 릴리스가 없습니다. 서버를 직접 확인하세요."
     fi
     fail "릴리스 $RELEASE_ID 배포 실패"
 fi
+
+deploy_result=deployed
 
 # 6. 정리: 전송 파일, 오래된 릴리스, 사용하지 않는 가상환경
 shopt -s nullglob

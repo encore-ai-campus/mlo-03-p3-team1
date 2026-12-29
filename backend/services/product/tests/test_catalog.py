@@ -25,7 +25,9 @@ def test_products_include_rating_as_integer_percent(client, catalog_engine):
     assert (products[1]["rating"], products[2]["rating"], products[3]["rating"]) == (92, None, 80)
 
 
-def test_product_reviews_are_newest_first_with_masked_author(client, catalog_engine):
+def test_sql_only_reviews_are_newest_first_with_masked_author(client, catalog_engine, monkeypatch):
+    for key in ("MONGO_HOST", "MONGO_DB", "MONGO_USER", "MONGO_PASSWORD", "MONGO_COLLECTION", "MONGO_DETAIL_COLLECTION"):
+        monkeypatch.delenv(key, raising=False)
     response = client.get("/api/v1/user/products/1/reviews")
     assert response.status_code == 200
     data = response.json()["data"]
@@ -38,6 +40,26 @@ def test_product_reviews_are_newest_first_with_masked_author(client, catalog_eng
     assert [r["body"] for r in page["items"]] == ["촉촉해요"] and page["total"] == 2
     empty = client.get("/api/v1/user/products/2/reviews").json()["data"]
     assert empty == {"total": 0, "average": None, "items": []}
+
+
+@pytest.mark.parametrize("mode", ["snapshot", "cdc", "incomplete"])
+def test_review_store_failure_returns_503_without_sql(client, monkeypatch, mode):
+    from unittest.mock import Mock
+    from pymongo.errors import ServerSelectionTimeoutError
+    from services.product.repositories import mongo_product_repository as mongo
+
+    app.dependency_overrides[get_db_engine] = lambda: object()  # SQL fallback would fail.
+    monkeypatch.setenv("MONGO_DETAIL_COLLECTION", "details" if mode == "snapshot" else "")
+    if mode == "incomplete":
+        monkeypatch.delenv("MONGO_HOST", raising=False)
+        monkeypatch.setenv("MONGO_DB", "umni")
+        monkeypatch.setattr(mongo, "product_collection", lambda: None)
+    else:
+        reviews = Mock()
+        monkeypatch.setenv("MONGO_HOST", "test-mongo")
+        reviews.aggregate.side_effect = ServerSelectionTimeoutError("offline")
+        monkeypatch.setattr(mongo, "product_collection", lambda: Mock(database={"reviews_cdc": reviews}))
+    assert client.get("/api/v1/user/products/1/reviews").status_code == 503
 
 
 def test_product_questions_show_only_public_ones(client, catalog_engine):
@@ -100,11 +122,45 @@ def test_snapshot_detail_never_uses_sql(client, catalog_engine, monkeypatch):
     assert data["review_board"]["total"] == len(data["review_board"]["items"])
     assert all("@" not in item["author"] for item in data["review_board"]["items"])
     assert data["question_board"]["total"] == 1
-    for kind in ("reviews", "questions"):
-        assert client.get(base + "/1/" + kind).json()["data"] == data[kind[:-1] + "_board"]
+    assert client.get(base + "/1/questions").json()["data"] == data["question_board"]
     assert client.get(base + "/999/stats").json()["data"] is None
     collection.find_one.side_effect = ServerSelectionTimeoutError()
     assert client.get(base + "/1/stats").status_code == 503
+
+
+@pytest.mark.parametrize("detail_collection", ["", "test_details"])
+def test_reviews_use_cdc_in_both_detail_modes(client, monkeypatch, detail_collection):
+    from unittest.mock import Mock
+    from services.product.repositories import mongo_product_repository as mongo
+    from services.product.services import catalog_service as service
+
+    for key in mongo.MONGO_CONNECTION_KEYS:
+        monkeypatch.setenv(key, "test")
+    monkeypatch.setenv("MONGO_DETAIL_COLLECTION", detail_collection)
+    snapshot_read = Mock(return_value={"review_board": {"total": 1, "items": [{"id": 42}]}})
+    monkeypatch.setattr(service, "read_snapshot", snapshot_read)
+    app.dependency_overrides[get_db_engine] = lambda: object()
+    base = "/api/v1/user/products"
+    reviews = Mock()
+    reviews.aggregate.return_value = iter([{"total": 12, "average": 4.25}])
+    cursor = reviews.find.return_value
+    cursor.sort.return_value.skip.return_value.limit.return_value = [
+        {"review_id": 99, "created_at": "2026-12-28T12:00:00Z", "stars": 5, "body": "CDC 리뷰"}
+    ]
+    monkeypatch.setattr(mongo, "product_collection", lambda: Mock(database={"reviews_cdc": reviews}))
+    spy = Mock(wraps=mongo.read_cdc_reviews)
+    monkeypatch.setattr(service, "read_cdc_reviews", spy)
+    result = client.get(base + "/1/reviews?offset=10&limit=1").json()["data"]
+    spy.assert_called_once_with(1, 1, 10)
+    snapshot_read.assert_not_called()
+    assert result != snapshot_read.return_value["review_board"]
+    assert result == {"total": 12, "average": 4.2, "items": [
+        {"id": 99, "date": "2026-12-28T12:00:00Z", "stars": 5, "body": "CDC 리뷰", "author": "회원***"}]}
+    assert reviews.aggregate.call_args.args[0][0] == {"$match": {"_id.product_id": 1}}
+    assert reviews.find.call_args.args[0] == {"_id.product_id": 1}
+    cursor.sort.assert_called_once_with([("created_at", -1), ("review_id", -1)])
+    cursor.sort.return_value.skip.assert_called_once_with(10)
+    cursor.sort.return_value.skip.return_value.limit.assert_called_once_with(1)
 
 
 @pytest.fixture

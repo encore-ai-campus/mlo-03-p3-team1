@@ -31,7 +31,6 @@ def product_reviews(
     offset: int = Query(default=0, ge=0, le=100000),
     engine: Engine = Depends(get_db_engine),
 ):
-    # 상품 상세의 회원 리뷰 목록(최신순). 작성자는 이메일 앞 두 글자만 보인다.
     return ok(load_reviews(engine, pid, limit, offset))
 
 

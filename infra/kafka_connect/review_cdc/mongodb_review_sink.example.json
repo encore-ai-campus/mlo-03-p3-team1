@@ -1,0 +1,17 @@
+{
+  "name": "reviews_cdc_mongodb_sink",
+  "config": {
+    "name": "reviews_cdc_mongodb_sink",
+    "connector.class": "com.mongodb.kafka.connect.MongoSinkConnector",
+    "tasks.max": "1",
+    "topics": "reviews_cdc",
+    "database": "umni",
+    "collection": "reviews_cdc",
+    "connection.uri": "mongodb://<user>:<password>@192.168.0.132:27017/?authSource=<auth_db>",
+    "change.data.capture.handler": "com.mongodb.kafka.connect.sink.cdc.debezium.rdbms.RdbmsHandler",
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "true",
+    "value.converter.schemas.enable": "true"
+  }
+}
