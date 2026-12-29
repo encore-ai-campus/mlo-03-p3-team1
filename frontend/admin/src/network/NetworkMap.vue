@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { along, laneFor, loadHighways, national, provinces, siteFor, truckSprite } from './cartography'
 import { detailTiles } from './detail_tiles'
+import { createNationalMap } from './national_map'
 import { direction } from './routes'
 import { areaOf, palette, regionalStock } from './warehouse'
 import terrainUrl from './terrain.webp'
@@ -11,6 +12,13 @@ const emit = defineEmits(['select', 'region', 'track'])
 const root = ref()
 const base = ref()
 const traffic = ref()
+const nationalHost = ref()
+const nationalOverview = computed(() => !props.region && !props.focus && props.progress == null)
+const mode = ref('3d')
+const nationalError = ref(false)
+const showNational3d = computed(() => nationalOverview.value && mode.value === '3d' && !nationalError.value)
+const cameraRevision = ref(0)
+let nationalMap
 const view = shallowRef({ x:0, y:0, k:1 })
 const small = ref(false)
 const error = ref('')
@@ -61,6 +69,10 @@ function describe(p) {
   return p.name+' · '+p.status+(Number.isFinite(p.utilization) ? ' · 적재율 '+Math.round(p.utilization)+'%' : '')
 }
 function locate(p) {
+  if (showNational3d.value && nationalMap) {
+    cameraRevision.value
+    return nationalMap.locate(p)
+  }
   const [x, y] = siteFor(p)
   const v = view.value
   return { left: v.x + x*v.k + 'px', top: v.y + y*v.k + 'px' }
@@ -85,6 +97,10 @@ function center() {
   return [small.value ? width/2 : (width + panelEdge - 68)/2, height/2 - (small.value ? 8 : 0)]
 }
 function fit(animate = true) {
+  if (showNational3d.value) {
+    nationalMap?.reset()
+    return
+  }
   const [cx,cy] = center()
   const usable = width - (small.value ? 60 : panelEdge + 126)
   minScale = Math.min(usable / Math.abs(national[1][0]-national[0][0]),
@@ -101,6 +117,10 @@ function fit(animate = true) {
   move({ x:cx-(Math.min(...xs)+dx/2)*k, y:cy-(Math.min(...ys)+dy/2)*k, k }, animate)
 }
 function zoom(factor, point = center(), animate = true) {
+  if (showNational3d.value) {
+    nationalMap?.zoom(factor)
+    return
+  }
   const { x, y, k } = view.value
   const next = Math.min(32, Math.max(minScale, k*factor))
   const [a,b] = point
@@ -117,10 +137,12 @@ function resize() {
     canvas.width = width*ratio
     canvas.height = height*ratio
   }
-  fit(false)
+  if (showNational3d.value) nationalMap?.resize(width, height, panelEdge)
+  else fit(false)
 }
 
 function draw() {
+  if (showNational3d.value) return
   const ctx = base.value.getContext('2d')
   const { x,y,k } = view.value
   ctx.setTransform(ratio,0,0,ratio,0,0)
@@ -201,6 +223,7 @@ function drawFleet() {
   ctx.clearRect(0,0,width,height)
   const { x,y,k } = view.value
   moving = []
+  if (nationalOverview.value) return
   const captions = []
   for (const t of shown()) {
     const lane = laneFor(t)
@@ -267,7 +290,7 @@ function play(now) {
 function setPlayback() {
   cancelAnimationFrame(frame)
   lastTime = 0
-  if (props.speed) frame = requestAnimationFrame(play)
+  if (props.speed && !nationalOverview.value) frame = requestAnimationFrame(play)
 }
 const pointers = new Map()
 let origin, dragged
@@ -343,6 +366,7 @@ watch(() => props.focus, () => fit())
 watch(() => [props.places,props.trips,props.selected], () => {
   inspected.value = null
   hoveredSite.value = null
+  nationalMap?.setRoutes(shown())
   draw()
 })
 watch(() => props.selected, p => {
@@ -353,6 +377,30 @@ watch(() => props.selected, p => {
   move({x:cx-a*k,y:cy-b*k,k})
 })
 watch(() => props.speed,setPlayback)
+watch(nationalOverview, () => {
+  inspected.value = null
+  hoveredSite.value = null
+  setPlayback()
+})
+function onNationalError() {
+  nationalError.value = true
+}
+function updateRenderer() {
+  nationalMap?.dispose()
+  nationalMap = null
+  if (showNational3d.value) {
+    try {
+      nationalMap = createNationalMap(nationalHost.value, () => { cameraRevision.value++ },
+        region => emit('region', region), onNationalError)
+      nationalMap.setRoutes(shown())
+    } catch (error) {
+      console.error('National map WebGL initialization failed', error)
+      onNationalError()
+    }
+  }
+  resize()
+}
+watch(showNational3d, updateRenderer, { flush: 'post' })
 onMounted(() => {
   terrain.onload = draw
   terrain.onerror = () => { error.value = '지형 로드 실패 · 경계 지도 표시 중' }
@@ -364,12 +412,13 @@ onMounted(() => {
   }).catch(() => {
     if (!controller.signal.aborted) error.value = '도로 배경 로드 실패 · 운송 경로만 표시 중'
   })
-  resize()
+  updateRenderer()
   observer = new ResizeObserver(resize)
   observer.observe(root.value)
   setPlayback()
 })
 onUnmounted(() => {
+  nationalMap?.dispose()
   tiles.dispose()
   controller.abort()
   terrain.onload = terrain.onerror = null
@@ -382,14 +431,15 @@ defineExpose({fit})
 
 <template>
   <div ref="root" class="atlas">
-    <canvas ref="base" />
-    <canvas ref="traffic" aria-label="전국 물류 지도. 권역과 거점은 목록에서도 선택할 수 있습니다."
+    <div v-show="showNational3d" ref="nationalHost" class="national-stage" />
+    <canvas v-show="!showNational3d" ref="base" />
+    <canvas v-show="!showNational3d" ref="traffic" aria-label="물류 지도. 권역과 거점은 목록에서도 선택할 수 있습니다."
       @pointerdown="down" @pointermove="drag" @pointerup="up" @pointercancel="up"
       @pointerleave="hover=null; inspected=null; hoveredSite=null; draw()" @wheel.prevent="zoom(Math.exp(-$event.deltaY*.0015),local($event),false)" />
     <button v-for="p in labels" :key="p.id" :style="{...locate(p), '--state':palette[p.status], '--ring':ring(p)}" :aria-label="describe(p)"
       :class="['pin',p.id,{donut:progress == null,detail:region || focus, chosen:p.id===selected?.id && region, store:p.id.startsWith('ST'), depot:!p.id.startsWith('DC')}]"
       @click="emit('select',p.id)">
-      <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
         <path d="M2 8 12 2 22 8V21H18V10H6V21H2ZM8 12H16V14H8ZM8 16H16V18H8ZM8 20H16V22H8Z"/>
       </svg>
       <span v-if="summaries.has(p.id)" class="summary">
@@ -413,7 +463,11 @@ defineExpose({fit})
       {{highlighted.from.name}} → {{highlighted.to.name}}
     </div>
     <div class="nav-tools">
-      <svg viewBox="0 0 44 58" width="42" aria-label="북쪽">
+      <div v-if="nationalOverview && !nationalError" class="view-switch" role="group" aria-label="지도 보기 방식">
+        <button :aria-pressed="mode === '3d'" @click="mode = '3d'">3D</button>
+        <button :aria-pressed="mode === '2d'" @click="mode = '2d'">2D</button>
+      </div>
+      <svg v-if="!showNational3d" viewBox="0 0 44 58" width="42" aria-label="북쪽">
         <text x="22" y="12" text-anchor="middle" fill="#1b482a" font-size="12" font-weight="800">N</text>
         <circle cx="22" cy="37" r="19" stroke="#ffffff77" fill="#08172488"/>
         <path fill="#ff8768" d="M22 18 29 42 22 38 15 42Z"/><path fill="white" d="M22 54 28 43 22 40 16 43Z"/>
@@ -426,7 +480,8 @@ defineExpose({fit})
         </svg>
       </button>
     </div>
-    <small v-if="error" role="alert">{{error}}</small>
+    <small v-if="nationalOverview && nationalError" role="alert">WebGL로 3D 지도를 열 수 없어 2D 지도를 표시합니다.</small>
+    <small v-else-if="error && !showNational3d" role="alert">{{error}}</small>
   </div>
 </template>
 
@@ -480,10 +535,19 @@ canvas:active {cursor:grabbing}
 .nav-tools button {width:42px;height:42px;padding:0;background:white;border:1px solid #d3dfd4;font-size:22px;display:grid;place-items:center}
 .nav-tools button svg {margin:0}
 .atlas small {position:absolute;right:10px;bottom:50px;color:#8f2132;background:white}
+.national-stage {position:absolute;inset:0;background:radial-gradient(ellipse at 68% 48%,#27464a,#101f2a 76%)}
+.national-stage :deep(canvas) {display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.national-stage :deep(canvas:active) {cursor:grabbing}
+.view-switch {display:grid;gap:4px;margin-bottom:10px}
+.nav-tools .view-switch button {font-size:13px;font-weight:800}
+.nav-tools .view-switch button[aria-pressed="true"] {background:#21463a;color:#fff}
+.atlas .pin.donut {width:56px;height:56px}
+.atlas .pin.donut.detail {--gap:64px}
+.donut span::before {width:max(0px,calc(var(--gap,70px) - 56px))}
 @media(max-height:785px),(min-width:860px) and (max-width:1090px) {
   .atlas .pin {--gap:65px}
-  .atlas .pin.donut {width:36px;height:36px}
-  .donut span::before {width:calc(var(--gap,65px) - 36px)}
+  .atlas .pin.donut {width:46px;height:46px}
+  .donut span::before {width:max(0px,calc(var(--gap,65px) - 46px))}
   .pin span {font-size:11px;padding:4px 7px}
   .pin b {font-size:13px}
 }
@@ -492,10 +556,10 @@ canvas:active {cursor:grabbing}
   .nav-tools>svg {display:none}
   .nav-tools button {width:32px;height:33px;font-size:18px}
   .atlas .pin {--gap:38px;width:23px;height:23px}
-  .atlas .pin.donut {width:32px;height:32px}
+  .atlas .pin.donut {width:40px;height:40px}
   .donut span::before {display:none}
   .pin.donut .summary>strong {font-size:10px}
-  .pin svg {width:14px}
+  .pin svg {width:18px}
   .pin span {font-size:10px;padding:3px 6px}
   .pin b {font-size:12px}
   .pin:not(.detail) span {font-size:0}
