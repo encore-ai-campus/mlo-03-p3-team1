@@ -1,11 +1,9 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { koreaDay } from '../services/account'
-import { reviewCount } from '../services/catalog'
 import { BOARD_PAGE, appendBoard, fetchBoard } from '../services/product_board'
 
-// summary는 상품 상세 위쪽과 같은 최신 누적 리뷰 수(reviews, reviews_capped)다.
-const props = defineProps({ product: Object, summary: Object, notice: String })
+const props = defineProps({ product: Object, notice: String })
 defineEmits(['write'])
 const items = ref([])
 const total = ref(0)
@@ -42,9 +40,6 @@ onMounted(() => load())
       <span class="reviewWriteWrap"><button class="acBtn" @click="$emit('write')">리뷰 쓰기</button>
         <span v-if="notice" class="reviewWriteNotice" role="status">{{notice}}</span></span>
     </div>
-    <p v-if="summary.reviews > total" class="boardHint">
-      누적 리뷰 {{ reviewCount(summary) }}건 중 본문을 조회할 수 있는 리뷰 {{ total.toLocaleString() }}건을 표시해요.
-    </p>
     <p v-if="failed" role="alert">{{ failed }} <button class="acBtn" @click="load(items.length > 0)">다시 시도</button></p>
     <p v-else-if="!loading && !items.length" class="boardEmpty">아직 작성된 상품 리뷰가 없어요.</p>
     <article v-for="r in items" :key="r.id" class="boardItem">

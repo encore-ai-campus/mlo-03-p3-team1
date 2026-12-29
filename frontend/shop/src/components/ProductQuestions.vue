@@ -31,7 +31,6 @@ onMounted(() => load())
       <h3 id="product-questions-title">상품 Q&amp;A <b>{{ total.toLocaleString() }}</b></h3>
       <button class="acBtn" @click="$emit('ask')">질문하기</button>
     </div>
-    <p class="boardHint">공개 질문과 예시 질문을 보여요.</p>
     <p v-if="failed" role="alert">{{ failed }} <button class="acBtn" @click="load(items.length > 0)">다시 시도</button></p>
     <p v-else-if="!loading && !items.length" class="boardEmpty">아직 공개된 질문이 없어요.</p>
     <details v-for="q in items" :key="q.id" class="boardItem">
