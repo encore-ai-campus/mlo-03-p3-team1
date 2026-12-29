@@ -25,15 +25,15 @@
 ### Task 1: 생성기
 **Files:** `backend/scripts/review_seed_copy.py`, `backend/scripts/generate_reviews.py`, `backend/tests/test_generate_reviews.py`
 **Produces:** `kind_of(category_id, name) -> str`, `reviews_for(product, count=20) -> list[dict]` (`member`, `stars`, `body`, `quantity`, `ordered_at`, `created_at`)
-- [ ] 위 제약과 Review Focus 1·2를 확인하는 실패 테스트 작성, 구현, 통과, 커밋
+- [x] 위 제약과 Review Focus 1·2를 확인하는 실패 테스트 작성, 구현, 통과, 커밋
 
 ### Task 2: 적재·삭제 도구
 **Files:** `backend/scripts/load_reviews.py`, `backend/tests/test_load_reviews.py`
 **Consumes:** `reviews_for`
 **Produces:** `python -m scripts.load_reviews --preview N | --limit N | --all | --remove [--apply]`
-- [ ] 대상 선택, 한 트랜잭션 적재, 삭제 순서를 확인하는 실패 테스트 작성, 구현, 통과, 커밋
+- [x] 대상 선택, 한 트랜잭션 적재, 삭제 순서를 확인하는 실패 테스트 작성, 구현, 통과, 커밋
 
 ### Task 3: 미리보기와 적재
-- [ ] 미리보기 100건과 전체 200,500건 통계(별점, 중복, 길이) 확인
-- [ ] **승인 후** 상품 100개 적재, 화면·MongoDB 확인
-- [ ] **승인 후** 전체 적재, 상품별 20건과 기존 55,300건 유지, MongoDB 건수 대조
+- [x] 미리보기 100건과 전체 200,500건 통계(별점, 중복, 길이) 확인
+- [x] **승인 후** 상품 100개 적재, 화면·MongoDB 확인
+- [x] **승인 후** 전체 적재, 상품별 20건과 기존 55,300건 유지, MongoDB 건수 대조
