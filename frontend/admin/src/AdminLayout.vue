@@ -1,10 +1,11 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getFacility } from './shared/simulation'
-import { admin, checkSession, expired, logout, takeChangedNotice } from './shared/admin_api'
+import { admin, checkSession, expired, locked, logout, takeChangedNotice, verification } from './shared/admin_api'
 import BrandMark from './BrandMark.vue'
 import LoginDialog from './login/LoginDialog.vue'
+import VerifyDialog from './login/VerifyDialog.vue'
 import './admin.css'
 
 const route = useRoute()
@@ -12,6 +13,11 @@ const router = useRouter()
 const busy = ref(false)
 const notice = ref('')
 const changed = ref(takeChangedNotice())
+
+// 가린 화면은 입력 위치를 잃으므로, 다시 보일 때 쓰던 칸으로 돌려놓는다.
+let typing
+watch(locked, on => { if (on) typing = document.activeElement })
+watch(locked, on => { if (!on) typing?.focus() }, { flush: 'post' })
 
 async function retry() {
   busy.value = true
@@ -54,7 +60,7 @@ async function leave() {
         </div>
       </div>
     </header>
-    <div class="workspace" :class="{ locked: expired }">
+    <div class="workspace" :class="{ locked }">
       <p v-if="admin && changed" class="changed" role="status">
         로그인한 계정이 바뀌어 이전 화면의 내용을 비웠습니다. <button type="button" @click="changed = false">확인</button>
       </p>
@@ -67,5 +73,6 @@ async function leave() {
       </section>
     </div>
     <LoginDialog v-if="expired" />
+    <VerifyDialog v-else-if="admin && verification === 'failed'" />
   </div>
 </template>

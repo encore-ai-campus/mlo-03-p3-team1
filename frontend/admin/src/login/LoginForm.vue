@@ -16,7 +16,7 @@ async function submit() {
     await login(email.value.trim(), password.value)
     emit('done')
   } catch (e) {
-    error.value = e.status ? e.message : '서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+    error.value = e.status || e.incomplete ? e.message : '서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'
   } finally {
     password.value = ''
     busy.value = false

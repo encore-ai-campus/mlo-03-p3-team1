@@ -392,14 +392,6 @@ async function withFetch(reply, run) {
   try { await run(api, calls) } finally { globalThis.fetch = original }
 }
 
-test('로그인하면 이름을 저장하고 토큰 없이 확인용 헤더만 보낸다', () =>
-  withFetch(() => [200, '{"data":{"name":"홍길동"}}'], async (api, calls) => {
-    await api.login('a@example.com', 'pw')
-    assert.equal(api.admin.value.name, '홍길동')
-    assert.equal(calls[0][0], '/api/v1/admin/auth/login')
-    assert.deepEqual(calls[0][1].headers, { 'Content-Type': 'application/json', 'X-Omni-Request': '1' })
-  }))
-
 test('작업 중 401은 로그인 만료로 표시하고 로그인 실패 401은 서버 문구만 보여준다', () =>
   withFetch(() => [401, '{"error":{"code":"ADMIN_UNAUTHORIZED","message":"이메일 또는 비밀번호를 확인해 주세요."}}'], async api => {
     await assert.rejects(api.login('a@example.com', 'x'), /이메일 또는 비밀번호/)
@@ -430,6 +422,7 @@ async function withSession(run) {
   const define = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
   define('fetch', async (url, options) => {
     page.calls.push(`${options.method} ${url}`)
+    page.headers = options.headers
     const [status, data, code] = await page.reply(url)
     return { ok: status < 400, status, json: async () => status < 400 ? { data } : { error: { code, message: '서버 문구' } } }
   })
@@ -445,14 +438,21 @@ async function withSession(run) {
   try {
     const api = await import(`../src/shared/admin_api.js?fresh=${fresh += 1}`)
     api.watchSession()
-    await run(api, page)
+    try { await run(api, page) } finally { api.discard() } // 만료 타이머를 끈다.
   } finally {
     for (const [name, value] of original) value ? Object.defineProperty(globalThis, name, value) : delete globalThis[name]
   }
 }
-const A = { admin_id: 1, name: '홍길동' }
-const B = { admin_id: 2, name: '홍길동' }
+const A = { admin_id: 1, name: '홍길동', expires_in: 3600 }
+const B = { admin_id: 2, name: '홍길동', expires_in: 3600 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 5))
+
+test('로그인하면 관리자를 저장하고 토큰 없이 확인용 헤더만 보낸다', () => withSession(async (api, page) => {
+  page.next = A
+  await api.login('a@example.com', 'pw')
+  assert.deepEqual([api.admin.value, api.locked.value, page.calls], [A, false, ['POST /api/v1/admin/auth/login']])
+  assert.deepEqual(page.headers, { 'Content-Type': 'application/json', 'X-Omni-Request': '1' })
+}))
 
 test('만료 후 같은 관리자가 로그인하면 초안을 두고, 동명이인이 로그인하면 화면을 비운다', () => withSession(async (api, page) => {
   page.server = A
@@ -470,12 +470,67 @@ test('만료 후 같은 관리자가 로그인하면 초안을 두고, 동명이
   assert.deepEqual([api.takeChangedNotice(), api.takeChangedNotice()], [true, false])
 }))
 
-test('관리자 번호를 모르면 다시 로그인한 사람을 같은 관리자로 보지 않는다', () => withSession(async (api, page) => {
-  page.server = page.next = { name: '홍길동' }
+test('관리자 번호나 남은 시간이 없으면 이름이 같아도 열지 않고 저장도 막는다', async () => {
+  const url = '/api/v1/admin/orders'
+  for (const old of [{ name: '홍길동' }, { admin_id: 1, name: '홍길동' }, { name: '홍길동', expires_in: 3600 }]) {
+    await withSession(async (api, page) => {
+      page.server = page.next = old
+      await assert.rejects(api.checkSession(), /관리자 정보를 모두/)
+      await assert.rejects(api.login('a@example.com', 'pw'), e => e.incomplete)
+      assert.equal(api.admin.value, null)
+      // 쓰던 중에 이전 버전으로 바뀌어도 초안은 두고 가린다.
+      page.server = page.next = A
+      await api.login('a@example.com', 'pw')
+      page.server = page.next = old
+      await assert.rejects(api.adminRequest(url, {}), e => e.unsent)
+      assert.deepEqual([api.locked.value, api.verification.value, page.moves], [true, 'failed', []])
+      await assert.rejects(api.login('a@example.com', 'pw'))
+      assert.equal(api.locked.value, true)
+      assert.equal(page.calls.includes(`POST ${url}`), false)
+      page.server = A
+      await api.checkNow()
+      assert.equal(api.locked.value, false)
+    })
+  }
+})
+
+test('탭으로 돌아오면 확인이 끝날 때까지 가리고, 연결 실패는 만료와 구분해 다시 시도한다', () => withSession(async (api, page) => {
+  page.server = A
   await api.checkSession()
-  assert.equal(await api.adminRequest('/api/v1/admin/orders', {}), 'ok') // 이전 버전 서버에서도 저장은 된다.
-  await api.login('a@example.com', 'pw')
-  assert.deepEqual(page.moves, ['reload'])
+  const reply = page.reply
+  let fail
+  page.reply = () => new Promise((_, reject) => { fail = () => reject(new TypeError('Failed to fetch')) })
+  page.wake()
+  assert.deepEqual([api.locked.value, api.verification.value], [true, 'checking'])
+  await settle()
+  fail()
+  await settle()
+  assert.deepEqual([api.locked.value, api.verification.value, api.expired.value], [true, 'failed', false])
+  page.reply = reply
+  await api.checkNow()
+  assert.deepEqual([api.locked.value, page.moves], [false, []])
+  page.reply = () => [503, null]
+  await api.checkNow()
+  assert.equal(api.verification.value, 'failed')
+  page.reply = reply
+  page.server = B
+  await api.checkNow()
+  assert.deepEqual([page.moves, api.locked.value], [['reload'], true]) // 새로 열릴 때까지 가린다.
+}))
+
+test('겹친 확인은 마지막 결과만 반영한다', () => withSession(async (api, page) => {
+  page.server = A
+  await api.checkSession()
+  const reply = page.reply
+  let fail
+  page.reply = () => new Promise((_, reject) => { fail = () => reject(new TypeError('Failed to fetch')) })
+  const slow = api.checkNow()
+  await settle()
+  page.reply = reply
+  await api.checkNow()
+  fail()
+  await slow
+  assert.equal(api.locked.value, false)
 }))
 
 test('다른 탭에서 계정이 바뀌었거나 로그인을 확인하지 못하면 변경 요청을 보내지 않는다', () => withSession(async (api, page) => {
@@ -552,7 +607,7 @@ test('다른 탭의 로그인은 계정을 확인하고, 로그아웃은 화면�
     page.reply = () => { throw new TypeError('Failed to fetch') }
     page.channel.onmessage({ data: 'login' }) // 확인하지 못하면 가린다.
     await settle()
-    assert.equal(api.expired.value, true)
+    assert.equal(api.verification.value, 'failed')
     await assert.rejects(api.logout())
     assert.deepEqual([page.moves, page.posted], [[], []])
   })
