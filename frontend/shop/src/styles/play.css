@@ -47,8 +47,6 @@
 .shop .info .primary{flex:1}
 .shop .body>[role=status]{position:sticky;bottom:0;background:#e9faf4;padding:14px;text-align:center}
 @media(min-width:851px){
-.shop .productPage{display:grid;grid-template-columns:1fr 1fr;align-content:start;gap:0 35px}
-.shop .productPage :is(.crumb,h2){grid-column:1/-1}
 .shop .info{padding-top:32px}
 .shop .hero{aspect-ratio:3.4}
 }
@@ -184,3 +182,22 @@
 .shop .info .brandLink{color:#686d72;font-weight:600;gap:3px}
 .shop .info .brandLink svg{width:15px;height:15px}
 .shop .info .brandLink:is(:hover,:focus-visible,:active){color:#008566;font-weight:700}
+
+.shop .productDetailContent{min-width:0}
+@media (min-width:851px){
+  .shop .productDetailLayout{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    column-gap:35px;
+    align-items:start;
+  }
+  .shop .productDetailLayout>.info{
+    grid-column:2;
+    grid-row:1 / span 2;
+    position:sticky;
+    top:16px;
+    max-height:calc(100dvh - 32px);
+    overflow:auto;
+  }
+  .shop .productDetailContent{grid-column:1}
+}

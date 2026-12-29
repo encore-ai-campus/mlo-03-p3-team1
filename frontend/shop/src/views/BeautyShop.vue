@@ -850,7 +850,7 @@ watch(stockView,view=>{
           <button class="primary" @click="show('상품 상세', current)">상품 보러가기</button>
           <button class="again" @click="lucky">다른 상품 추천받기</button></div>
         </section>
-        <template v-if="panel === '상품 상세'">
+        <div v-if="panel === '상품 상세'" :key="current.id" class="productDetailLayout">
           <div
             class="pack detail"
 
@@ -898,6 +898,7 @@ watch(stockView,view=>{
             <BuyChoice :sold-out="!stockLimit(current)" @cart="add(current,1,true)" @buy="buy(current,qty)" />
           </div>
         </div>
+        <div class="productDetailContent">
         <section v-if="disclosureState === 'ready' && detailImages.length" class="productDetailImages">
           <h3>상품 상세 이미지</h3>
           <img v-for="(src, index) in detailImages" :key="src" :src="src" style="display: block; width: 100%; height: auto"
@@ -909,8 +910,9 @@ watch(stockView,view=>{
           <ProductQuestions :key="'questions-'+current.id" :product="current" @ask="askAbout(current)" />
         </template>
         <ProductGuide />
+        </div>
         <RelatedProducts :key="current.id" :product="current" :account="account" @select="show('상품 상세',$event)" />
-        </template>
+        </div>
         <template v-if="panel === '매장 재고 찾기'">
           <p v-if="inventory.loading.value" role="status">매장 목록을 불러오는 중입니다.</p>
           <p v-else-if="inventory.failed.value" role="alert">

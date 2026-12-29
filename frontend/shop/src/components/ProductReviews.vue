@@ -33,10 +33,10 @@ onMounted(() => load())
 </script>
 
 <template>
-  <section class="productBoard" aria-labelledby="product-reviews-title">
+  <details class="productBoard productAccordion" aria-labelledby="product-reviews-title">
+    <summary><h3 id="product-reviews-title">상품 리뷰 <b>{{ total.toLocaleString() }}</b>
+        <span v-if="average" class="boardScore">리뷰 평점 ★ {{ average.toFixed(1) }}</span></h3></summary>
     <div class="boardHead">
-      <h3 id="product-reviews-title">상품 리뷰 <b>{{ total.toLocaleString() }}</b>
-        <span v-if="average" class="boardScore">리뷰 평점 ★ {{ average.toFixed(1) }}</span></h3>
       <span class="reviewWriteWrap"><button class="acBtn" @click="$emit('write')">리뷰 쓰기</button>
         <span v-if="notice" class="reviewWriteNotice" role="status">{{notice}}</span></span>
     </div>
@@ -55,5 +55,5 @@ onMounted(() => load())
     <button v-else-if="hasMore && !failed" class="acBtn" @click="load(true)">
       리뷰 더 보기 · {{ items.length }}/{{ total }}
     </button>
-  </section>
+  </details>
 </template>
