@@ -1,11 +1,9 @@
 <script setup>
 import { onUnmounted, ref } from 'vue'
 import BeautyShop from './BeautyShop.vue'
-import { useRoute } from 'vue-router'
 import { installCatalog, installStores } from '../services/catalog'
 import brandMark from '../assets/omni_favicon.svg'
 
-const route = useRoute()
 const ready = ref(false)
 const error = ref(false)
 const progress = ref(0)
@@ -21,8 +19,7 @@ async function load() {
   error.value = false
   progress.value = 0
   try {
-    const url = route.query.page === '상품 상세' ? '/api/v1/user/products?detail=true' : '/api/v1/user/products'
-    const response = await fetch(url, { cache: 'no-store', signal: controller.signal })
+    const response = await fetch('/api/v1/user/products', { cache: 'no-store', signal: controller.signal })
     if (!response.ok) throw new Error('상품 목록 요청에 실패했습니다.')
     progress.value = 50
     const { data } = await response.json()

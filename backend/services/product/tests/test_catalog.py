@@ -53,12 +53,12 @@ def test_review_store_failure_returns_503_without_sql(client, monkeypatch, mode)
     if mode == "incomplete":
         monkeypatch.delenv("MONGO_HOST", raising=False)
         monkeypatch.setenv("MONGO_DB", "umni")
-        monkeypatch.setattr(mongo, "product_collection", lambda: None)
+        # An incomplete connection must fail before any SQL fallback.
     else:
         reviews = Mock()
         monkeypatch.setenv("MONGO_HOST", "test-mongo")
         reviews.aggregate.side_effect = ServerSelectionTimeoutError("offline")
-        monkeypatch.setattr(mongo, "product_collection", lambda: Mock(database={"reviews_cdc": reviews}))
+        monkeypatch.setattr(mongo, "cdc_database", lambda: {"reviews_cdc": reviews})
     assert client.get("/api/v1/user/products/1/reviews").status_code == 503
 
 
@@ -94,47 +94,17 @@ def test_mask_author_shows_at_most_two_letters_and_never_whole_short_id(email, s
     assert mask_author(email) == shown
 
 
-def test_snapshot_detail_never_uses_sql(client, catalog_engine, monkeypatch):
-    from unittest.mock import Mock
-    from pymongo.errors import ServerSelectionTimeoutError
-    from services.product.repositories import mongo_product_repository as mongo
+def test_snapshot_export_preserves_public_board(catalog_engine):
     from scripts.snapshot_product_details import snapshot
 
     with catalog_engine.connect() as connection:
         details, catalog = snapshot(connection, include_examples=True)
-    docs = {**details, "catalog": catalog}
-    collection = Mock()
-    collection.find_one.side_effect = lambda query, projection: (
-        {"snapshot": docs[query["_id"]].copy()} if query["_id"] in docs else None
-    )
-    monkeypatch.setenv("MONGO_DETAIL_COLLECTION", "test_details")
-    monkeypatch.setattr(mongo, "snapshot_collection", lambda: collection)
-    app.dependency_overrides[get_db_engine] = lambda: object()  # SQL 호출 시 실패
-    base = "/api/v1/user/products"
-    assert client.get("/api/v1/user/auth/session").json()["data"] is None
-    assert client.get(base + "?detail=true").json()["data"]["stores"]
-    collection.reset_mock()
-    data = client.get(base + "/1/stats").json()["data"]
-    assert collection.find_one.call_count == 1
-    assert data["product"]["id"] == 1 and data["category"]["parent"] == "스킨케어"
-    assert data["stock"] == 7 and data["store_stock"]["ST-1"] == 50
-    assert data["likes"] == 1 and data["examples"]["review"]["body"]
-    assert data["review_board"]["total"] == len(data["review_board"]["items"])
-    assert all("@" not in item["author"] for item in data["review_board"]["items"])
-    assert data["question_board"]["total"] == 1
-    app.dependency_overrides[get_db_engine] = lambda: catalog_engine
-    with catalog_engine.begin() as conn:
-        conn.execute(text("""INSERT INTO product_questions VALUES
-            (1, 1, 1, '2026-12-29', '상품', '예시 질문', '예시 본문', '예시 답변', '2026-12-29')"""))
-    board_url = base + "/1/questions?limit=1"
-    board = client.get(board_url).json()["data"]
-    assert board["total"] == 2 and board["items"][0]["id"] == 2
-    example = client.get(board_url + "&offset=1").json()["data"]["items"][0]
-    assert (example["id"], example["author"], example["title"]) == (-1, "예시", "예시 질문")
-    assert client.get(base + "/2/questions").json()["data"] == {"total": 0, "items": []}
-    assert client.get(base + "/999/stats").json()["data"] is None
-    collection.find_one.side_effect = ServerSelectionTimeoutError()
-    assert client.get(base + "/1/stats").status_code == 503
+    assert catalog["stores"] and details[1]["store_stock"]["ST-1"] == 50
+    assert details[1]["examples"]["review"]["body"]
+    reviews = details[1]["review_board"]
+    assert reviews["total"] == len(reviews["items"])
+    assert all("@" not in item["author"] for item in reviews["items"])
+    assert details[1]["question_board"]["total"] == 1
 
 
 @pytest.mark.parametrize("detail_collection", ["", "test_details"])
@@ -146,8 +116,6 @@ def test_reviews_use_cdc_in_both_detail_modes(client, monkeypatch, detail_collec
     for key in mongo.MONGO_CONNECTION_KEYS:
         monkeypatch.setenv(key, "test")
     monkeypatch.setenv("MONGO_DETAIL_COLLECTION", detail_collection)
-    snapshot_read = Mock(return_value={"review_board": {"total": 1, "items": [{"id": 42}]}})
-    monkeypatch.setattr(service, "read_snapshot", snapshot_read)
     app.dependency_overrides[get_db_engine] = lambda: object()
     base = "/api/v1/user/products"
     reviews = Mock()
@@ -156,13 +124,11 @@ def test_reviews_use_cdc_in_both_detail_modes(client, monkeypatch, detail_collec
     cursor.sort.return_value.skip.return_value.limit.return_value = [
         {"review_id": 99, "created_at": "2026-12-28T12:00:00Z", "stars": 5, "body": "CDC 리뷰"}
     ]
-    monkeypatch.setattr(mongo, "product_collection", lambda: Mock(database={"reviews_cdc": reviews}))
+    monkeypatch.setattr(mongo, "cdc_database", lambda: {"reviews_cdc": reviews})
     spy = Mock(wraps=mongo.read_cdc_reviews)
     monkeypatch.setattr(service, "read_cdc_reviews", spy)
     result = client.get(base + "/1/reviews?offset=10&limit=1").json()["data"]
     spy.assert_called_once_with(1, 1, 10)
-    snapshot_read.assert_not_called()
-    assert result != snapshot_read.return_value["review_board"]
     assert result == {"total": 12, "average": 4.2, "items": [
         {"id": 99, "date": "2026-12-28T12:00:00Z", "stars": 5, "body": "CDC 리뷰", "author": "회원***"}]}
     assert reviews.aggregate.call_args.args[0][0] == {"$match": {"_id.product_id": 1}}
@@ -173,119 +139,71 @@ def test_reviews_use_cdc_in_both_detail_modes(client, monkeypatch, detail_collec
 
 
 @pytest.fixture
-def cdc(monkeypatch, catalog_engine):
-    """Debezium Sink가 저장하는 형식의 상품·고시 문서. 실제 MongoDB와 같은 숫자 타입을 쓴다."""
+def cdc(monkeypatch):
     from unittest.mock import MagicMock
+
     from bson.decimal128 import Decimal128
     from bson.int64 import Int64
+
     from services.product.repositories import mongo_product_repository as mongo
 
-    with catalog_engine.begin() as conn:
-        conn.execute(text("INSERT INTO product_disclosures (product_id, ingredients) VALUES (1, '기존 성분')"))
-    key = {"product_id": Int64(1)}
-    rows = {
-        "product_cdc": {
-            "_id": key, "category_id": Int64(103), "brand_name": "브랜드", "product_name": "상세 상품",
-            "list_price": Int64(20000), "sale_price": Int64(15000), "rating_pct": Decimal128("92.50"),
-            "flags": None, "image_url": "https://image.example/new.jpg", "source_goods_no": "internal",
-        },
-        "product_disclosure_cdc": {"_id": key, "origin": "GENERATED", "updated_at": "2026-12-28T07:48:55Z",
-                                   **dict.fromkeys(mongo.DISCLOSURE_FIELDS, "상세 값")},
+    collections = {name: MagicMock() for name in ("product_cdc", "product_questions_cdc", "reviews_cdc")}
+    collections["product_cdc"].find_one.return_value = {
+        "_id": {"product_id": Int64(101)}, "category_id": Int64(103),
+        "brand_name": "CDC brand", "product_name": "CDC product",
+        "list_price": Int64(20000), "sale_price": Int64(15000), "rating_pct": Decimal128("92.50"),
+        "review_count": 12, "review_count_capped": 1, "detail_image_urls": ["/product-detail-images/example.png"],
     }
-    collections = {name: MagicMock() for name in rows}
-    for name, collection in collections.items():
-        collection.find_one.side_effect = lambda query, name=name: (
-            rows[name] if query == {"_id": {"product_id": 1}} else None)
-    events = MagicMock(database=collections)
-    monkeypatch.delenv("MONGO_DETAIL_COLLECTION", raising=False)
-    monkeypatch.setattr(mongo, "product_collection", lambda: events)
-    return rows, collections
+    collections["reviews_cdc"].count_documents.return_value = 2
+    monkeypatch.setenv("MONGO_HOST", "test")
+    monkeypatch.setenv("MONGO_DETAIL_COLLECTION", "ignored_legacy_snapshot")
+    monkeypatch.setattr(mongo, "cdc_database", lambda: collections)
+    app.dependency_overrides[get_db_engine] = lambda: object()  # SQL queries would fail.
+    return collections
 
 
-DETAIL_URL = "/api/v1/user/products/1/stats"
+DETAIL_URL = "/api/v1/user/products/101/stats"
 
 
-def test_cdc_product_and_disclosure_with_live_stock(client, cdc):
+def test_cdc_product_reads_price_and_stored_urls_without_sql(client, cdc):
     data = client.get(DETAIL_URL).json()["data"]
-    assert data["product"] == {
-        "id": 1, "category": 103, "name": "상세 상품", "brand": "브랜드", "list": 20000, "price": 15000,
-        "image": "https://image.example/new.jpg", "flags": None, "rating": 93,
-    }
-    # 고시 내용은 MongoDB, 재고·찜은 MariaDB 값이다.
-    assert data["disclosure"]["ingredients"] == "상세 값" and data["disclosure"]["is_example"] is True
-    assert "origin" not in data["disclosure"] and len(data["disclosure"]) == 14
-    assert data["stock"] == 7 and data["likes"] == 1
-    assert client.get("/api/v1/user/products/999/stats").json()["data"] is None
+    assert data["product"]["id"] == 101
+    assert (data["product"]["name"], data["product"]["price"], data["product"]["rating"]) == ("CDC product", 15000, 93)
+    assert data["detail_image_urls"] == ["/product-detail-images/example.png"]
+    assert data["reviews"] == 14 and data["reviews_capped"] is True
+    cdc["product_cdc"].find_one.assert_called_once_with({"_id": {"product_id": 101}})
+    cdc["reviews_cdc"].count_documents.assert_called_once_with({"_id.product_id": 101})
 
 
-def test_price_always_matches_checkout(client, cdc, catalog_engine):
-    # 가격 변경이 MongoDB에 아직 반영되지 않아도 결제와 같은 MariaDB 가격을 보여 준다.
-    with catalog_engine.begin() as conn:
-        conn.execute(text("UPDATE products SET list_price=22000, sale_price=9900 WHERE product_id=1"))
-    product = client.get(DETAIL_URL).json()["data"]["product"]
-    assert (product["list"], product["price"]) == (22000, 9900) and product["name"] == "상세 상품"
-    listed = client.get("/api/v1/user/products").json()["data"]["products"][0]
-    assert (listed["list"], listed["price"]) == (22000, 9900)
-
-
-@pytest.mark.parametrize("change", ["origin='ADMIN'", "updated_at='2026-12-29 01:00:00'",
-                                    "origin='ADMIN', updated_at='2026-12-29 01:00:00'"])
-def test_stale_disclosure_copy_is_not_mixed_with_mariadb(client, cdc, catalog_engine, change):
-    # 13개 항목이 모두 있어도 원본과 버전이 다르면 내용과 예시 여부를 모두 MariaDB에서 읽는다.
-    with catalog_engine.begin() as conn:
-        conn.execute(text(f"UPDATE product_disclosures SET ingredients='관리자 성분', {change}"))
-    disclosure = client.get(DETAIL_URL).json()["data"]["disclosure"]
-    assert disclosure["ingredients"] == "관리자 성분" and len(disclosure) == 14
-    assert disclosure["is_example"] is ("ADMIN" not in change)
-
-
-def test_cdc_without_disclosure_reads_it_from_mariadb(client, cdc):
-    rows, _ = cdc
-    whole = rows["product_disclosure_cdc"]
-    for disclosure in (None, {"_id": {"product_id": 1}, "ingredients": "일부만 있음"},
-                       {**whole, "updated_at": None}, {**whole, "updated_at": "알 수 없음"}):
-        rows["product_disclosure_cdc"] = disclosure
-        data = client.get(DETAIL_URL).json()["data"]
-        assert data["product"]["name"] == "상세 상품" and data["disclosure"]["ingredients"] == "기존 성분"
-
-
-def test_cdc_deleted_in_mariadb_is_not_shown(client, cdc, catalog_engine):
-    # 삭제가 MongoDB에 늦게 반영돼도 원본에 없는 고시와 상품은 보여 주지 않는다.
-    with catalog_engine.begin() as conn:
-        conn.execute(text("DELETE FROM product_disclosures"))
-    assert client.get(DETAIL_URL).json()["data"]["disclosure"] is None
-    with catalog_engine.begin() as conn:
-        conn.execute(text("DELETE FROM products WHERE product_id=1"))
-    assert client.get(DETAIL_URL).json()["data"] is None
-
-
-def test_disclosure_failure_keeps_cdc_product(client, cdc):
+@pytest.mark.parametrize("broken,status", [("missing", 200), ("incomplete", 503), ("offline", 503)])
+def test_cdc_product_never_falls_back_to_sql(client, cdc, broken, status):
     from pymongo.errors import ServerSelectionTimeoutError
-    _, collections = cdc
-    collections["product_disclosure_cdc"].find_one.side_effect = ServerSelectionTimeoutError()
-    data = client.get(DETAIL_URL).json()["data"]
-    assert data["product"]["name"] == "상세 상품" and data["disclosure"]["ingredients"] == "기존 성분"
 
-
-@pytest.mark.parametrize("broken", ["missing", "incomplete", "product_down"])
-def test_cdc_failure_falls_back_to_mariadb(client, cdc, broken):
-    from pymongo.errors import ServerSelectionTimeoutError
-    rows, collections = cdc
+    products = cdc["product_cdc"]
     if broken == "missing":
-        rows["product_cdc"] = None
+        products.find_one.return_value = None
     elif broken == "incomplete":
-        del rows["product_cdc"]["product_name"]
+        del products.find_one.return_value["product_name"]
     else:
-        collections["product_cdc"].find_one.side_effect = ServerSelectionTimeoutError()
-    data = client.get(DETAIL_URL).json()["data"]
-    assert data["product"] == {
-        "id": 1, "category": 103, "name": "독도 수분 크림 80ml", "brand": "라운드랩", "list": 20000, "price": 15000,
-        "image": "https://image.example/1.jpg", "flags": "쿠폰,증정", "rating": 92,
-    }
-    assert data["disclosure"]["ingredients"] == "기존 성분"
-    # MongoDB 연결이 안 되면 고시까지 기다리지 않아 지연이 한 번으로 끝난다.
-    assert not collections["product_disclosure_cdc"].find_one.called
-    assert data["stock"] == 7
+        products.find_one.side_effect = ServerSelectionTimeoutError()
+    response = client.get(DETAIL_URL)
+    assert response.status_code == status
+    if broken == "missing":
+        assert response.json()["data"] is None
+
+
+def test_cdc_questions_use_public_replica_and_paginate(client, cdc):
+    questions = cdc["product_questions_cdc"]
+    questions.aggregate.return_value = iter([{"count": [{"total": 2}], "items": [
+        {"_id": {"is_example": True, "question_id": 7}, "created_at": "2026-12-29",
+         "title": "Example", "answer": None, "email": "unexpected@example.com"},
+    ]}])
+    board = client.get("/api/v1/user/products/101/questions?limit=1&offset=1").json()["data"]
+    assert board["total"] == 2 and board["items"][0]["id"] == -7
+    assert "email" not in board["items"][0]
+    pipeline = questions.aggregate.call_args.args[0]
+    assert pipeline[0]["$match"] == {"product_id": 101, "_id.is_example": {"$in": [False, True]}}
+    assert pipeline[1]["$facet"]["items"][1:3] == [{"$skip": 1}, {"$limit": 1}]
 
 
 def test_disclosure_only_on_matching_product_detail(client, catalog_engine):

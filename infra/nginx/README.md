@@ -80,9 +80,9 @@ sudo systemctl is-active nginx
 
 쇼핑몰은 HTTPS로 `/product-detail-images/<파일명>`을 요청한다. Nginx는 Blue에서 `192.168.0.125:9000`, Green에서 `192.168.0.126:9000`의 같은 이름의 MinIO 버킷으로 요청을 전달한다. 서버별 렌더링에 `--color blue` 또는 `--color green`을 넣는다.
 
-두 버킷에 ZIP의 PNG 101개를 원래 파일명으로 적재한다. 상품 1번은 `product_001_detail_1.png`, `product_001_detail_2.png`를 순서대로 사용하고, 상품 2~100번은 `product_NNN_detail.png`를 사용한다. 버킷 정책은 상품 PNG의 익명 `s3:GetObject`만 허용한다.
+두 버킷에 ZIP의 PNG 101개를 원래 파일명으로 적재한다. 첫 이미지 묶음은 `product_001_detail_1.png`와 `product_001_detail_2.png`이고, 나머지는 묶음당 PNG 한 장이다. 화면은 `product_cdc.detail_image_urls`에 배정된 묶음의 URL을 사용한다. 버킷 정책은 상품 PNG의 익명 `s3:GetObject`만 허용한다.
 
-상품 상세 데이터는 [MongoDB 단독 조회 설정](../../backend/README.md#쇼핑몰-상품-상세-조회)을 사용한다. 각 백엔드의 `MONGO_DETAIL_COLLECTION`에는 상세 문서가 적재된 컬렉션을 지정한다. 적용 후 각 Nginx에서 `Host: www.omni.o-r.kr`로 `/product-detail-images/product_001_detail_1.png`를 요청해 `200`과 `image/png`를 확인한다. 쇼핑몰에서 상품 1번의 이미지 두 장과 상품 100번의 이미지 한 장을 확인한다.
+상품 상세 데이터는 [MongoDB CDC 조회 설정](../../backend/README.md#쇼핑몰-상품-상세-조회)을 사용한다. 적용 후 상품 상세 API가 반환한 `detail_image_urls`를 각 Nginx에서 요청해 `200`과 `image/png`를 확인한다.
 
 ## 3. 관리자 앱만 배포
 
