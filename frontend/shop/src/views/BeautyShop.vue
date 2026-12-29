@@ -84,10 +84,25 @@ watch(storesReady, ready => {
 if (!storesReady.value) loadStores().catch(() => toast('매장 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'))
 const menuOpen=ref(false)
 const topVisible=ref(false)
-function trackScroll(){topVisible.value=window.scrollY>480}
+const purchaseScrolling = ref(false)
+let purchaseScrollTimer
+
+function trackScroll() {
+  topVisible.value = window.scrollY > 480
+  if (panel.value !== '상품 상세') return
+
+  purchaseScrolling.value = true
+  clearTimeout(purchaseScrollTimer)
+  purchaseScrollTimer = setTimeout(() => {
+    purchaseScrolling.value = false
+  }, 120)
+}
 function toTop(){window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})}
 onMounted(()=>{trackScroll();window.addEventListener('scroll',trackScroll,{passive:true})})
-onUnmounted(()=>window.removeEventListener('scroll',trackScroll))
+onUnmounted(() => {
+  window.removeEventListener('scroll', trackScroll)
+  clearTimeout(purchaseScrollTimer)
+})
 const stats=ref({})
 // 첫 화면 목록 이후 바뀐 온라인 재고(상품 ID → 수량). 상세 열기·장바구니·주문·취소 때 갱신하고 목록 값보다 우선한다.
 // 좋아요 등으로 stats를 덮어써도 지워지지 않도록 따로 둔다. 상품별 최근 요청의 응답만 반영한다.
@@ -850,7 +865,7 @@ watch(stockView,view=>{
           <button class="primary" @click="show('상품 상세', current)">상품 보러가기</button>
           <button class="again" @click="lucky">다른 상품 추천받기</button></div>
         </section>
-        <div v-if="panel === '상품 상세'" :key="current.id" class="productDetailLayout">
+        <div v-if="panel === '상품 상세'" :key="current.id" class="productDetailLayout" :class="{ purchaseScrolling }">
           <div
             class="pack detail"
 
@@ -911,8 +926,8 @@ watch(stockView,view=>{
         </template>
         <ProductGuide />
         </div>
-        <RelatedProducts :key="current.id" :product="current" :account="account" @select="show('상품 상세',$event)" />
         </div>
+        <RelatedProducts v-if="panel === '상품 상세'" :key="current.id" :product="current" :account="account" @select="show('상품 상세',$event)" />
         <template v-if="panel === '매장 재고 찾기'">
           <p v-if="inventory.loading.value" role="status">매장 목록을 불러오는 중입니다.</p>
           <p v-else-if="inventory.failed.value" role="alert">
