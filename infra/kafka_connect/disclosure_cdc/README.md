@@ -26,6 +26,7 @@
 4. 기존 고시는 자동으로 들어오지 않는다. MariaDB에서 읽어 `_id: {product_id}` 문서로 만들고, 이미 있는 문서를 덮어쓰지 않도록 `$setOnInsert`와 `upsert`로 적재한다.
 5. 쓰기를 재개하기 전에 상품 번호, 13개 고시 항목, `origin`, `updated_at`을 전수 대조한다. `updated_at`은 `2026-12-28T07:48:55Z` 같은 UTC 문자열로 넣는다. 형식이 다르면 API가 그 문서를 쓰지 않는다.
 6. 시험용 상품의 고시를 등록·수정·삭제해 문서가 1건으로 유지되고 삭제 후 0건이 되는지 확인한다. 상품 가격과 리뷰의 변경도 계속 반영되는지 확인한다.
+7. 5~6번을 모두 통과한 뒤에 고시 쓰기를 재개한다.
 
 ```bash
 curl -fsS 'http://192.168.0.131:8083/connectors?expand=status'
@@ -48,7 +49,19 @@ Source를 바꾸거나 되돌린 뒤 세 가지를 모두 확인해야 끝난 �
 - 상품이나 리뷰의 `LAG`가 5분 동안 줄지 않거나, 시험 변경이 5분 안에 반영되지 않는다.
 - 상품이나 리뷰에 원본과 다른 값이나 누락이 있다.
 
-고시만 다르면 Source는 두고 고시 Sink를 멈춘 뒤 `product_disclosure_cdc`를 비우고 4번부터 다시 한다. 그동안 API는 MariaDB의 고시를 사용한다.
+고시만 다르면 Source는 두고 [고시만 다시 적재](#고시만-다시-적재)한다.
+
+## 고시만 다시 적재
+
+상품·리뷰 CDC는 정상이고 고시만 원본과 다를 때 승인을 받고 진행한다. 컬렉션이 비어 있는 동안 API는 MariaDB의 고시를 사용한다.
+
+1. **고시 쓰기를 중단한다.** 상품 등록과 고시 적재 스크립트를 포함한다. MariaDB `product_disclosures`의 건수와 마지막 `updated_at`이 더 바뀌지 않는지 확인한다.
+2. 고시 Sink를 `PUT /connectors/product_disclosure_cdc_mongodb_sink/pause`로 멈추고 `PAUSED`인지 확인한다. 그다음 `product_disclosure_cdc`를 비운다.
+3. [등록 순서](#등록-순서) 4번과 같이 적재하고 5번의 전수 대조를 한다.
+4. **Sink를 `PUT /connectors/product_disclosure_cdc_mongodb_sink/resume`으로 재개한다.** Connector와 Task 0가 `RUNNING`이고 `LAG`가 모두 0인지 확인한다.
+5. 멈춘 동안 밀린 메시지가 반영됐으므로 원본과 **다시 전수 대조**한다.
+6. 일반 쓰기는 계속 막은 채로 시험용 상품의 고시만 등록·수정·삭제해 MongoDB에 반영되는지 확인한다.
+7. 4~6번을 모두 통과한 뒤에 고시 쓰기를 재개한다. 하나라도 실패하면 재개하지 않고 원인을 찾는다. 쓰기를 오래 막을 수 없으면 Sink를 멈추고 컬렉션을 비운 뒤 재개한다. 이때 API는 MariaDB의 고시를 사용한다.
 
 ## 알려진 한계
 
