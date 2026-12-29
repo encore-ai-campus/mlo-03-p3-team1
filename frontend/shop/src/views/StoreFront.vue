@@ -1,29 +1,169 @@
 <script setup>
-import {ref} from 'vue'
+import { onUnmounted, ref } from 'vue'
 import BeautyShop from './BeautyShop.vue'
-import {useRoute} from 'vue-router'
-import {installCatalog, installStores} from '../services/catalog'
+import { useRoute } from 'vue-router'
+import { installCatalog, installStores } from '../services/catalog'
+import brandMark from '../assets/omni_favicon.svg'
+
 const route = useRoute()
-const ready=ref(false), error=ref(false)
-async function load(){
-  error.value=false
+const ready = ref(false)
+const error = ref(false)
+const progress = ref(0)
+const controller = new AbortController()
+let revealTimer
+
+onUnmounted(() => {
+  controller.abort()
+  clearTimeout(revealTimer)
+})
+
+async function load() {
+  error.value = false
+  progress.value = 0
   try {
     const url = route.query.page === '상품 상세' ? '/api/v1/user/products?detail=true' : '/api/v1/user/products'
-    const response=await fetch(url,{cache:'no-store'})
-    if (!response.ok) throw Error()
-    const {data} = await response.json()
+    const response = await fetch(url, { cache: 'no-store', signal: controller.signal })
+    if (!response.ok) throw new Error('상품 목록 요청에 실패했습니다.')
+    progress.value = 50
+    const { data } = await response.json()
     installCatalog(data)
     if (data.stores) installStores(data.stores)
-    ready.value=true
-  } catch { error.value=true }
+    progress.value = 100
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    revealTimer = setTimeout(() => { ready.value = true }, reducedMotion ? 0 : 180)
+  } catch {
+    if (!controller.signal.aborted) error.value = true
+  }
 }
 load()
 </script>
 <template>
-  <BeautyShop v-if="ready"/>
-  <main v-else class="shop" style="padding:12vh 5%;text-align:center" role="status">
-    <h2>엄니도영</h2>
-    <p v-if="error">상품을 불러오지 못했습니다. <button @click="load">다시 시도</button></p>
-    <p v-else>상품을 불러오는 중입니다.</p>
-  </main>
+  <BeautyShop v-if="ready" />
+  <section v-else class="startup" aria-labelledby="startup-title">
+    <div class="startup-panel">
+      <img class="startup-mark" :src="brandMark" alt="" width="48" height="48" />
+      <h2 id="startup-title">엄니도영<span aria-hidden="true"></span></h2>
+      <div v-if="error" class="startup-error">
+        <p role="alert">상품을 불러오지 못했어요.</p>
+        <button type="button" @click="load">다시 시도</button>
+      </div>
+      <div v-else class="startup-progress">
+        <div class="startup-progress-label">
+          <span id="startup-progress-label">상품을 불러오는 중</span>
+          <strong aria-hidden="true">{{ progress }}%</strong>
+        </div>
+        <div
+          class="startup-track"
+          role="progressbar"
+          aria-labelledby="startup-progress-label"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="progress"
+        >
+          <div class="startup-fill" :style="{ width: progress + '%' }"></div>
+        </div>
+      </div>
+    </div>
+  </section>
 </template>
+
+<style scoped>
+.startup {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 24px;
+  background: radial-gradient(ellipse at 50% 12%, #e5f6e8, transparent 65%), #f6f9f5;
+  color: #142c24;
+  font-family: Pretendard, system-ui, sans-serif;
+}
+
+.startup-panel {
+  box-sizing: border-box;
+  width: min(100%, 380px);
+  padding: clamp(28px, 8vw, 44px);
+  border: 1px solid #dbe9df;
+  border-radius: 28px;
+  background: #fff;
+  box-shadow: 0 20px 56px #163b2410;
+  text-align: center;
+}
+
+.startup-mark {
+  display: block;
+  margin: 0 auto 12px;
+}
+
+.startup h2 {
+  margin: 0;
+  font-size: clamp(29px, 7vw, 42px);
+  font-weight: 850;
+  line-height: 1.15;
+  letter-spacing: -.075em;
+}
+
+.startup h2 span {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: #00af83;
+}
+
+.startup-progress,
+.startup-error {
+  margin-top: 32px;
+  font-size: 14px;
+}
+
+.startup-progress-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+  color: #496159;
+}
+
+.startup-progress-label strong {
+  color: #006b53;
+  font-variant-numeric: tabular-nums;
+}
+
+.startup-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e8f1ec;
+}
+
+.startup-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #008568, #40b878);
+  transition: width 160ms ease-out;
+}
+
+.startup-error button {
+  margin-top: 12px;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: #00775b;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.startup-error button:focus-visible {
+  outline: 2px solid #00775b;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .startup-fill { transition: none; }
+}
+</style>
