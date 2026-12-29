@@ -86,12 +86,36 @@ describe('admin session', () => {
     const { s, session, status } = server();
     await session.check();
     s.who = null;
-    session.refused();
+    session.refused('/stock');
     expect(status()).toBe('checking');
     await vi.waitFor(() => expect(status()).toBe('signed-out'));
-    session.refused(); // answers of other reads: the center is covered already
+    session.refused('/movements'); // answers of other reads: the center is covered already
     expect(status()).toBe('signed-out');
     expect(s.calls).toBe(2);
+  });
+
+  it('stops asking when the ledger keeps refusing a valid login, also if another read works', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { s, session, status } = server();
+    // Like the running center: every successful check reads the stock and the movements again.
+    let reads = 0;
+    session.store.subscribe((now, before) => {
+      if (now.status !== 'ok' || before.status === 'ok') return;
+      reads += 1;
+      session.accepted('/stock');
+      session.refused('/movements');
+    });
+    await session.check();
+    await vi.waitFor(() => expect(status()).toBe('refused'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect([reads, s.calls]).toEqual([3, 3]);
+    expect(warn).toHaveBeenCalledOnce();
+    await session.check(); // the user tries again: one more round only
+    await new Promise((r) => setTimeout(r, 20));
+    expect([reads, status()]).toEqual([4, 'refused']);
+    session.accepted('/movements');
+    session.stop();
+    warn.mockRestore();
   });
 
   it('checks again when the login runs out', async () => {

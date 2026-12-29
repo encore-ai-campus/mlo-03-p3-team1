@@ -165,6 +165,10 @@ export class LiveStock {
 
   private async register(to: string | null, line: TransferLine, change: () => Promise<StockAfter[]>, sendTruck: () => RequestResult): Promise<RequestResult> {
     if (this.store.getState().busy) return { refusal: '앞선 등록을 처리하고 있어요.' };
+    // Whatever the quantity: the first one may be in the ledger already.
+    if (this.store.getState().unconfirmed.some((u) => u.line.sku === line.sku && u.to === to)) {
+      return { refusal: '같은 상품의 확인이 필요한 등록이 있어 등록하지 않았어요. 입출고 이력에서 먼저 확인하세요.' };
+    }
     this.epoch += 1;
     this.store.setState({ busy: true });
     const { unconfirmed } = this.store.getState();

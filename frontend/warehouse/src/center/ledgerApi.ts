@@ -4,8 +4,10 @@
 export interface LedgerSession {
   /** Throws unless the admin of this center is still signed in. */
   confirm(): Promise<void>;
-  /** The ledger refused the login. */
-  refused(): void;
+  /** The ledger refused the login for this path. */
+  refused(path: string): void;
+  /** The ledger accepted the login for this path. */
+  accepted(path: string): void;
 }
 
 export interface LedgerItem {
@@ -125,9 +127,13 @@ export class LedgerApi {
     } catch {
       throw new LedgerError('재고 서버에 연결하지 못했어요.', true);
     }
-    if (response.ok && json?.success && json.data != null) return json.data as T;
+    const [route] = path.split('?');
+    if (response.ok && json?.success && json.data != null) {
+      this.session.accepted(route);
+      return json.data as T;
+    }
     if (response.status === 401) {
-      this.session.refused();
+      this.session.refused(route);
       throw new LedgerError('로그인이 만료됐어요. 로그인한 뒤 다시 시도하세요.', false);
     }
     // A 4xx is a clear refusal; anything else leaves the outcome open.

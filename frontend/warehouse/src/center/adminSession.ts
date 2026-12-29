@@ -8,8 +8,9 @@ import { LedgerError, type Fetch } from './ledgerApi';
 /**
  * `failed`: nobody knows who is signed in (no connection, or a server without the fields below).
  * `changed`: another admin signed in while the center ran.
+ * `refused`: the login is valid, but the ledger keeps refusing it (the servers disagree).
  */
-export type SessionStatus = 'checking' | 'ok' | 'signed-out' | 'failed' | 'changed';
+export type SessionStatus = 'checking' | 'ok' | 'signed-out' | 'failed' | 'changed' | 'refused';
 
 export interface Admin {
   id: number;
@@ -23,6 +24,8 @@ export interface SessionState {
 }
 
 const TIMEOUT_MS = 15_000;
+/** Refusals in a row of a valid login before the center stops asking by itself. */
+const MAX_REFUSALS = 3;
 /** Upper limit of ADMIN_SESSION_SECONDS on the server. */
 const MAX_SECONDS = 86_400;
 
@@ -31,6 +34,7 @@ const REFUSAL: Record<Exclude<SessionStatus, 'ok'>, string> = {
   'signed-out': '로그인이 만료되어 등록하지 않았어요. 로그인한 뒤 다시 시도하세요.',
   failed: '로그인 상태를 확인하지 못해 등록하지 않았어요. 잠시 후 다시 시도하세요.',
   changed: '다른 관리자로 로그인되어 있어 등록하지 않았어요.',
+  refused: '재고 서버가 로그인을 받아들이지 않아 등록하지 않았어요.',
 };
 
 export class AdminSession {
@@ -38,6 +42,8 @@ export class AdminSession {
   private pinned: number | null = null;
   /** The check that started last. Only its answer changes the screen and lets a change through. */
   private latest: Promise<SessionStatus> = Promise.resolve('checking');
+  /** Refusals since the last success, by path: one kind of read may work while another does not. */
+  private readonly refusals = new Map<string, number>();
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly fetcher: Fetch = (url, init) => fetch(url, init)) {}
@@ -70,9 +76,26 @@ export class AdminSession {
     if (status !== 'ok') throw new LedgerError(REFUSAL[status], false);
   }
 
-  /** The ledger refused the login: find out why, unless the center is covered already. */
-  refused(): void {
-    if (this.ok) void this.check();
+  /**
+   * The ledger refused the login: find out why, unless the center is covered already. A valid login makes
+   * the center read again, so it stops after a few times; then only the user (or coming back to the tab)
+   * tries again, once each time.
+   */
+  refused(path: string): void {
+    if (!this.ok) return;
+    const count = (this.refusals.get(path) ?? 0) + 1;
+    this.refusals.set(path, count);
+    if (count < MAX_REFUSALS) {
+      void this.check();
+      return;
+    }
+    console.warn(`[center] the ledger refused a valid login ${count} times: ${path}`);
+    this.latest = Promise.resolve('refused');
+    this.store.setState({ status: 'refused' });
+  }
+
+  accepted(path: string): void {
+    this.refusals.delete(path);
   }
 
   /** Another tab signed out. */

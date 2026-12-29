@@ -5,7 +5,7 @@ const reply = (status: number, body: unknown) => new Response(typeof body === 's
 
 function api(answer: () => Response | Promise<Response>, confirm = () => Promise.resolve()) {
   const calls: { url: string; init: RequestInit }[] = [];
-  const session = { confirm: vi.fn(confirm), refused: vi.fn() };
+  const session = { confirm: vi.fn(confirm), refused: vi.fn(), accepted: vi.fn() };
   return { calls, session, api: new LedgerApi(session, async (url, init) => (calls.push({ url, init }), answer())) };
 }
 const failure = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e as LedgerError);
@@ -42,6 +42,7 @@ describe('ledger API', () => {
   it('checks the login again when the ledger refuses it; nothing was registered', async () => {
     const expired = api(() => reply(401, { success: false, error: { message: '관리자 로그인이 필요합니다.' } }));
     expect(await failure(expired.api.receive('DC-01', []))).toMatchObject({ message: expect.stringContaining('로그인'), uncertain: false });
-    expect(expired.session.refused).toHaveBeenCalledOnce();
+    expect(expired.session.refused).toHaveBeenCalledExactlyOnceWith('/admin/inventory/receipts');
+    expect(expired.session.accepted).not.toHaveBeenCalled();
   });
 });
