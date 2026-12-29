@@ -1,6 +1,6 @@
 from secrets import token_urlsafe
 
-from common.admin_session import digest, find_admin
+from common.admin_session import digest
 from common.core.config import admin_session_seconds
 from common.core.permissions import AdminUnauthorized
 from common.member.service import Unauthorized
@@ -22,21 +22,6 @@ def _matches(row, password):
         return False
 
 
-def _data(admin, seconds):
-    # admin_id는 화면이 다시 로그인한 사람이 같은 관리자인지, expires_in은 언제 화면을 가릴지 판단하는 데 쓴다.
-    return {"admin_id": admin.admin_id, "name": admin.name, "expires_in": seconds}
-
-
-def session(engine, token):
-    admin = find_admin(engine, token)
-    if admin:
-        with engine.connect() as connection:
-            seconds = repository.remaining_seconds(connection, digest(token))
-        if seconds and seconds > 0:  # 두 조회 사이에 로그아웃했거나 만료됐을 수 있다.
-            return _data(admin, seconds)
-    raise AdminUnauthorized("관리자 로그인이 필요합니다.")
-
-
 def login(engine, old, body):
     seconds = admin_session_seconds()
     with engine.begin() as connection:
@@ -47,7 +32,7 @@ def login(engine, old, body):
                 token = token_urlsafe(32)
                 repository.start_session(connection, row.admin_id, digest(token), digest(old),
                                          seconds)
-                return token, _data(row, seconds)
+                return token, {"name": row.name}
             if row.failed_count + 1 >= MAX_FAILURES:
                 repository.lock(connection, row.admin_id, LOCK_SECONDS)
             else:

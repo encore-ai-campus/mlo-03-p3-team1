@@ -73,8 +73,7 @@ def is_logged_in(client):
 def test_login_session_and_logout(admin, engine):
     assert not is_logged_in(admin)
     response = login(admin, email="Admin@Example.com")
-    assert response.status_code == 200 and response.json()["data"] == {
-        "admin_id": 1, "name": "홍길동", "expires_in": 3600}
+    assert response.status_code == 200 and response.json()["data"] == {"name": "홍길동"}
     cookie = response.headers["set-cookie"].lower()
     for part in ("httponly", "secure", "samesite=strict", "path=/api/v1/admin", "max-age=3600"):
         assert part in cookie
@@ -82,7 +81,7 @@ def test_login_session_and_logout(admin, engine):
         saved = connection.scalar(text("SELECT token_hash FROM admin_sessions"))
     assert saved == digest(admin.cookies[ADMIN_COOKIE]) != admin.cookies[ADMIN_COOKIE]
     session = admin.get(f"{AUTH}/session")
-    assert session.json()["data"] == response.json()["data"] and session.headers["cache-control"] == "private, no-store"
+    assert session.json()["data"] == {"name": "홍길동"} and session.headers["cache-control"] == "private, no-store"
     old = admin.cookies[ADMIN_COOKIE]
     assert admin.post(f"{AUTH}/logout", headers=OURS).status_code == 200
     assert ADMIN_COOKIE not in admin.cookies
@@ -304,14 +303,3 @@ def test_deployed_login_check_refuses_other_hosts(monkeypatch, arguments):
     monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("계속 진행했다"))
     with pytest.raises(SystemExit, match="서버 주소 대신"):
         check_admin_login.main()
-
-
-def test_session_tells_who_and_how_long(admin, engine, clock):
-    # 이름이 같아도 번호로 구분하고, 확인할 때마다 남은 시간을 줄여서 알려 준다.
-    manage_admin.add(engine, "other@example.com", "홍길동", PASSWORD)
-    login(admin)
-    clock["now"] += 3599
-    assert admin.get(f"{AUTH}/session").json()["data"] == {"admin_id": 1, "name": "홍길동", "expires_in": 1}
-    clock["now"] += 1
-    assert not is_logged_in(admin)
-    assert login(admin, email="other@example.com").json()["data"]["admin_id"] == 2
