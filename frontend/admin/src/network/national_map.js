@@ -35,6 +35,11 @@ export function createNationalMap(host, onRender, onRegion, onError) {
   canvas.setAttribute('aria-label', '대한민국 3D 물류 지도')
   host.append(canvas)
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+  const styles = getComputedStyle(host)
+  const landColor = styles.getPropertyValue('--map-land').trim()
+  const hoverColor = styles.getPropertyValue('--map-hover').trim()
+  const boundaryColor = styles.getPropertyValue('--map-boundary').trim()
+  const routeColor = styles.getPropertyValue('--lime').trim()
 
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(37, 1, .1, 100)
@@ -48,11 +53,11 @@ export function createNationalMap(host, onRender, onRegion, onError) {
   const texture = new THREE.Texture()
   texture.colorSpace = THREE.SRGBColorSpace
   const side = createFuiMapSideGradientMaterial({
-    accent: '#81b5a0', sideMid: '#3a665a', sideBottom: '#162c31',
+    accent: boundaryColor, sideMid: '#6f9d70', sideBottom: '#487049',
   }, 1, depth, 0)
-  const edge = new THREE.LineBasicMaterial({ color: '#97c3ad' })
+  const edge = new THREE.LineBasicMaterial({ color: boundaryColor })
   const routeLines = new THREE.LineSegments(new THREE.BufferGeometry(),
-    new THREE.LineBasicMaterial({ color: '#d7ecad', transparent: true, opacity: .68 }))
+    new THREE.LineBasicMaterial({ color: routeColor, transparent: true, opacity: .8 }))
   scene.add(routeLines)
   const regions = korea.features.map(feature => {
     const polygons = feature.geometry.type === 'Polygon'
@@ -62,7 +67,7 @@ export function createNationalMap(host, onRender, onRegion, onError) {
     body.groups = body.groups.filter(group => group.materialIndex === 1)
     const top = new THREE.ShapeGeometry(shapes)
     top.translate(0, 0, depth)
-    const surface = new THREE.MeshBasicMaterial({ color: '#648a78' })
+    const surface = new THREE.MeshBasicMaterial({ color: landColor })
     const mesh = new THREE.Mesh(top, surface)
     mesh.userData.region = regionForFeature(feature)
     const outline = []
@@ -82,10 +87,19 @@ export function createNationalMap(host, onRender, onRegion, onError) {
   let disposed = false
   let width = 0
   let height = 0
-  let fitDistance = 14
+  let fitDistance = 16
   const image = new Image()
   image.onload = () => {
-    texture.image = image
+    // Match the translucent relief drawn by the regional canvas.
+    const relief = document.createElement('canvas')
+    relief.width = image.naturalWidth
+    relief.height = image.naturalHeight
+    const context = relief.getContext('2d')
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, relief.width, relief.height)
+    context.globalAlpha = .24
+    context.drawImage(image, 0, 0)
+    texture.image = relief
     texture.needsUpdate = true
     for (const { geometry, material } of regions) {
       const positions = geometry.attributes.position
@@ -109,7 +123,7 @@ export function createNationalMap(host, onRender, onRegion, onError) {
   }
 
   function reset() {
-    controls.target.set(0, 0, depth)
+    controls.target.set(0, -.4, depth)
     camera.position.set(0, -.48, .88).normalize().multiplyScalar(fitDistance).add(controls.target)
     controls.update()
     render()
@@ -118,19 +132,23 @@ export function createNationalMap(host, onRender, onRegion, onError) {
   const ray = new THREE.Raycaster()
   let start
   let hovered
-  function pick(event) {
-    const bounds = canvas.getBoundingClientRect()
-    ray.setFromCamera(new THREE.Vector2(
-      2 * (event.clientX - bounds.left) / bounds.width - 1,
-      1 - 2 * (event.clientY - bounds.top) / bounds.height,
-    ), camera)
+  function setRay([x, y]) {
+    ray.setFromCamera(new THREE.Vector2(2 * x / width - 1, 1 - 2 * y / height), camera)
+  }
+
+  function pick(point) {
+    setRay(point)
     return ray.intersectObjects(regions)[0]?.object
+  }
+  function pointer(event) {
+    const { left, top } = canvas.getBoundingClientRect()
+    return [event.clientX - left, event.clientY - top]
   }
   function highlight(mesh) {
     if (hovered === mesh) return
-    hovered?.material.color.set('#648a78')
+    hovered?.material.color.set(landColor)
     hovered = mesh
-    hovered?.material.color.set('#a7c9ac')
+    hovered?.material.color.set(hoverColor)
     render()
   }
 
@@ -140,12 +158,12 @@ export function createNationalMap(host, onRender, onRegion, onError) {
   })
   canvas.addEventListener('pointermove', event => {
     if (start && Math.hypot(event.clientX - start[0], event.clientY - start[1]) > 5) start = null
-    if (!event.buttons && event.pointerType === 'mouse') highlight(pick(event))
+    if (!event.buttons && event.pointerType === 'mouse') highlight(pick(pointer(event)))
   })
   canvas.addEventListener('pointerleave', () => highlight(null))
   canvas.addEventListener('pointercancel', () => { start = null })
   canvas.addEventListener('pointerup', event => {
-    const region = start && event.isPrimary && pick(event)?.userData.region
+    const region = start && event.isPrimary && pick(pointer(event))?.userData.region
     start = null
     if (region) onRegion(region)
   })
@@ -160,10 +178,13 @@ export function createNationalMap(host, onRender, onRegion, onError) {
       renderer.setSize(w, h)
       camera.setViewOffset(w, h, -panelEdge / 2, 0, w, h)
       const usableAspect = Math.max(.2, (w - panelEdge) / h)
-      fitDistance = Math.min(25, Math.max(14, 7 / usableAspect))
+      fitDistance = Math.min(25, Math.max(16, 7 / usableAspect))
       reset()
     },
     reset,
+    regionAt(point) {
+      return pick(point)?.userData.region
+    },
     setRoutes(trips) {
       const segments = []
       for (const trip of trips) {
@@ -176,12 +197,20 @@ export function createNationalMap(host, onRender, onRegion, onError) {
       routeLines.geometry = new THREE.BufferGeometry().setFromPoints(segments)
       render()
     },
-    zoom(factor) {
+    zoom(factor, point) {
       const offset = camera.position.clone().sub(controls.target)
-      const distance = THREE.MathUtils.clamp(offset.length() / factor, controls.minDistance, controls.maxDistance)
+      const previous = offset.length()
+      const distance = THREE.MathUtils.clamp(previous / factor, controls.minDistance, controls.maxDistance)
+      if (point && distance < previous) {
+        setRay(point)
+        const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -depth)
+        const anchor = ray.ray.intersectPlane(plane, new THREE.Vector3())
+        if (anchor) controls.target.lerp(anchor, 1 - distance / previous)
+      }
       camera.position.copy(controls.target).add(offset.setLength(distance))
       controls.update()
       render()
+      return fitDistance / distance
     },
     locate(place) {
       const projected = toMap(siteFor(place), depth + .02).project(camera)

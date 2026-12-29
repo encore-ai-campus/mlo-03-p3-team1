@@ -285,7 +285,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | --- | --- | --- | --- |
 | 로그인 | `/admin/login` | `LoginPage`, `LoginForm` (작업 중 만료되면 화면을 가리고 `LoginDialog`) | `POST /auth/login` |
 | 관리자 공통 | `/admin/*` | `AdminLayout` (로그인하지 않으면 `/admin/login`으로 이동, 탭으로 돌아올 때와 저장 직전에 계정 재확인, 확인하지 못하면 `VerifyDialog`) | `GET /auth/session`, `POST /auth/logout` |
-| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(전국 3D·2D 보기, 거점 상태 비율·적재율 도넛), `InventoryFilter`, `FacilityDialog` | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock` |
+| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(전국 3D·2D 보기, 휠 확대·축소로 거점 상세 진입·복귀, 거점 상태 비율·적재율 도넛), `InventoryFilter`, `FacilityDialog` | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock` |
 | 입출고 내역 / 재고 현황 | `/admin/network/movements`, `/admin/network/stock` | `NetworkPage`, `StockOverview` | 전국 물류 네트워크와 동일 (입출고 내역은 모의 데이터) |
 | 주문 관리 | `/admin/orders` | `OrdersPage` | `GET /orders`, `POST /orders/{order_id}/stage`, `POST /orders/{order_id}/claim` |
 | 문의 관리 | `/admin/inquiries` | `InquiriesPage` | `GET /inquiries`, `GET /inquiries/{inquiry_id}`, `POST /inquiries/{inquiry_id}/answer` |

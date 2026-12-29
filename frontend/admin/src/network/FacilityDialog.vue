@@ -7,7 +7,7 @@ import { request } from './warehouse'
 import { filterMovements, koreaDate, matchesProduct, movements, summarizeMovements } from './movements'
 
 const props = defineProps(['site','product','ledger'])
-const emit = defineEmits(['close'])
+const emit = defineEmits(['close', 'overview'])
 const dialog = ref()
 const tab = computed(() => props.ledger)
 const now = Date.now()
@@ -48,6 +48,11 @@ function period(days) {
   start.value = koreaDate(now,days-1)
   end.value = today
 }
+function zoomOut(event) {
+  if (props.ledger || event.deltaY <= 0 || event.ctrlKey) return
+  event.preventDefault()
+  emit('overview')
+}
 onMounted(() => dialog.value.showModal?.())
 watch([tab,search,start,end,kind], () => { page.value = 1 })
 watch([page,tab,search,start,end,kind], () => dialog.value?.querySelector('.ledger')?.scrollTo(0,0))
@@ -71,16 +76,17 @@ watch(() => [props.site.id,renewals.value], async ([id], _, cleanup) => {
 
 <template>
   <component :is="ledger ? 'section' : 'dialog'" ref="dialog" :class="ledger ? 'records' : 'facility-dialog'"
-    aria-labelledby="site-title" @close="emit('close')" @click.self="dialog.close?.()">
+    aria-labelledby="site-title" @close="emit('close')" @click.self="dialog.close?.()" @wheel.self="zoomOut">
     <div class="sheet">
       <RouterLink v-if="ledger" class="back" :to="{name:'network',params:{ledger:''},query:{facility:site.id}}">← 거점 상세로 돌아가기</RouterLink>
-      <div class="site-head">
+      <div class="site-head" @wheel="zoomOut">
         <div>
           <small>{{site.type}} · {{site.id}}</small>
           <h2 id="site-title">{{site.name}} <span :data-status="site.status">{{site.status}}</span></h2>
           <p v-if="site.address">{{site.address}}</p>
         </div>
         <div class="actions">
+          <button v-if="!ledger" class="overview" @click="emit('overview')">전국 보기</button>
           <RouterLink v-if="getFacility(site.id)" :to="{name:'analytics',query:{facility:site.id}}">거점 분석 ↗</RouterLink>
           <button v-if="!ledger" class="close" aria-label="거점 상세 닫기" autofocus @click="dialog.close()">×</button>
         </div>
@@ -162,12 +168,20 @@ watch(() => [props.site.id,renewals.value], async ([id], _, cleanup) => {
 <style scoped>
 .facility-dialog {width:min(1420px,97vw);max-width:none;height:min(1080px,96dvh);max-height:none;border:none;padding:0;border-radius:24px;color:#193223;box-shadow:0 20px 90px #19312344;overscroll-behavior:contain}
 .facility-dialog::backdrop {background:#13352766;backdrop-filter:blur(4px)}
+.facility-dialog[open] {animation:facility-enter 180ms ease-out}
+.facility-dialog[open]::backdrop {animation:facility-backdrop 180ms ease-out}
+@keyframes facility-enter {from {opacity:0;transform:translateY(8px) scale(.985)}}
+@keyframes facility-backdrop {from {opacity:0}}
+@media(prefers-reduced-motion:reduce) {
+  .facility-dialog[open],.facility-dialog[open]::backdrop {animation:none}
+}
 .sheet {padding:26px 32px;min-height:100%;overflow-wrap:anywhere}
 .site-head,.actions,.sections,.criteria,.totals,.pager,.utilization {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .site-head {justify-content:space-between;align-items:flex-start}
 .site-head h2 {font-size:26px;margin:6px 0}
 .site-head h2 span {display:inline-block;vertical-align:middle;background:#f2f6ee;padding:5px 10px;font-size:13px;border-radius:24px}
 .site-head a {color:#246c18;text-decoration:none;font-weight:700}
+.site-head .overview {color:#246c18;background:#edf3ea;border:0;border-radius:8px;padding:8px 12px;font-weight:700}
 .sheet .close {border:0;background:#edf3ea;font-size:23px;width:38px;height:38px;padding:0;border-radius:50%}
 .sheet p {margin:8px 0;color:#516552}
 .metrics {display:grid;grid-template-columns:repeat(6,1fr);background:#f3f8f0;border-radius:15px;margin:16px 0 10px;padding:18px 0}

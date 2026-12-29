@@ -15,7 +15,16 @@ const route = useRoute()
 const router = useRouter()
 const map = ref()
 const detailOpen = ref(Boolean(route.query.facility))
-watch(() => route.query.facility, id => { detailOpen.value = Boolean(id) })
+watch(() => [route.query.facility, route.query.area], ([id], [previousId, previousArea], cleanup) => {
+  detailOpen.value = false
+  if (!id) return
+  if (previousId || previousArea || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    detailOpen.value = true
+    return
+  }
+  const timer = setTimeout(() => { detailOpen.value = true }, 340)
+  cleanup(() => clearTimeout(timer))
+})
 const search = ref('')
 const type = ref('')
 const status = ref('')
@@ -92,13 +101,13 @@ const trips = computed(() => fleet.value.filter(t =>
   (!from.value || t.from.id === from.value) && (!to.value || t.to.id === to.value)))
 const alerts = computed(() => visible.value.filter(p => !['정상','미집계'].includes(p.status)))
 const list = ref()
-function clearFocus() {
+function clearFocus(refit = true) {
   focus.value = null
   from.value = to.value = ''
-  nextTick(() => map.value?.fit())
+  if (refit) nextTick(() => map.value?.fit())
 }
 function select(id) {
-  detailOpen.value = true
+  if (id && id === route.query.facility) detailOpen.value = true
   const place = findPlace(id)
   if (product.value && !product.value.quantities.has(id)) product.value = null
   if (type.value && place?.type !== type.value) type.value = ''
@@ -107,11 +116,11 @@ function select(id) {
   mode.value = '지도'
   if (list.value) list.value.scrollTop = 0
   tab.value = '거점'
-  if (focus.value || from.value || to.value || !id || id === region.value?.hub) clearFocus()
+  if (focus.value || from.value || to.value || !id || id === region.value?.hub) clearFocus(false)
   router.push({name:'network',query:id ? { facility:id } : {}})
 }
 function changeArea(area) {
-  clearFocus()
+  clearFocus(Boolean(area) && area === route.query.area)
   router.push({name:'network',query:area ? {area} : {}})
 }
 function resetFilters() {
@@ -174,10 +183,10 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
     <span v-if="unavailable" class="fallback" role="status">3D 주행을 사용할 수 없어 지도로 표시합니다.</span>
     <NetworkMap ref="map" :region="region" :places="visible" :selected="selected" :filtered="filtered" :quantities="product?.quantities"
       :trips="trips" :speed="speed" :focus="focus" @region="changeArea($event.hub)"
-      @select="select" @track="track"/>
+      @select="select" @track="track" @overview="changeArea()"/>
     <FacilityDialog v-if="detailOpen && selected" :key="selected.id" :site="selected"
       :product="product"
-      @close="detailOpen=false"/>
+      @close="detailOpen=false" @overview="changeArea()"/>
     <aside class="console">
       <div class="heading">
         <button v-if="region" class="return" @click="changeArea()">← 전국 보기</button>

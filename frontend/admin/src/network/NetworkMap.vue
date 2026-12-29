@@ -8,7 +8,7 @@ import { areaOf, palette, regionalStock } from './warehouse'
 import terrainUrl from './terrain.webp'
 
 const props = defineProps(['region', 'places', 'trips', 'selected', 'speed', 'focus', 'progress', 'filtered','quantities'])
-const emit = defineEmits(['select', 'region', 'track'])
+const emit = defineEmits(['select', 'region', 'track', 'overview'])
 const root = ref()
 const base = ref()
 const traffic = ref()
@@ -19,6 +19,7 @@ const nationalError = ref(false)
 const showNational3d = computed(() => nationalOverview.value && mode.value === '3d' && !nationalError.value)
 const cameraRevision = ref(0)
 let nationalMap
+let wheelLockedUntil = 0
 const view = shallowRef({ x:0, y:0, k:1 })
 const small = ref(false)
 const error = ref('')
@@ -96,8 +97,8 @@ function move(target, animate = true) {
 function center() {
   return [small.value ? width/2 : (width + panelEdge - 68)/2, height/2 - (small.value ? 8 : 0)]
 }
-function fit(animate = true) {
-  if (showNational3d.value) {
+function fit(animate = true, flatOverview = false) {
+  if (showNational3d.value && !flatOverview) {
     nationalMap?.reset()
     return
   }
@@ -106,14 +107,14 @@ function fit(animate = true) {
   minScale = Math.min(usable / Math.abs(national[1][0]-national[0][0]),
     (height-55) / Math.abs(national[1][1]-national[0][1]))
   const points = props.focus ? laneFor(props.focus).points
-    : props.region && props.places.length ? props.places.map(siteFor) : national
+    : !flatOverview && props.region && props.places.length ? props.places.map(siteFor) : national
   const xs = points.map(p => p[0])
   const ys = points.map(p => p[1])
   const dx = Math.max(...xs) - Math.min(...xs)
   const dy = Math.max(...ys) - Math.min(...ys)
   if (small.value) minScale = Math.min(minScale, Math.max(.12,(width/2-110)/450))
   const k = props.focus ? Math.min(26, (usable-20)/(dx+8), (height-100)/(dy+8))
-    : props.region ? Math.max(minScale, Math.min(usable/(dx+75),(height-96)/(dy+72))) : minScale
+    : !flatOverview && props.region ? Math.max(minScale, Math.min(usable/(dx+75),(height-96)/(dy+72))) : minScale
   move({ x:cx-(Math.min(...xs)+dx/2)*k, y:cy-(Math.min(...ys)+dy/2)*k, k }, animate)
 }
 function zoom(factor, point = center(), animate = true) {
@@ -125,6 +126,50 @@ function zoom(factor, point = center(), animate = true) {
   const next = Math.min(32, Math.max(minScale, k*factor))
   const [a,b] = point
   move({ x:a-(a-x)*next/k, y:b-(b-y)*next/k, k:next }, animate)
+}
+function wheel(event) {
+  if (!event.target.closest('canvas, .pin') || event.deltaY === 0) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (performance.now() < wheelLockedUntil) return
+  const point = local(event)
+  const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1)
+  const factor = Math.exp(-Math.max(-160, Math.min(160, delta)) * .0025)
+  if (props.region && !props.focus && props.progress == null && factor < 1 &&
+      view.value.k * factor <= minScale * 1.08) {
+    wheelLockedUntil = performance.now() + 480
+    emit('overview')
+    return
+  }
+  // Resolve the same visible marker that a click would select before moving the camera.
+  const target = nationalOverview.value && factor > 1 && wheelSite(event, point)
+  let magnification
+  if (showNational3d.value) magnification = nationalMap?.zoom(factor, point)
+  else {
+    zoom(factor, point, false)
+    magnification = view.value.k / minScale
+  }
+  if (target && magnification >= 1.6) {
+    wheelLockedUntil = performance.now() + 480
+    emit('select', target.id)
+  }
+}
+function wheelSite(event, point) {
+  const id = event.target.closest('.pin')?.dataset.site
+  if (id) return labels.value.find(place => place.id === id)
+  const region = showNational3d.value ? nationalMap?.regionAt(point) : hit(point)
+  let best = 34
+  let target = labels.value.find(place => place.id === region?.hub)
+  for (const place of labels.value) {
+    const position = locate(place)
+    if (position.visibility === 'hidden') continue
+    const distance = Math.hypot(parseFloat(position.left) - point[0], parseFloat(position.top) - point[1])
+    if (distance < best) {
+      best = distance
+      target = place
+    }
+  }
+  return target
 }
 function resize() {
   width = root.value.clientWidth
@@ -138,7 +183,7 @@ function resize() {
     canvas.height = height*ratio
   }
   if (showNational3d.value) nationalMap?.resize(width, height, panelEdge)
-  else fit(false)
+  fit(false, showNational3d.value)
 }
 
 function draw() {
@@ -160,11 +205,11 @@ function draw() {
   const detailed = tiles.draw(ctx,k)
   ctx.lineJoin = ctx.lineCap = 'round'
   for (const {path,region} of provinces) {
-    ctx.fillStyle = region === hover ? '#aef98177'
-      : props.region && props.region !== region ? '#fbfcf6ab' : detailed ? '#ffffff16' : '#e8f4d8ba'
+    ctx.fillStyle = region === hover ? mapHover
+      : props.region && props.region !== region ? '#fbfcf6ab' : detailed ? '#ffffff16' : mapLand + 'ba'
     ctx.fill(path)
     ctx.lineWidth = (props.region === region ? 1.5 : .8)/k
-    ctx.strokeStyle = props.region === region ? '#3d9329' : '#93b997'
+    ctx.strokeStyle = props.region === region ? '#3d9329' : mapBoundary
     ctx.stroke(path)
   }
   ctx.strokeStyle = '#c8b99d99'
@@ -360,7 +405,11 @@ function up(e) {
   const region = hit([a,b])
   if (region && region !== props.region) emit('region',region)
 }
-watch(() => props.region, () => { hover = null; fit() })
+watch(() => props.region, () => {
+  hover = null
+  wheelLockedUntil = Math.max(wheelLockedUntil, performance.now() + 320)
+  fit()
+})
 watch(() => props.progress, drawFleet)
 watch(() => props.focus, () => fit())
 watch(() => [props.places,props.trips,props.selected], () => {
@@ -380,28 +429,37 @@ watch(() => props.speed,setPlayback)
 watch(nationalOverview, () => {
   inspected.value = null
   hoveredSite.value = null
+  if (nationalOverview.value) drawFleet()
   setPlayback()
 })
 function onNationalError() {
   nationalError.value = true
 }
-function updateRenderer() {
+function disposeNationalMap() {
   nationalMap?.dispose()
   nationalMap = null
+}
+function updateRenderer() {
   if (showNational3d.value) {
     try {
-      nationalMap = createNationalMap(nationalHost.value, () => { cameraRevision.value++ },
+      nationalMap ??= createNationalMap(nationalHost.value, () => { cameraRevision.value++ },
         region => emit('region', region), onNationalError)
+      fit(false, true)
       nationalMap.setRoutes(shown())
+      nationalMap.resize(width, height, panelEdge)
     } catch (error) {
       console.error('National map WebGL initialization failed', error)
       onNationalError()
     }
-  }
-  resize()
+  } else if (nationalOverview.value) fit(false)
 }
 watch(showNational3d, updateRenderer, { flush: 'post' })
+let mapLand, mapHover, mapBoundary
 onMounted(() => {
+  const styles = getComputedStyle(root.value)
+  mapLand = styles.getPropertyValue('--map-land').trim() || '#e8f4d8'
+  mapHover = styles.getPropertyValue('--map-hover').trim() || '#bce99d'
+  mapBoundary = styles.getPropertyValue('--map-boundary').trim() || '#93b997'
   terrain.onload = draw
   terrain.onerror = () => { error.value = '지형 로드 실패 · 경계 지도 표시 중' }
   terrain.src = terrainUrl
@@ -412,13 +470,14 @@ onMounted(() => {
   }).catch(() => {
     if (!controller.signal.aborted) error.value = '도로 배경 로드 실패 · 운송 경로만 표시 중'
   })
+  resize()
   updateRenderer()
   observer = new ResizeObserver(resize)
   observer.observe(root.value)
   setPlayback()
 })
 onUnmounted(() => {
-  nationalMap?.dispose()
+  disposeNationalMap()
   tiles.dispose()
   controller.abort()
   terrain.onload = terrain.onerror = null
@@ -430,13 +489,15 @@ defineExpose({fit})
 </script>
 
 <template>
-  <div ref="root" class="atlas">
-    <div v-show="showNational3d" ref="nationalHost" class="national-stage" />
-    <canvas v-show="!showNational3d" ref="base" />
-    <canvas v-show="!showNational3d" ref="traffic" aria-label="물류 지도. 권역과 거점은 목록에서도 선택할 수 있습니다."
+  <div ref="root" class="atlas" @wheel.capture="wheel">
+    <canvas ref="base" />
+    <canvas ref="traffic" :aria-hidden="showNational3d" aria-label="물류 지도. 권역과 거점은 목록에서도 선택할 수 있습니다."
       @pointerdown="down" @pointermove="drag" @pointerup="up" @pointercancel="up"
-      @pointerleave="hover=null; inspected=null; hoveredSite=null; draw()" @wheel.prevent="zoom(Math.exp(-$event.deltaY*.0015),local($event),false)" />
-    <button v-for="p in labels" :key="p.id" :style="{...locate(p), '--state':palette[p.status], '--ring':ring(p)}" :aria-label="describe(p)"
+      @pointerleave="hover=null; inspected=null; hoveredSite=null; draw()" />
+    <Transition name="map-scope" @after-leave="disposeNationalMap">
+      <div v-show="showNational3d" ref="nationalHost" class="national-stage" />
+    </Transition>
+    <button v-for="p in labels" :key="p.id" :data-site="p.id" :style="{...locate(p), '--state':palette[p.status], '--ring':ring(p)}" :aria-label="describe(p)"
       :class="['pin',p.id,{donut:progress == null,detail:region || focus, chosen:p.id===selected?.id && region, store:p.id.startsWith('ST'), depot:!p.id.startsWith('DC')}]"
       @click="emit('select',p.id)">
       <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
@@ -535,12 +596,20 @@ canvas:active {cursor:grabbing}
 .nav-tools button {width:42px;height:42px;padding:0;background:white;border:1px solid #d3dfd4;font-size:22px;display:grid;place-items:center}
 .nav-tools button svg {margin:0}
 .atlas small {position:absolute;right:10px;bottom:50px;color:#8f2132;background:white}
-.national-stage {position:absolute;inset:0;background:radial-gradient(ellipse at 68% 48%,#27464a,#101f2a 76%)}
+.national-stage {position:absolute;inset:0;background:var(--map-water,#deeff0)}
+.map-scope-enter-active,.map-scope-leave-active {transition:opacity 320ms ease-out}
+.map-scope-leave-active {pointer-events:none}
+.map-scope-enter-from,.map-scope-leave-to {opacity:0}
+.atlas .pin {transition:opacity 120ms ease-out}
+.atlas:has(.map-scope-enter-active,.map-scope-leave-active) .pin {opacity:0;visibility:hidden;transition:none}
 .national-stage :deep(canvas) {display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .national-stage :deep(canvas:active) {cursor:grabbing}
 .view-switch {display:grid;gap:4px;margin-bottom:10px}
 .nav-tools .view-switch button {font-size:13px;font-weight:800}
-.nav-tools .view-switch button[aria-pressed="true"] {background:#21463a;color:#fff}
+.nav-tools .view-switch button[aria-pressed="true"] {background:var(--lime);color:#13330c}
+@media(prefers-reduced-motion:reduce) {
+  .map-scope-enter-active,.map-scope-leave-active,.atlas .pin {transition:none}
+}
 .atlas .pin.donut {width:56px;height:56px}
 .atlas .pin.donut.detail {--gap:64px}
 .donut span::before {width:max(0px,calc(var(--gap,70px) - 56px))}
