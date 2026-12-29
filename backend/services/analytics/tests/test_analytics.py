@@ -5,6 +5,7 @@ import pytest
 
 from app.main import app
 from common.core.exceptions import InvalidRequestException
+from common.core.permissions import require_admin
 from services.analytics.api.admin import get_analytics_service
 from services.analytics.repositories import analytics_repository as repository
 from services.analytics.schemas.admin import AnalyticsFilter
@@ -22,6 +23,12 @@ FETCHERS = [
     "fetch_daily_stockouts",
     "fetch_facility_directory",
 ]
+
+
+@pytest.fixture(autouse=True)
+def logged_in_admin(client):
+    # 로그인 검사는 tests/admin/test_auth.py에서 확인한다.
+    app.dependency_overrides[require_admin] = lambda: None
 
 
 @pytest.fixture

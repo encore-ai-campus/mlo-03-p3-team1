@@ -13,8 +13,10 @@ class Settings:
     db_password: str
     # 주문 접수 후 이 간격(초)마다 주문 단계를 한 단계씩 자동 진행한다. 0이면 자동 진행하지 않는다.
     order_stage_interval_seconds: int
-    # 관리자 인증 구현 전 임시 보호용 토큰이다. 비어 있으면 관리자 주문 API를 거부한다.
+    # 관리자 로그인으로 전환하는 동안만 함께 허용하는 토큰이다. 비어 있으면 로그인만 허용한다.
     admin_api_token: str
+    # 관리자 로그인 유지 시간(초). 사용 중이어도 연장하지 않는다.
+    admin_session_seconds: int
     kafka_bootstrap_servers: str
 
 
@@ -29,5 +31,6 @@ def get_settings() -> Settings:
         db_password=os.getenv("DB_PASSWORD", ""),
         order_stage_interval_seconds=max(0, int(os.getenv("ORDER_STAGE_INTERVAL_SECONDS", "1800"))),
         admin_api_token=os.getenv("ADMIN_API_TOKEN", ""),
+        admin_session_seconds=max(60, int(os.getenv("ADMIN_SESSION_SECONDS") or 3600)),
         kafka_bootstrap_servers=os.getenv("KAFKA_BOOTSTRAP_SERVERS", "").strip(),
     )

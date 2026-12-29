@@ -11,6 +11,9 @@ from app.main import app
 # API를 추가·변경·삭제하거나 담당 서비스를 바꿀 때 함께 고칩니다.
 EXPECTED = {
     "user": """
+        POST /api/v1/admin/auth/login
+        POST /api/v1/admin/auth/logout
+        GET /api/v1/admin/auth/session
         POST /api/v1/user/auth/login
         POST /api/v1/user/auth/logout
         POST /api/v1/user/auth/password
@@ -99,7 +102,7 @@ def test_service_app_has_only_its_apis(name):
 
 def test_combined_app_has_every_api_once():
     names = [api for name in EXPECTED for api in expected(name)]
-    assert len(names) == len(set(names)) == 57
+    assert len(names) == len(set(names)) == 60
     assert operations(app) == set(names) | {"GET /health"}
 
 

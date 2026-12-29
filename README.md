@@ -351,9 +351,22 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 - **회원 정보**: 프로필과 `revision`, 주문, 장바구니, 찜, 배송지, 관심 매장, 재입고 알림, 리뷰, 문의, 활동 내역을 포함합니다.
 
-**관리자 · 거점별 재고 — `/api/v1/admin/warehouses`**
+**관리자 공통 인증 — `/api/v1/admin`**
 
-인증: `/locations`를 제외하고 `Authorization: Bearer {WAREHOUSE_ADMIN_KEY}` 헤더가 필요합니다. (불일치 401)
+- 관리자 로그인으로 발급되는 `omni_admin_session` 쿠키가 필요하며, 없거나 만료되면 401을 반환합니다. 고객 로그인과는 별개입니다.
+- 쿠키로 인증하는 POST 요청은 `X-Omni-Request: 1` 헤더도 필요합니다. (없으면 400)
+- 관리자 화면을 로그인 방식으로 바꿀 때까지 기존 키도 허용합니다. 거점별 재고는 `Authorization: Bearer {WAREHOUSE_ADMIN_KEY}`, 나머지는 `X-Admin-Token: {ADMIN_API_TOKEN}`입니다.
+- `GET /warehouses/locations`만 인증 없이 열려 있습니다. 관리자 첫 화면을 바꾼 뒤 막을 예정입니다.
+
+**관리자 · 로그인 — `/api/v1/admin/auth`**
+
+| 메서드 | 경로 | 설명 | 주요 요청 |
+| --- | --- | --- | --- |
+| POST | `/login` | 로그인, 세션 쿠키 발급 (기본 1시간, 연장 없음). 실패 401, 5번 틀리면 15분 잠금 | `email`, `password` |
+| GET | `/session` | 로그인한 관리자 `name` 조회 (로그인하지 않았으면 401) | - |
+| POST | `/logout` | 로그아웃, 쿠키 삭제 | - |
+
+**관리자 · 거점별 재고 — `/api/v1/admin/warehouses`**
 
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |
@@ -364,8 +377,6 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | GET | `/{warehouse_id}/stock` | 거점의 상품별 재고 | `warehouse_id` |
 
 **관리자 · 주문 관리 — `/api/v1/admin/orders`**
-
-인증: `X-Admin-Token` 헤더에 `ADMIN_API_TOKEN` 값이 필요합니다. (불일치 401, 서버 미설정 503) 문의 관리·재고 관리도 같습니다.
 
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |
@@ -383,7 +394,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 **관리자 · 상품 등록 — `/api/v1/admin/products`**
 
-세 API 모두 `X-Admin-Token` 인증이 필요합니다. [Kafka 설정과 재발행 방법](backend/README.md#관리자-상품-등록)을 참고하세요.
+[Kafka 설정과 재발행 방법](backend/README.md#관리자-상품-등록)을 참고하세요.
 
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |
@@ -401,8 +412,6 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | GET | `/movements` | 재고 이동 이력, 최근순 | `warehouse_id`, `product_id`, `reason`, `order_id`, `limit`, `offset` (모두 선택) |
 
 **관리자 · 물류 네트워크 — `/api/v1/admin/logistics-network`**
-
-> ⚠️ 물류 네트워크·데이터 분석 API에는 아직 권한 검증이 없습니다.
 
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |

@@ -40,7 +40,7 @@ Chrome에서 localhost로 접속해 같은 출처의 /api/v1/user 요청을 사�
 수동 진행: GET /api/v1/admin/orders?stage=&limit=&offset= 로 주문을 조회하고,
 POST /api/v1/admin/orders/{order_id}/stage 에 {"expected_stage": 현재 단계}를 보내 한 단계 올립니다.
 현재 단계가 다르거나 클레임·완료 주문이면 409, 없는 주문은 404입니다. 관리자 화면 /admin/orders에서도 처리합니다.
-관리자 인증 구현 전까지 X-Admin-Token 헤더를 ADMIN_API_TOKEN 값과 비교합니다. 값이 비어 있으면 503으로 거부합니다.
+관리자 로그인이 필요합니다. 화면을 로그인 방식으로 바꿀 때까지는 X-Admin-Token 헤더(ADMIN_API_TOKEN 값)도 허용합니다. 없거나 다르면 401입니다.
 운영 서버의 관리자 사이트 Nginx는 /api/ 요청을 막고 있어, 배포 환경에서 화면을 쓰려면 프록시 설정 검토가 필요합니다.
 
 ## 재고 차감과 모의 결제

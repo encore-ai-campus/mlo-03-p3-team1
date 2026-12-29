@@ -1,0 +1,45 @@
+from secrets import token_urlsafe
+
+from common.admin_session import digest
+from common.core.config import get_settings
+from common.core.permissions import AdminUnauthorized
+from common.member.service import Unauthorized
+
+from ..repositories import admin_repository as repository
+from .member_service import verify
+
+MAX_FAILURES = 5
+LOCK_SECONDS = 15 * 60
+# 계정이 없거나 잠겼거나 사용 중지됐을 때도 같은 문구를 써서, 어떤 이메일이 관리자인지 드러내지 않는다.
+LOGIN_FAILED = "이메일 또는 비밀번호를 확인해 주세요. 5번 틀리면 15분 동안 로그인할 수 없습니다."
+
+
+def _matches(row, password):
+    try:
+        verify(row, password)  # 계정이 없어도 해시를 계산해 응답 시간 차이를 줄인다.
+        return True
+    except Unauthorized:
+        return False
+
+
+def login(engine, old, body):
+    with engine.begin() as connection:
+        row = repository.find_for_login(connection, str(body.email).lower())
+        matched = _matches(row, body.password)
+        if row and row.is_active and not row.locked:
+            if matched:
+                token = token_urlsafe(32)
+                repository.start_session(connection, row.admin_id, digest(token), digest(old),
+                                         get_settings().admin_session_seconds)
+                return token, {"name": row.name}
+            if row.failed_count + 1 >= MAX_FAILURES:
+                repository.lock(connection, row.admin_id, LOCK_SECONDS)
+            else:
+                repository.save_failure(connection, row.admin_id, row.failed_count + 1)
+    # 트랜잭션 안에서 예외를 내면 실패 횟수까지 취소되므로, 저장이 끝난 뒤에 거절한다.
+    raise AdminUnauthorized(LOGIN_FAILED)
+
+
+def logout(engine, token):
+    with engine.begin() as connection:
+        repository.end_session(connection, digest(token))
