@@ -59,7 +59,6 @@ def read_cdc_product(pid):
             "reviews": (row.get("review_count") or 0) + reviews,
             "reviews_capped": bool(row.get("review_count_capped")),
             "detail_image_urls": row.get("detail_image_urls", []),
-            "disclosure": None,
         }
     except (PyMongoError, ValueError, KeyError) as exc:
         raise SnapshotUnavailable("Unable to read product details from MongoDB.") from exc

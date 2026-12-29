@@ -31,6 +31,20 @@ DISCLOSURE_FIELDS = (
 PRODUCT_KEYS = ("category", "name", "brand", "list", "price", "image", "flags", "rating")
 
 
+def read_disclosure(connection, pid):
+    row = connection.execute(text(f"""
+        SELECT {", ".join(DISCLOSURE_FIELDS)}, origin
+        FROM product_disclosures WHERE product_id=:pid
+    """), {"pid": pid}).mappings().one_or_none()
+    if row is None:
+        return None
+    return _public_disclosure(row, row["origin"])
+
+
+def _public_disclosure(fields, origin):
+    return {**{key: fields.get(key) for key in DISCLOSURE_FIELDS}, "is_example": origin != "ADMIN"}
+
+
 def read_stats(connection, pid, detail=None):
     # detail은 MongoDB에서 읽은 상품과 고시다. 읽지 못한 값은 원본으로 채운다.
     # 가격은 결제 금액과 어긋나지 않도록 항상 원본을 쓴다.
@@ -62,13 +76,8 @@ def _disclosure(connection, pid, copy, exists, origin, updated):
         return None
     # 복제본이 원본과 같은 버전일 때만 쓴다. 내용과 예시 여부가 서로 다른 버전에서 섞이지 않게 한다.
     if copy and copy["origin"] == origin and copy["updated"] == int(updated):
-        fields = copy["fields"]
-    else:
-        fields = connection.execute(text(f"""
-            SELECT {", ".join(DISCLOSURE_FIELDS)} FROM product_disclosures WHERE product_id=:pid
-        """), {"pid": pid}).mappings().one()
-    # 관리자가 직접 입력한 고시가 아니면 쇼핑몰에서 예시 안내를 붙인다.
-    return {**fields, "is_example": origin != "ADMIN"}
+        return _public_disclosure(copy["fields"], origin)
+    return read_disclosure(connection, pid)
 
 
 def mask_author(email):

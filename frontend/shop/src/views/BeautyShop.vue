@@ -900,7 +900,6 @@ watch(stockView,view=>{
         </div>
         <section v-if="disclosureState === 'ready' && detailImages.length" class="productDetailImages">
           <h3>상품 상세 이미지</h3>
-          <p>예시 이미지</p>
           <img v-for="(src, index) in detailImages" :key="src" :src="src" style="display: block; width: 100%; height: auto"
             :alt="`${current.name} 상세 이미지 ${index + 1}`" loading="lazy" decoding="async" />
         </section>

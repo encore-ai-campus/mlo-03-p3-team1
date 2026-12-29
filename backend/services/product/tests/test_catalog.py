@@ -165,12 +165,27 @@ def cdc(monkeypatch):
 DETAIL_URL = "/api/v1/user/products/101/stats"
 
 
-def test_cdc_product_reads_price_and_stored_urls_without_sql(client, cdc):
+@pytest.mark.parametrize("origin", [None, "GENERATED", "ADMIN"])
+def test_cdc_product_reads_price_and_urls_from_mongo_and_disclosure_from_sql(client, cdc, catalog_engine, origin):
+    app.dependency_overrides[get_db_engine] = lambda: catalog_engine
+    if origin is not None:
+        with catalog_engine.begin() as connection:
+            connection.execute(text("""
+                INSERT INTO product_disclosures (product_id, ingredients, origin)
+                VALUES (101, '정제수, 글리세린', :origin), (999, '다른 상품', 'ADMIN')
+            """), {"origin": origin})
+
     data = client.get(DETAIL_URL).json()["data"]
     assert data["product"]["id"] == 101
     assert (data["product"]["name"], data["product"]["price"], data["product"]["rating"]) == ("CDC product", 15000, 93)
     assert data["detail_image_urls"] == ["/product-detail-images/example.png"]
     assert data["reviews"] == 14 and data["reviews_capped"] is True
+    if origin is None:
+        assert data["disclosure"] is None
+    else:
+        assert data["disclosure"]["ingredients"] == "정제수, 글리세린"
+        assert data["disclosure"]["is_example"] is (origin == "GENERATED")
+        assert "origin" not in data["disclosure"]
     cdc["product_cdc"].find_one.assert_called_once_with({"_id": {"product_id": 101}})
     cdc["reviews_cdc"].count_documents.assert_called_once_with({"_id.product_id": 101})
 

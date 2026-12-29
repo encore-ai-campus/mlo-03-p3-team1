@@ -1,4 +1,4 @@
-from ..repositories.catalog_repository import read_catalog, read_questions, read_reviews, read_stats
+from ..repositories.catalog_repository import read_catalog, read_disclosure, read_questions, read_reviews, read_stats
 from ..repositories.mongo_product_repository import cdc_configured, read_cdc_product, read_cdc_questions, read_cdc_reviews
 
 
@@ -9,7 +9,14 @@ def load_catalog(engine, detail=False):
 
 def load_stats(engine, pid):
     if cdc_configured():
-        return read_cdc_product(pid) if 0 < pid < 2**63 else None
+        if not 0 < pid < 2**63:
+            return None
+        result = read_cdc_product(pid)
+        if result is None:
+            return None
+        with engine.begin() as connection:
+            result["disclosure"] = read_disclosure(connection, pid)
+        return result
     with engine.begin() as connection:
         return read_stats(connection, pid)
 

@@ -258,7 +258,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 공통 (찜·장바구니 변경) | - | `BeautyShop` | 로그인 시 `POST /auth/preferences`, 비로그인 시 브라우저에 저장 |
 | 홈 | `/` | `BeautyShop` | 공통 API만 사용 |
 | 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 메인 상품 검색어 입력 시 `GET /search/storefront/products` |
-| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products`로 카탈로그를 불러온 후 `GET /products/{pid}/stats`의 `detail_image_urls`로 MinIO 예시 이미지를 표시한다. 리뷰·공개 Q&A는 각각 `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`로, 매장 재고는 `GET /store-stock/stores/{store_code}`로 조회한다. 리뷰 작성 권한은 주문 내역과 `GET /auth/session`으로 확인한다. |
+| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products`로 카탈로그를 조회하고 `GET /products/{pid}/stats`의 `detail_image_urls`와 `disclosure`로 상세 이미지와 등록된 고시를 표시한다. 리뷰·공개 Q&A는 각각 `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`로, 매장 재고는 `GET /store-stock/stores/{store_code}`로 조회한다. 예시 질문은 제목의 접두어와 작성자 표시를 생략한다. 리뷰 작성 권한은 주문 내역과 `GET /auth/session`으로 확인한다. |
 | 브랜드관, 최근 본 상품 | `/?page={화면명}` | `BeautyShop` | 공통 API만 사용 |
 | 랭킹, 신상품, 세일, 뷰티 추천 | - | `BeautyShop` | 임시 비활성화 (`catalog.js`의 `pausedMenus`) |
 | 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products` |
@@ -326,7 +326,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | --- | --- | :---: | --- | --- | --- |
 | GET | `/products` | | 상품 카탈로그 전체 조회 | `detail`(기존 호출 호환용) | `categories`, `products`, `links` |
 | GET | `/products/stock` | | 상품별 최신 온라인 재고(중앙·지역 물류센터 재고 합계) 조회 | `ids` (쉼표로 구분, 최대 100개) | 상품 ID별 수량 |
-| GET | `/products/{pid}/stats` | | 상품 상세·리뷰 집계 조회 | `pid` | MongoDB 설정 시 `product_cdc`의 `product`, `detail_image_urls`, `reviews_capped`와 `reviews_cdc`를 합산한 `reviews` 반환. 미등록 시 `data: null`, MongoDB 오류 시 503. SQL 전용 환경은 `likes`, `stock`, `disclosure` 포함 |
+| GET | `/products/{pid}/stats` | | 상품 상세·리뷰 집계 조회 | `pid` | MongoDB 설정 시 `product_cdc`의 `product`, `detail_image_urls`, `reviews_capped`, `reviews_cdc`를 합산한 `reviews`, MariaDB의 `disclosure` 반환. 상품이 없으면 `data: null`, 고시가 없으면 `disclosure: null`, MongoDB 오류 시 503. SQL 전용 환경은 `likes`, `stock`도 포함 |
 | GET | `/products/{pid}/reviews` | | 상품 리뷰 목록 (CDC 문서 최신순, 동일 시각은 리뷰 번호 내림차순) | `limit`(1~50, 기본 10), `offset` | 열람 가능한 리뷰 수 `total`, 해당 리뷰 평점 `average`, 현재 페이지 `items` |
 | GET | `/products/{pid}/questions` | | 공개 상품 Q&A 목록 (MongoDB 설정 시 `product_questions_cdc`, 공개 문의 뒤에 예시 표시) | `limit`(1~50, 기본 10), `offset` | `total`, `items` (회원 작성자 마스킹, 예시의 `id`는 음수) |
 | GET | `/search/products` | | 매장 재고·상품 Q&A 등 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` (MariaDB) |
