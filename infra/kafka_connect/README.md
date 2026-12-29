@@ -5,7 +5,6 @@ Kafka-01의 `omni_kafka_connect.service`가 `/opt/kafka/config/connect-distribut
 | MariaDB Source | Kafka 토픽 | 같은 Worker에서 실행되는 Sink | MongoDB |
 | --- | --- | --- | --- |
 | `product-connector` · `umni.products` | `product_cdc` | `product_cdc_mongodb_sink` | `umni.product_cdc` |
-| `product-connector` · `umni.reviews` | `reviews_cdc` | `reviews_cdc_mongodb_sink` | `umni.reviews_cdc` |
 
 상품 Source와 Sink의 키·값 변환기는 Connector별로 `JsonConverter`, `schemas.enable=true`를 지정한다. Worker 공통값은 그대로 둔다. 상품 Sink의 소비자 그룹은 `connect-product_cdc_mongodb_sink`다. 이 그룹의 파티션별 커밋 위치는 Source의 MariaDB binlog 위치와 별도로 관리한다.
 
