@@ -73,7 +73,8 @@ def is_logged_in(client):
 def test_login_session_and_logout(admin, engine):
     assert not is_logged_in(admin)
     response = login(admin, email="Admin@Example.com")
-    assert response.status_code == 200 and response.json()["data"] == {"name": "홍길동"}
+    assert response.status_code == 200 and response.json()["data"] == {
+        "admin_id": 1, "name": "홍길동", "expires_in": 3600}
     cookie = response.headers["set-cookie"].lower()
     for part in ("httponly", "secure", "samesite=strict", "path=/api/v1/admin", "max-age=3600"):
         assert part in cookie
@@ -81,7 +82,7 @@ def test_login_session_and_logout(admin, engine):
         saved = connection.scalar(text("SELECT token_hash FROM admin_sessions"))
     assert saved == digest(admin.cookies[ADMIN_COOKIE]) != admin.cookies[ADMIN_COOKIE]
     session = admin.get(f"{AUTH}/session")
-    assert session.json()["data"] == {"name": "홍길동"} and session.headers["cache-control"] == "private, no-store"
+    assert session.json()["data"] == response.json()["data"] and session.headers["cache-control"] == "private, no-store"
     old = admin.cookies[ADMIN_COOKIE]
     assert admin.post(f"{AUTH}/logout", headers=OURS).status_code == 200
     assert ADMIN_COOKIE not in admin.cookies
@@ -269,17 +270,21 @@ def test_settings_check(monkeypatch, engine):
         check_settings.main()
 
 
-def check_login(broken=None, password=PASSWORD):
-    """확인 도구를 통합 앱에 연결해 실행한다. broken 주소는 로그인을 인식하지 못하는 것처럼 응답한다."""
+def check_login(broken=None, password=PASSWORD, old=None):
+    """확인 도구를 통합 앱에 연결해 실행한다. broken 주소는 로그인을 인식하지 못하고,
+    old 주소는 관리자 번호와 남은 시간을 모르는 이전 버전처럼 응답한다."""
     lines, logins = [], []
 
     def send(method, url, token="", body=None):
         logins.append(url) if url.endswith("/login") else None
         if broken and broken in url and token:
-            return 401, ""
+            return 401, "", None
         with TestClient(app, base_url="https://testserver", cookies={ADMIN_COOKIE: token}) as client:
             response = client.request(method, "/" + url.split("/", 3)[3], json=body, headers=OURS)
-            return response.status_code, response.cookies.get(ADMIN_COOKIE, "")
+            data = response.json().get("data")
+            if old and old in url and data:
+                data = {"name": data["name"]}
+            return response.status_code, response.cookies.get(ADMIN_COOKIE, ""), data
 
     passed = check_admin_login.check([0, 10000], EMAIL, password, send, lines.append)
     return passed, [line for line in lines if line.startswith("실패")], logins
@@ -289,6 +294,8 @@ def test_deployed_login_check(engine):
     assert check_login() == (True, [], [f"http://127.0.0.1:{p}{AUTH}/login" for p in (8002, 8000, 18002, 18000)])
     passed, failures, _ = check_login(broken=":18004")
     assert not passed and failures and all(" 18004 " in line for line in failures)
+    passed, failures, _ = check_login(old=":18002")
+    assert not passed and failures and all(" 18002 " in line and "없음" in line for line in failures)
     # 비밀번호가 틀리면 계정이 잠기지 않게 한 번만 시도한다.
     passed, _, logins = check_login(password="wrong-Password!")
     assert not passed and len(logins) == 1
@@ -303,3 +310,14 @@ def test_deployed_login_check_refuses_other_hosts(monkeypatch, arguments):
     monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("계속 진행했다"))
     with pytest.raises(SystemExit, match="서버 주소 대신"):
         check_admin_login.main()
+
+
+def test_session_tells_who_and_how_long(admin, engine, clock):
+    # 이름이 같아도 번호로 구분하고, 확인할 때마다 남은 시간을 줄여서 알려 준다.
+    manage_admin.add(engine, "other@example.com", "홍길동", PASSWORD)
+    login(admin)
+    clock["now"] += 3599
+    assert admin.get(f"{AUTH}/session").json()["data"] == {"admin_id": 1, "name": "홍길동", "expires_in": 1}
+    clock["now"] += 1
+    assert not is_logged_in(admin)
+    assert login(admin, email="other@example.com").json()["data"]["admin_id"] == 2
