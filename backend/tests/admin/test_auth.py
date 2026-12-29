@@ -281,16 +281,25 @@ def check_login(broken=None, password=PASSWORD):
             response = client.request(method, "/" + url.split("/", 3)[3], json=body, headers=OURS)
             return response.status_code, response.cookies.get(ADMIN_COOKIE, "")
 
-    passed = check_admin_login.check(["a", "b"], EMAIL, password, send, lines.append)
+    passed = check_admin_login.check([0, 10000], EMAIL, password, send, lines.append)
     return passed, [line for line in lines if line.startswith("실패")], logins
 
 
 def test_deployed_login_check(engine):
-    assert check_login() == (True, [], [f"http://{s}:{p}{AUTH}/login" for s in "ab" for p in (8002, 8000)])
-    passed, failures, _ = check_login(broken="b:8004")
-    assert not passed and failures and all("b:8004" in line for line in failures)
+    assert check_login() == (True, [], [f"http://127.0.0.1:{p}{AUTH}/login" for p in (8002, 8000, 18002, 18000)])
+    passed, failures, _ = check_login(broken=":18004")
+    assert not passed and failures and all(" 18004 " in line for line in failures)
     # 비밀번호가 틀리면 계정이 잠기지 않게 한 번만 시도한다.
     passed, _, logins = check_login(password="wrong-Password!")
     assert not passed and len(logins) == 1
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT COUNT(*) FROM admin_sessions")) == 0
+
+
+@pytest.mark.parametrize("arguments", [[], ["192.168.0.128"], ["0", "http://example.com"], ["-1"]])
+def test_deployed_login_check_refuses_other_hosts(monkeypatch, arguments):
+    # 비밀번호를 묻기 전에 멈춘다.
+    monkeypatch.setattr("sys.argv", ["check_admin_login", *arguments])
+    monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("계속 진행했다"))
+    with pytest.raises(SystemExit, match="서버 주소 대신"):
+        check_admin_login.main()
