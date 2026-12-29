@@ -2,9 +2,9 @@
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy import Engine
 
-from common.admin_session import ADMIN_COOKIE, find_admin
+from common.admin_session import ADMIN_COOKIE
 from common.core.config import admin_session_seconds
-from common.core.permissions import AdminUnauthorized, admin_cookie
+from common.core.permissions import admin_cookie
 from common.database.dependencies import get_db_engine
 from common.member.http import MemberRoute
 from common.response import ok
@@ -27,10 +27,7 @@ def admin_login(body: LoginRequest, response: Response, old: str = Depends(admin
 
 @router.get("/session")
 def admin_session(token: str = Depends(admin_cookie), engine: Engine = Depends(get_db_engine)):
-    admin = find_admin(engine, token)
-    if not admin:
-        raise AdminUnauthorized("관리자 로그인이 필요합니다.")
-    return ok({"name": admin.name})
+    return ok(service.session(engine, token))
 
 
 @router.post("/logout")

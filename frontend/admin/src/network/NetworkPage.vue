@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { admin } from '../shared/admin_api'
+import { renewals } from '../shared/admin_api'
 import { format } from '../shared/simulation'
 import NetworkMap from './NetworkMap.vue'
 import DriveView from './DriveView.vue'
@@ -27,6 +27,8 @@ const product = shallowRef(null)
 const loading = ref(false)
 const connected = ref(false)
 const error = ref('')
+// 마지막으로 재고를 정상 조회한 시각
+const checkedAt = ref('')
 let controller
 async function loadNetwork() {
   controller?.abort()
@@ -39,18 +41,20 @@ async function loadNetwork() {
     if (signal.aborted) return
     network.value = networkData(rows)
     connected.value = true
+    checkedAt.value = new Date().toLocaleTimeString('ko-KR')
     focus.value = null
     from.value = to.value = ''
     product.value = null
   } catch (e) {
-    if (!signal.aborted) error.value = connected.value ? e.message : '재고 조회 실패 · 기존 모의 지도 표시 중'
+    if (!signal.aborted) error.value = connected.value
+      ? `최신 재고를 확인하지 못했습니다. 지금 수량은 ${checkedAt.value}에 조회한 값입니다.` : '재고 조회 실패 · 기존 모의 지도 표시 중'
   } finally {
     if (!signal.aborted) loading.value = false
   }
 }
 onMounted(loadNetwork)
 // 만료된 뒤 다시 로그인하면 재고를 새로 받는다.
-watch(admin, loadNetwork)
+watch(renewals, loadNetwork)
 onUnmounted(() => controller?.abort())
 const from = ref('')
 const to = ref('')
@@ -187,7 +191,7 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
         </div>
         <InventoryFilter v-model="product"/>
         <p v-if="loading" role="status">거점 불러오는 중…</p>
-        <p v-if="error" role="alert">{{error}} <button v-if="!connected" @click="loadNetwork()">재시도</button></p>
+        <p v-if="error" role="alert">{{error}} <button :disabled="loading" @click="loadNetwork()">재시도</button></p>
         <div class="site-filters">
           <select :value="region?.hub ?? ''" aria-label="지역" @change="changeArea($event.target.value)">
             <option value="">전국</option>

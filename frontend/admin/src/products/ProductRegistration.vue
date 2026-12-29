@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { accessError, loadOptions, options, registerProduct, republish } from './product_api'
+import { ALREADY_SAVED, UNANSWERED, accessError, loadOptions, noAnswer, options, registerProduct, republish } from './product_api'
 import { disclosureFields, emptyDisclosure } from './disclosure_fields'
 import { inputError, serverErrors } from './form_errors'
 
@@ -16,6 +16,8 @@ const form = ref(emptyForm())
 const busy = ref(false)
 const error = ref('')
 const result = ref(null)
+// 등록 요청을 보냈지만 결과를 받지 못한 상품 코드
+const unanswered = ref('')
 const formEl = ref(null)
 const errors = ref({})
 const invalidPrice = computed(() => form.value.list_price !== '' && form.value.sale_price > form.value.list_price)
@@ -68,8 +70,11 @@ async function submit() {
     result.value = result.value ? await republish(result.value.product_id) : await registerProduct(form.value)
   } catch (e) {
     rejected = e.status === 422 ? serverErrors(e.details) : null
+    const code = form.value.source_goods_no
+    if (!result.value && noAnswer(e)) unanswered.value = code
     error.value = e.status === 422 ? '입력한 값과 이미지 주소, 상품정보제공고시를 확인해 주세요.'
-      : e.status ? e.message : '서버 응답을 확인하지 못했습니다. 상품 코드를 유지한 채 다시 시도해 주세요.'
+      : noAnswer(e) ? UNANSWERED
+      : unanswered.value === code && e.message.includes('이미 등록된 상품 코드') ? ALREADY_SAVED : e.message
   } finally {
     busy.value = false
   }
@@ -82,6 +87,7 @@ function reset() {
   result.value = null
   error.value = ''
   errors.value = {}
+  unanswered.value = ''
 }
 </script>
 

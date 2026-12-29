@@ -67,11 +67,17 @@
   .command .heading {padding-top:13px}
   .command .entries .area {padding-block:9px}
 }
+/* 상단 메뉴가 두 줄이 되는 너비(admin.css). 높이를 고정하면 지도가 메뉴와 로그아웃 버튼을 덮는다. */
+@media(max-width:1180px) {
+  .admin:has(.command) .bar {height:auto}
+  .admin:has(.command) nav a {padding-block:12px 9px}
+  .command {height:calc(100dvh - 90px)}
+}
 @media(max-width:859px) {
-  .admin:has(.command) .bar {padding:0 14px;gap:0;height:56px}
-  .admin:has(.command) .brand {font-size:18px;margin-right:auto}
+  .admin:has(.command) .bar {padding-inline:14px}
+  .admin:has(.command) .brand {font-size:18px}
   .admin:has(.command) .brand svg {width:23px}
-  .admin:has(.command) nav {width:auto;order:initial;gap:14px;font-size:12px}
+  .admin:has(.command) nav {gap:18px;font-size:13px}
   .admin:has(.command) .demo {display:none}
   .command {height:auto;min-height:100dvh;padding-top:clamp(470px,68dvh,800px);overflow:visible;display:flex;flex-direction:column}
   .command .atlas {height:clamp(470px,68dvh,800px)}
@@ -93,8 +99,8 @@
 .command .entries .follow {background:var(--lime);color:#183124}
 .command .fallback {position:absolute;right:26px;top:78px;z-index:1;font-size:12px}
 .admin .command.driving {height:calc(100dvh - 63px);min-height:510px;padding:0;overflow:hidden;display:block}
+@media(max-width:1180px) { .admin .command.driving {height:calc(100dvh - 90px)} }
 @media(max-width:859px){
-  .admin .command.driving {height:calc(100dvh - 57px)}
   .command .modes {top:12px;right:50%;transform:translateX(50%);width:max-content;max-width:98%}
   .command .modes button {padding:8px 12px;gap:5px;font-size:12px}
   .command .atlas .nav-tools {top:72px}

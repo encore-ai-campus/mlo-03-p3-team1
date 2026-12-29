@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { admin } from '../shared/admin_api'
+import { renewals } from '../shared/admin_api'
 import { format, getFacility } from '../shared/simulation'
 import StockOverview from './StockOverview.vue'
 import { request } from './warehouse'
@@ -51,7 +51,7 @@ function period(days) {
 onMounted(() => dialog.value.showModal?.())
 watch([tab,search,start,end,kind], () => { page.value = 1 })
 watch([page,tab,search,start,end,kind], () => dialog.value?.querySelector('.ledger')?.scrollTo(0,0))
-watch(() => [props.site.id,admin.value], async ([id], _, cleanup) => {
+watch(() => [props.site.id,renewals.value], async ([id], _, cleanup) => {
   const controller = new AbortController()
   cleanup(() => controller.abort())
   rows.value = []
@@ -207,6 +207,7 @@ watch(() => [props.site.id,admin.value], async ([id], _, cleanup) => {
   .metrics dd {font-size:17px}
   .site-head h2 {font-size:20px}
   .sheet .close {position:absolute;top:15px;right:15px}
+  .sheet .actions:has(.close) {margin-right:48px}
   .site-head>div:first-child {padding-right:36px}
   .sections {gap:4px}
   .sections strong {width:100%}

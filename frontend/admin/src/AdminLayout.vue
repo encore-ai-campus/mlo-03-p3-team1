@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getFacility } from './shared/simulation'
-import { admin, checkSession, expired, logout } from './shared/admin_api'
+import { admin, checkSession, expired, logout, takeChangedNotice } from './shared/admin_api'
 import BrandMark from './BrandMark.vue'
 import LoginDialog from './login/LoginDialog.vue'
 import './admin.css'
@@ -11,6 +11,7 @@ const route = useRoute()
 const router = useRouter()
 const busy = ref(false)
 const notice = ref('')
+const changed = ref(takeChangedNotice())
 
 async function retry() {
   busy.value = true
@@ -27,8 +28,6 @@ async function leave() {
   notice.value = ''
   try {
     await logout()
-    // 페이지를 새로 열어 화면에 남아 있던 주문·문의 내용을 모두 비운다.
-    location.replace('/admin/login')
   } catch {
     notice.value = '로그아웃하지 못했습니다. 다시 시도해 주세요.'
     busy.value = false
@@ -50,12 +49,15 @@ async function leave() {
         </nav>
         <span class="demo">시뮬레이션</span>
         <div v-if="admin" class="account">
-          <span>{{ admin.name }}</span>
+          <span :title="admin.name">{{ admin.name }}</span>
           <button type="button" :disabled="busy" @click="leave">로그아웃</button>
         </div>
       </div>
     </header>
-    <div class="workspace">
+    <div class="workspace" :class="{ locked: expired }">
+      <p v-if="admin && changed" class="changed" role="status">
+        로그인한 계정이 바뀌어 이전 화면의 내용을 비웠습니다. <button type="button" @click="changed = false">확인</button>
+      </p>
       <p v-if="admin && notice" class="alarm" role="alert">{{ notice }}</p>
       <RouterView v-if="admin" />
       <section v-else class="panel pad offline">
