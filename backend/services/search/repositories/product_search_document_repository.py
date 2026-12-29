@@ -5,11 +5,8 @@ from sqlalchemy import bindparam, text
 
 PRODUCTS = text("""
     SELECT p.product_id, p.category_id, p.brand_name, p.product_name,
-           p.list_price, p.sale_price, p.rating_pct, p.review_count, p.flags, p.image_url,
+           p.list_price, p.sale_price, p.flags, p.image_url,
            d.ingredients,
-           COALESCE(p.review_count, 0) +
-               (SELECT COUNT(*) FROM reviews r WHERE r.product_id = p.product_id) AS review_total,
-           (SELECT COUNT(*) FROM wishlists w WHERE w.product_id = p.product_id) AS wishlist_count,
            COALESCE(GREATEST(0, ROUND(100 * (1 - p.sale_price / NULLIF(p.list_price, 0)))), 0)
                AS discount_pct
     FROM products p
@@ -45,6 +42,8 @@ SAVED_DOCUMENTS = text("""
     ORDER BY product_id LIMIT :batch_size
 """)
 
+LEGACY_STATS = {"rating_pct", "review_count", "review_total", "wishlist_count"}
+
 
 def normalize(value):
     return value.lower().replace(" ", "")
@@ -65,11 +64,8 @@ def build_document(product, categories):
         if value is not None
     })
     ranks = [link["display_rank"] for link in links if link["display_rank"] is not None]
-    rating_pct = product["rating_pct"]
     return dict(
         document,
-        rating_pct=float(rating_pct) if rating_pct is not None else None,
-        review_total=int(product["review_total"]),
         discount_pct=int(product["discount_pct"]),
         product_category_links=links,
         search_name=search_name,
@@ -125,4 +121,4 @@ def decode_document(product_id, payload):
     document = json.loads(payload)
     if not isinstance(document, dict) or document.get("product_id") != product_id:
         raise ValueError(f"Search document ID does not match product ID {product_id}")
-    return document
+    return {field: value for field, value in document.items() if field not in LEGACY_STATS}

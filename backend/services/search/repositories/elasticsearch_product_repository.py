@@ -48,7 +48,11 @@ def query_body(query, include_categories, pagination, sort, category_id, brand):
 
 def product_item(source):
     # Required fields intentionally fail closed when the configured index has the wrong schema.
-    integer_fields = ("product_id", "category_id", "list_price", "sale_price", "review_total", "wishlist_count")
+    stats_fields = ("review_total", "wishlist_count")
+    has_indexed_stats = any(key in source for key in stats_fields)
+    integer_fields = ("product_id", "category_id", "list_price", "sale_price")
+    if has_indexed_stats:
+        integer_fields += stats_fields
     if any(type(source[k]) is not int or source[k] < 0 for k in integer_fields):
         raise ValueError("Invalid product number")
     if source["product_id"] == 0 or not all(isinstance(source[k], str) for k in ("brand_name", "product_name")):
@@ -66,7 +70,7 @@ def product_item(source):
     return {"id": source["product_id"], "category": source["category_id"],
             "brand": source["brand_name"], "name": source["product_name"],
             "list": source["list_price"], "price": source["sale_price"],
-            "reviews": source["review_total"], "likes": source["wishlist_count"],
+            "reviews": source.get("review_total"), "likes": source.get("wishlist_count"),
             "image": source.get("image_url"), "flags": source.get("flags"),
             "rating": int(Decimal(str(rating)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)) if rating is not None else None,
             "links": converted}

@@ -14,13 +14,14 @@ from services.search.repositories.product_search_document_repository import buil
 def test_ingredients_only_extend_the_default_search_fields(ingredients, expected):
     product = {
         "brand_name": "브랜드", "product_name": "수분 토너", "flags": "쿠폰",
-        "ingredients": ingredients, "rating_pct": None, "review_total": 0, "discount_pct": 0,
+        "ingredients": ingredients, "discount_pct": 0,
     }
     document = build_document(product, [])
 
     assert document["search_name"] == "브랜드수분토너"
     assert document["search_all"] == ["브랜드수분토너", "쿠폰", *expected]
     assert "ingredients" not in document
+    assert not {"rating_pct", "review_count", "review_total", "wishlist_count"} & document.keys()
 
 
 def test_projection_upsert_serializes_documents_with_their_product_ids():
@@ -42,6 +43,8 @@ def test_indexer_reads_only_saved_projection_and_preserves_ids(monkeypatch):
     monkeypatch.setattr(indexer, "BATCH_SIZE", 1)
     engine = create_engine("sqlite://")
     documents = [{"product_id": 2, "product_name": "독도 토너"}, {"product_id": 9}]
+    stored_documents = [dict(document, rating_pct=95, review_count=1, review_total=2, wishlist_count=3)
+                        for document in documents]
     calls = []
 
     def fake_es(method, path, body=None):
@@ -58,7 +61,7 @@ def test_indexer_reads_only_saved_projection_and_preserves_ids(monkeypatch):
     with engine.begin() as connection:
         connection.execute(text("CREATE TABLE product_search_documents (product_id INTEGER PRIMARY KEY, document TEXT)"))
         connection.execute(text("INSERT INTO product_search_documents VALUES (:id, :doc)"), [
-            {"id": document["product_id"], "doc": json.dumps(document)} for document in documents
+            {"id": document["product_id"], "doc": json.dumps(document)} for document in stored_documents
         ])
         index, total = indexer.index_documents(fake_es, indexer.saved_batches(connection, None))
 

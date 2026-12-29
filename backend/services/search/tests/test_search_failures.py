@@ -87,6 +87,22 @@ def test_product_missing_in_mariadb_is_shown_as_out_of_stock(client, catalog_eng
     assert [(item["id"], item["stock"]) for item in data["items"]] == [(1, 7), (999, 0)]
 
 
+def test_storefront_hydrates_card_stats_when_the_new_index_excludes_them(client, catalog_engine, es):
+    response = found(1)
+    source = response["hits"]["hits"][0]["_source"]
+    for field in ("review_total", "wishlist_count", "rating_pct"):
+        del source[field]
+    es(body=response)
+
+    live = client.get(STOREFRONT, params={"q": "수분크림"})
+    catalog = client.get("/api/v1/user/search/products", params={"q": "수분크림"})
+
+    assert live.status_code == catalog.status_code == 200
+    result, expected = [reply.json()["data"]["items"][0] for reply in (live, catalog)]
+    for field in ("reviews", "likes", "rating", "stock"):
+        assert result[field] == expected[field]
+
+
 def test_mariadb_stock_failure_is_not_returned_as_out_of_stock(es):
     class BrokenEngine:
         @contextmanager

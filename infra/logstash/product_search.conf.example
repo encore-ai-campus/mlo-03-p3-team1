@@ -1,0 +1,134 @@
+input {
+  kafka {
+    bootstrap_servers => "${KAFKA_BOOTSTRAP_SERVERS}"
+    topics => ["product_cdc"]
+    group_id => "${PRODUCT_SEARCH_KAFKA_GROUP_ID}"
+    auto_offset_reset => "earliest"
+    enable_auto_commit => false
+    codec => json {
+      ecs_compatibility => "disabled"
+      target => "[@metadata][cdc]"
+    }
+  }
+}
+
+filter {
+  ruby {
+    code => "
+      change = event.get('[@metadata][cdc][payload]')
+      message = event.get('message')
+      if change.nil? && (message.nil? || message == '' || message == 'null') && !event.get('[@metadata][cdc]')
+        event.cancel
+      else
+        op = change.is_a?(Hash) ? change['op'] : nil
+        row = change.is_a?(Hash) ? change[op == 'd' ? 'before' : 'after'] : nil
+        id = row.is_a?(Hash) ? row['product_id'] : nil
+        if %w[c u r d].include?(op) && id.is_a?(Integer) && id.positive?
+          event.set('[@metadata][op]', op)
+          event.set('[@metadata][product_id]', id)
+        else
+          event.tag('_product_search_invalid_event')
+        end
+      end
+    "
+  }
+
+  if [@metadata][product_id] {
+    jdbc_streaming {
+      jdbc_driver_library => "${MARIADB_JDBC_DRIVER_PATH}"
+      jdbc_driver_class => "org.mariadb.jdbc.Driver"
+      jdbc_connection_string => "${MARIADB_JDBC_URL}"
+      jdbc_user => "${MARIADB_JDBC_USER}"
+      jdbc_password => "${MARIADB_JDBC_PASSWORD}"
+      parameters => { "id" => "[@metadata][product_id]" }
+      statement => "
+        SELECT p.product_id, p.category_id, p.brand_name, p.product_name,
+               p.list_price, p.sale_price, p.flags, p.image_url, d.ingredients,
+               c.category_id AS resolved_category_id, c.parent_id, c.category_name,
+               parent.category_name AS parent_name, l.category_id AS linked_category_id, l.display_rank,
+               COALESCE(GREATEST(0, ROUND(100 * (1 - p.sale_price / NULLIF(p.list_price, 0)))), 0)
+                 AS discount_pct
+        FROM products p
+        LEFT JOIN product_disclosures d USING (product_id)
+        LEFT JOIN (
+          SELECT product_id, category_id FROM products WHERE product_id = :id
+          UNION
+          SELECT product_id, category_id FROM product_category_links WHERE product_id = :id
+        ) pc USING (product_id)
+        LEFT JOIN product_categories c ON c.category_id = pc.category_id
+        LEFT JOIN product_categories parent ON parent.category_id = c.parent_id
+        LEFT JOIN product_category_links l ON l.product_id = p.product_id AND l.category_id = c.category_id
+        WHERE p.product_id = :id
+        ORDER BY l.display_rank, c.category_id
+      "
+      target => "[@metadata][rows]"
+      use_cache => false
+      tag_on_failure => ["_product_search_lookup_failed"]
+      tag_on_default_use => ["_product_search_lookup_empty"]
+    }
+
+    if "_product_search_lookup_failed" not in [tags] {
+      if "_product_search_lookup_empty" in [tags] {
+        if [@metadata][op] == "d" {
+          mutate { add_field => { "[@metadata][action]" => "delete" } }
+        }
+      } else {
+        ruby {
+          code => "
+            rows = event.get('[@metadata][rows]')
+            product = rows.first
+            normalize = ->(value) { value.to_s.downcase.delete(' ') }
+            search_name = normalize.call(product['brand_name'] + product['product_name'])
+            categories = rows.select { |row| row['resolved_category_id'] }
+            paths = categories.map { |row| normalize.call(row['parent_name'].to_s + row['category_name']) }
+            ingredients = product['ingredients'].to_s.split(', ').map { |name| normalize.call(name.strip) }.reject(&:empty?)
+            links = categories.select { |row| row['linked_category_id'] }.map do |row|
+              { 'category_id' => row['linked_category_id'], 'display_rank' => row['display_rank'] }
+            end
+
+            %w[product_id category_id brand_name product_name list_price sale_price flags image_url].each do |field|
+              event.set(field, product[field])
+            end
+            event.set('search_name', search_name)
+            event.set('search_all', ([search_name] + paths + [normalize.call(product['flags'])] + ingredients).uniq)
+            event.set('category_ids', categories.flat_map { |row| [row['resolved_category_id'], row['parent_id']] }.compact.uniq.sort)
+            event.set('product_category_links', links)
+            event.set('display_rank', links.map { |link| link['display_rank'] }.compact.min || 99999)
+            event.set('discount_pct', product['discount_pct'].to_i)
+            event.set('[@metadata][action]', 'index')
+          "
+        }
+      }
+    }
+  }
+
+  if [@metadata][action] {
+    mutate { remove_field => ["@timestamp", "@version", "tags", "event"] }
+  } else {
+    ruby {
+      code => "event.set('cdc_event', event.get('[@metadata][cdc]'))"
+    }
+  }
+}
+
+output {
+  if [@metadata][action] {
+    elasticsearch {
+      hosts => ["${ELASTICSEARCH_URL}"]
+      user => "${ELASTICSEARCH_USERNAME}"
+      password => "${ELASTICSEARCH_PASSWORD}"
+      ssl_certificate_authorities => ["${ELASTICSEARCH_CA_CERT}"]
+      index => "${ELASTICSEARCH_PRODUCT_INDEX}"
+      document_id => "%{[@metadata][product_id]}"
+      action => "%{[@metadata][action]}"
+      data_stream => false
+      ilm_enabled => false
+      manage_template => false
+    }
+  } else {
+    file {
+      path => "${PRODUCT_SEARCH_FAILED_EVENTS_PATH}"
+      codec => json_lines
+    }
+  }
+}
