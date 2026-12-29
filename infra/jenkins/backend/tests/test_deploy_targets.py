@@ -136,7 +136,7 @@ esac''')
 --version) echo "Python 3.14" ;;
 "-m venv "*) mkdir -p "$3/bin" && cp "$0" "$3/bin/python" ;;
 "-c import services.order.main") [ ! -f broken ] ;;
-*" services.order.main:app") exec "{sys.executable}" "$@" ;;
+*" services.order.main:app "*) exec "{sys.executable}" "$@" ;;
 "-m pip "*) ;;
 *) echo "예상하지 못한 실행: $*"; exit 1 ;;
 esac''')
