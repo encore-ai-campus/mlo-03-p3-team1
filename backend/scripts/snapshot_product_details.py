@@ -10,6 +10,7 @@ from sqlalchemy import text
 
 from common.database.connection import get_engine
 from services.product.repositories.catalog_repository import DISCLOSURE_FIELDS, read_catalog, read_questions, read_reviews
+from services.product.repositories.detail_image_urls import detail_image_urls
 from services.product.repositories.mongo_product_repository import SNAPSHOT_KIND, snapshot_collection
 from common.stock.queries import STORE_TYPE, read_stores
 
@@ -71,6 +72,7 @@ def snapshot(connection, include_examples=False):
         category = categories[product["category"]]
         detail = {
             "product": product,
+            "detail_image_urls": detail_image_urls(pid),
             "category": {"name": category["name"], "parent": categories[category["parent"]]["name"]},
             "disclosure": disclosures.get(pid),
             "store_stock": quantities[pid],

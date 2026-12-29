@@ -101,25 +101,21 @@ async function refreshStock(ids){
 const disclosure = ref(null)
 const detailStock = ref(null)
 const disclosureState = ref('loading')
-const detailImages = computed(() => {
-  const id = Number(current.value.id)
-  if (!Number.isInteger(id) || id < 1 || id > 100) return []
-
-  const prefix = `/product-detail-images/product_${String(id).padStart(3, '0')}_detail`
-  return id === 1 ? [`${prefix}_1.png`, `${prefix}_2.png`] : [`${prefix}.png`]
-})
+const detailImages = ref([])
 let detailRequest = 0
 async function detailStats(id){
   const request = ++detailRequest
   disclosure.value = null
   detailStock.value = null
+  detailImages.value = []
   disclosureState.value = 'loading'
   const ticket=stockTracker.begin([id])
   try{
     const data = await fetchProductStats(id)
     if (request !== detailRequest || panel.value !== '상품 상세' || current.value.id !== id) return
     if (!data) throw Error('상품 정보를 찾을 수 없습니다.')
-    const { disclosure: info, product, store_stock, review_board, question_board, examples, ...summary } = data
+    const { disclosure: info, product, store_stock, review_board, question_board, examples, detail_image_urls, ...summary } = data
+    detailImages.value = detail_image_urls ?? []
     detailStock.value = store_stock ?? null
     if (product?.id === id) {
       current.value = { ...current.value, ...product, ...productDisplay(product), question_board, examples }
@@ -904,6 +900,7 @@ watch(stockView,view=>{
         </div>
         <section v-if="disclosureState === 'ready' && detailImages.length" class="productDetailImages">
           <h3>상품 상세 이미지</h3>
+          <p>예시 이미지</p>
           <img v-for="(src, index) in detailImages" :key="src" :src="src" style="display: block; width: 100%; height: auto"
             :alt="`${current.name} 상세 이미지 ${index + 1}`" loading="lazy" decoding="async" />
         </section>

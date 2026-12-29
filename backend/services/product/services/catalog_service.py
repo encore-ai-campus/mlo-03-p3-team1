@@ -25,5 +25,9 @@ def load_reviews(engine, pid, limit, offset):
 
 
 def load_questions(engine, pid, limit, offset):
+    if snapshot_enabled():
+        detail = read_snapshot(pid) if 0 < pid < 2**63 else None
+        board = detail["question_board"] if detail else {"total": 0, "items": []}
+        return {**board, "items": board["items"][offset:offset + limit]}
     with engine.begin() as connection:
         return read_questions(connection, pid, limit, offset)

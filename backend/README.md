@@ -82,6 +82,8 @@ FastAPI 서버의 `.env`에 컨슈머와 같은 `MONGO_HOST`, `MONGO_PORT`, `MON
 
 **MongoDB 단독 조회**를 사용하려면 API의 `MONGO_DETAIL_COLLECTION`에 상세 문서를 적재한 기존 컬렉션 이름을 설정하고 재시작합니다. Kafka 원문과 같은 컬렉션을 쓸 수 있습니다. 조회 문서는 `kind=shop_product_snapshot_v1`로 구분하며 숫자 상품 ID와 문자열 `catalog`를 각각 `_id`로 씁니다.
 
+상세 문서의 `snapshot.detail_image_urls` 입력에는 상품 ID를 기준으로 무작위 배정한 MinIO 이미지 묶음의 상대 URL을 저장합니다. 재조회하거나 스냅샷을 갱신해도 같은 상품의 배정이 유지됩니다. 기존 문서는 `backend/`에서 `python -m scripts.backfill_detail_image_urls`로 대상 건수를 확인하고, `--apply`로 적재 후 전수 대조합니다. 무작위로 배정된 이미지는 예시용입니다.
+
 - `GET /api/v1/user/products/{pid}/stats`는 상품 문서 1건에서 기본 정보, 고시, 카테고리, 온라인·매장 재고, 누적 리뷰·찜 집계와 공개 문의를 읽습니다. 응답에 `question_board`, `store_stock`이 포함됩니다. 기존 문서의 `review_board`는 선택 필드입니다. 미등록 상품은 null, MongoDB 연결 장애는 503으로 처리합니다.
 - 상세 URL로 처음 들어오면 `GET /api/v1/user/products?detail=true`로 메뉴·추천용 카탈로그와 매장 목록을 MongoDB에서 한 번 읽습니다. 로그인한 회원의 세션·개인화 정보와 주문 처리는 기존 MariaDB를 사용합니다.
 - `MONGO_DETAIL_COLLECTION`을 비우고 재시작하면 아래 CDC 조회로 바뀝니다.

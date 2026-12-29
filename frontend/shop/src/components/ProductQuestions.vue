@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { koreaDay } from '../services/account'
-import { appendBoard, fetchBoard } from '../services/product_board'
+import { appendBoard, BOARD_PAGE, fetchBoard } from '../services/product_board'
 
 const props = defineProps({ product: Object })
 defineEmits(['ask'])
@@ -15,7 +15,10 @@ async function load(more = false) {
   failed.value = ''
   try {
     const offset = more ? items.value.length : 0
-    const data = await fetchBoard('questions', props.product.id, offset)
+    const snapshot = props.product.question_board
+    const data = snapshot
+      ? { total: snapshot.total, items: snapshot.items.slice(offset, offset + BOARD_PAGE) }
+      : await fetchBoard('questions', props.product.id, offset)
     items.value = more ? appendBoard(items.value, data.items, q => q.id) : data.items
     total.value = data.total
   } catch (e) {
