@@ -25,15 +25,5 @@ def load_reviews(engine, pid, limit, offset):
 
 
 def load_questions(engine, pid, limit, offset):
-    if snapshot_enabled():
-        return _board(pid, "question_board", limit, offset)
     with engine.begin() as connection:
         return read_questions(connection, pid, limit, offset)
-
-
-def _board(pid, key, limit, offset):
-    snapshot = read_snapshot(pid)
-    if snapshot is None:
-        return {"total": 0, "items": [], **({"average": None} if key == "review_board" else {})}
-    board = snapshot[key]
-    return {**board, "items": board["items"][offset:offset + limit]}
