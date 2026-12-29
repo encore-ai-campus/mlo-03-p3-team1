@@ -122,7 +122,16 @@ def test_snapshot_detail_never_uses_sql(client, catalog_engine, monkeypatch):
     assert data["review_board"]["total"] == len(data["review_board"]["items"])
     assert all("@" not in item["author"] for item in data["review_board"]["items"])
     assert data["question_board"]["total"] == 1
-    assert client.get(base + "/1/questions").json()["data"] == data["question_board"]
+    app.dependency_overrides[get_db_engine] = lambda: catalog_engine
+    with catalog_engine.begin() as conn:
+        conn.execute(text("""INSERT INTO product_questions VALUES
+            (1, 1, 1, '2026-12-29', '상품', '예시 질문', '예시 본문', '예시 답변', '2026-12-29')"""))
+    board_url = base + "/1/questions?limit=1"
+    board = client.get(board_url).json()["data"]
+    assert board["total"] == 2 and board["items"][0]["id"] == 2
+    example = client.get(board_url + "&offset=1").json()["data"]["items"][0]
+    assert (example["id"], example["author"], example["title"]) == (-1, "예시", "예시 질문")
+    assert client.get(base + "/2/questions").json()["data"] == {"total": 0, "items": []}
     assert client.get(base + "/999/stats").json()["data"] is None
     collection.find_one.side_effect = ServerSelectionTimeoutError()
     assert client.get(base + "/1/stats").status_code == 503

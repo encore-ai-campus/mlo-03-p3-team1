@@ -1,6 +1,6 @@
 # ES 상품 검색
 
-판매 페이지의 메인 상품 검색인 `GET /api/v1/user/search/storefront/products`는 `PRODUCT_SEARCH_BACKEND=elasticsearch`를 설정하면 Elasticsearch를 사용한다. 상품에 관한 정보를 MariaDB의 검색용 물리 테이블 `product_search_documents`에 미리 합치고, **상품 ID당 문서 한 개**로 ES에 적재한다. 테스트 환경에서 검색 결과를 확인한 뒤 Locust로 MariaDB와 Elasticsearch의 성능을 비교한다. [현재 검색 동작](product_search.md)
+판매 페이지의 메인 상품 검색인 `GET /api/v1/user/search/storefront/products`는 `PRODUCT_SEARCH_BACKEND=elasticsearch`를 설정하면 Elasticsearch를 사용한다. MariaDB의 상품·분류·공시에서 검색 문서를 만들고, **상품 ID당 문서 한 개**로 ES에 적재한다. [현재 검색 동작](product_search.md)
 
 검색 문서를 생성할 때 `product_disclosures.ingredients`의 전성분을 `search_all`에 포함한다. 공시가 없는 상품도 적재하며, 기존 문서에 성분을 반영하려면 원본에서 검색 문서를 다시 생성해 색인한다.
 
@@ -37,23 +37,20 @@ python -m scripts.index_product_search_documents --product-id 2 --apply
 | 테스트 ES 구성, 매핑, `_analyze` | 연결과 인덱스 생성을 확인했다. 실제 테스트 인덱스에서 매핑과 `브링그린`의 `브링` 토큰을 확인했다. |
 | MariaDB 검색용 물리 테이블 생성·갱신 | `product_search_documents` 생성 SQL과 갱신 스크립트를 작성했다. MariaDB 원본에서 문서 2,416건을 생성해 확인했다. 연결된 MariaDB에는 물리 테이블이 아직 없다. |
 | 물리 테이블에서 Bulk 적재 | MariaDB 원본으로 채운 로컬 임시 SQLite 테이블을 사용해 테스트 ES에 2,416건을 적재했다. 대표 검색어의 결과 건수와 순서를 MariaDB와 대조했다. 실제 MariaDB 물리 테이블에서의 전체 적재는 검증이 남아 있다. |
-| 삭제 반영 | 원본 상품 삭제를 기존 ES 인덱스에 반영하는 경로는 구현 전이다. |
-
-판매 사이트의 FastAPI 검색은 현재 MariaDB를 사용한다.
+| MariaDB 원본에서 전체 재적재 | 등록·수정 동기화와 같은 문서 구조로 별도의 ES 인덱스를 생성한다. 기존 판매 사이트의 메인 검색도 ES를 사용하며 조회 인덱스는 배포 설정에서 지정한다. |
 
 ## 1. 상품 문서
 
 ```text
-MariaDB 원본 상품·분류·혜택·상품 카드 정보
-    → 상품 ID 기준으로 조인·집계
-    → MariaDB product_search_documents (상품 ID당 한 행)
-    → ES 적재 작업이 이 테이블을 읽어 products_v1에 색인
+MariaDB 원본 상품·분류·공시
+    → 상품 ID 기준으로 결합
+    → ES 인덱스에 상품 ID당 문서 한 개로 색인
     → FastAPI가 ES에서 상품 검색·정렬·페이지 조회
 ```
 
-[카탈로그 저장소](../backend/services/product/repositories/catalog_repository.py)의 `read_catalog()`가 사용하는 상품·분류·진열 정보의 결합 방식을 참고한다. 여러 진열 분류는 배열로 만든다. 상품 카드에 리뷰·찜 집계가 필요하면 각각 상품별로 집계한 뒤 합친다. `product_search_documents`는 `product_id`를 기본 키로 두고, 검색 문서 JSON과 갱신 시각을 저장하는 안으로 시작한다.
+[카탈로그 저장소](../backend/services/product/repositories/catalog_repository.py)의 `read_catalog()`가 사용하는 상품·분류·진열 정보의 결합 방식을 참고한다. 여러 진열 분류는 배열로 만든다. 신규 인덱스를 조회할 때 판매 화면에 필요한 평점·리뷰 수·찜 수는 재고와 함께 검색 결과 페이지의 상품 ID를 기준으로 MariaDB에서 읽는다.
 
-물리 테이블을 갱신하는 작업이 원본 테이블을 읽고, **ES 적재 작업의 읽기 대상은 `product_search_documents` 한 곳**으로 둔다. 고객의 검색 요청에서는 **ES 인덱스**에서 검색 결과를 조회한다. 재고 수량과 예약 정보는 검색 문서에서 제외한다.
+전체 적재는 MariaDB 원본을 읽어 바로 새 ES 인덱스를 만들 수 있다. 기존 `product_search_documents` 경유 적재 스크립트도 사용할 수 있다. 고객의 검색 요청에서는 **ES 인덱스**에서 검색 결과를 조회한다. 재고·평점·리뷰 수·찜 수는 신규 검색 문서에서 제외한다.
 
 ### 필드 출처
 
@@ -64,7 +61,7 @@ MariaDB 원본 상품·분류·혜택·상품 카드 정보
 | `product_id`, `category_id` | `products`의 상품 ID와 대표 분류 ID. `product_id`는 문서 `_id`와 마지막 정렬 키로도 사용 |
 | `brand_name`, `product_name`, `flags` | `products`의 브랜드명·상품명·혜택. 브랜드 필터는 `brand_name` 사용 |
 | `list_price`, `sale_price` | `products`의 정가·판매가. 가격순 정렬은 `sale_price` 사용 |
-| `rating_pct`, `review_count`, `image_url` | `products`의 평점 비율·수집 리뷰 수·이미지 주소 |
+| `image_url` | `products`의 이미지 주소. 검색 결과 카드에 사용 |
 | `product_category_links` | 같은 이름의 테이블에서 `category_id`, `display_rank`를 상품별 배열로 담음 |
 
 아래 필드는 검색용 문서를 만들 때 계산한다.
@@ -72,11 +69,10 @@ MariaDB 원본 상품·분류·혜택·상품 카드 정보
 | 파생 필드 | 만드는 방법과 용도 |
 | --- | --- |
 | `search_name` | `brand_name`과 `product_name`을 이어 붙이고 소문자로 바꿔 공백을 제거한 값 |
-| `search_all` | `search_name`, `product_categories.category_name`과 `parent_id`로 만든 분류 경로, `products.flags`를 각각 정규화한 배열 |
+| `search_all` | `search_name`, 분류 경로, `products.flags`, `product_disclosures.ingredients`를 각각 정규화한 배열 |
 | `category_ids` | 대표·추가 분류 ID와 해당 상위 분류 ID를 중복 없이 포함한 필터용 배열 |
 | `display_rank` | `product_category_links.display_rank`의 상품별 최솟값. 순위가 비어 있으면 `99999` |
 | `discount_pct` | `list_price`와 `sale_price`에 현재 검색 SQL의 할인율 계산식을 적용 |
-| `review_total`, `wishlist_count` | 각각 수집 리뷰 수와 `reviews` 행 수의 합, `wishlists`의 상품별 행 수. 기존 응답의 `reviews`와 `likes`에 사용 |
 
 ## 2. 매핑과 검색 예시
 
@@ -105,8 +101,6 @@ PUT /products_v1
       "flags": { "type": "keyword", "index": false, "doc_values": false },
       "list_price": { "type": "long" },
       "sale_price": { "type": "long" },
-      "rating_pct": { "type": "scaled_float", "scaling_factor": 100 },
-      "review_count": { "type": "long" },
       "image_url": { "type": "keyword", "index": false, "doc_values": false },
       "product_category_links": { "type": "object", "enabled": false },
       "search_name": {
@@ -119,9 +113,7 @@ PUT /products_v1
       },
       "category_ids": { "type": "long" },
       "display_rank": { "type": "long" },
-      "discount_pct": { "type": "integer" },
-      "review_total": { "type": "long" },
-      "wishlist_count": { "type": "long" }
+      "discount_pct": { "type": "integer" }
     }
   }
 }
@@ -139,17 +131,13 @@ PUT /products_v1/_doc/101?refresh=wait_for
   "flags": "쿠폰,증정",
   "list_price": 20000,
   "sale_price": 15000,
-  "rating_pct": 96.00,
-  "review_count": 10,
   "image_url": null,
   "product_category_links": [{ "category_id": 901, "display_rank": 12 }],
   "search_name": "라운드랩독도수분크림",
   "search_all": ["라운드랩독도수분크림", "더모코스메틱스킨케어", "쿠폰,증정"],
   "category_ids": [900, 901],
   "display_rank": 12,
-  "discount_pct": 25,
-  "review_total": 12,
-  "wishlist_count": 1
+  "discount_pct": 25
 }
 ```
 
@@ -169,8 +157,7 @@ GET /products_v1/_search
   "track_total_hits": true,
   "_source": [
     "product_id", "category_id", "brand_name", "product_name", "flags",
-    "list_price", "sale_price", "rating_pct", "image_url",
-    "product_category_links", "review_total", "wishlist_count"
+    "list_price", "sale_price", "image_url", "product_category_links"
   ],
   "query": {
     "bool": {
@@ -192,16 +179,35 @@ GET /products_v1/_search
 - 기존과 같이 공백 기준으로 최대 10단어를 사용한다. 단어마다 `bool.filter` 조건을 하나씩 넣어 모든 단어가 포함되도록 한다. 공백 검색은 FastAPI에서 즉시 빈 페이지를 반환한다. [기존 검색어 처리](../backend/common/search.py) · [Boolean 쿼리](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-bool-query)
 - `include_categories=false`에서는 `search_name.grams`를 조회한다. `brand`와 `category_id`가 들어오면 각각 `brand_name`, `category_ids`에 정확 일치 필터를 추가한다.
 - 1글자 또는 12글자를 넘는 단어는 정규화한 원문 필드의 `wildcard`로 처리하는 안을 검증한다. 검색어에 들어 있는 ES 패턴 특수문자는 리터럴로 처리하고, 이 경로의 지연 시간은 별도로 기록한다. [Wildcard 쿼리](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-wildcard-query)
-- FastAPI는 ES의 `_source`를 기존 `data.items` 형식으로 변환한다. 예를 들어 `product_name`은 `name`, `sale_price`는 `price`, `review_total`은 `reviews`, `wishlist_count`는 `likes`, `product_category_links`는 `links`에 대응한다. `data.total`은 `hits.total.value`에서 가져온다. 첫 적용에서는 `from/size`로 페이지를 유지한다. 기본 10,000건 범위를 넘는 페이지가 필요해지면 `search_after`와 커서 방식 전환을 검토한다. [검색 페이지네이션](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results)
+- FastAPI는 ES의 `_source`를 기존 `data.items` 형식으로 변환한다. 예를 들어 `product_name`은 `name`, `sale_price`는 `price`, `product_category_links`는 `links`에 대응한다. `data.total`은 `hits.total.value`에서 가져온다. 첫 적용에서는 `from/size`로 페이지를 유지한다. 기본 10,000건 범위를 넘는 페이지가 필요해지면 `search_after`와 커서 방식 전환을 검토한다. [검색 페이지네이션](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results)
 
 ## 3. 재고 조회와 인덱스 갱신
 
 - **판매 사이트 상품 검색**에서 ES는 상품 ID·상품 정보·건수를 반환한다. 기존 화면이 사용하는 `items[].stock`은 현재 페이지의 상품 ID를 모아 MariaDB의 기존 온라인 재고 조회로 한 번에 읽어 응답에 합친다. 이 조회는 매칭과 정렬이 끝난 뒤 품절 표시와 구매 버튼 상태를 위해 사용한다. [온라인 재고 조회 코드](../backend/common/stock/queries.py)
-- **매장 재고 찾기**에서 키워드로 상품을 찾는 부분은 같은 ES 상품 검색을 사용한다. 선택한 매장의 상품별 수량과 상품별 보유 매장 목록은 기존 매장 재고 API에서 조회한다. 이 API는 MariaDB의 `warehouse_stock`에서 오프라인 매장의 재고를 읽는다. 매장 재고를 ES에서 검색하는 별도 요구가 생기면 `매장 ID × 상품 ID` 단위의 별도 인덱스를 검토한다. [매장 재고 API](../backend/services/inventory/api/store_stock.py)
-- 초기 적재는 MariaDB 스냅샷을 기준으로 물리 테이블을 채우고, ES 적재 작업이 그 테이블을 읽어 색인한다. 원본 상품 수, 물리 테이블 행 수, ES 문서 수를 비교한다.
-- 상품명·가격·혜택·분류 등 검색 문서 필드가 바뀌면 해당 상품의 물리 테이블 행을 갱신한 뒤 ES에 다시 적재한다. 삭제된 상품은 ES 문서에서도 제거한다. 전체 재적재 시에는 새 인덱스를 검증한 후 조회용 별칭 `products_read`를 교체한다. [인덱스 별칭](https://www.elastic.co/docs/manage-data/data-store/aliases)
+- **매장 재고 찾기**에서 키워드로 상품을 찾는 부분은 MariaDB 상품 검색을 사용한다. 선택한 매장의 상품별 수량과 상품별 보유 매장 목록은 기존 매장 재고 API에서 조회한다. 이 API는 MariaDB의 `warehouse_stock`에서 오프라인 매장의 재고를 읽는다. [매장 재고 API](../backend/services/inventory/api/store_stock.py)
+- 전체 재적재는 원본 상품으로 새 인덱스를 채우고, 상품 수와 대표 검색 결과를 대조한 뒤 조회 대상을 전환한다.
+- 상품 본문이 바뀌면 CDC 소비자가 현재 값으로 같은 ID의 검색 문서를 갱신한다. 삭제 이벤트를 처리할 때 MariaDB에 상품이 없으면 ES 문서도 제거한다.
 
-## 4. 작업 순서와 역할
+## 4. 기존 검색 인덱스 백필과 상품 CDC
+
+`backend/`에서 `python -m scripts.sync_product_search --rebuild --apply`를 실행하면 MariaDB 원본 전체를 읽어 새 ES 인덱스를 만든다. 새 인덱스의 주소와 문서 수를 출력하며, 적용 전 `--apply`를 생략해 읽기 전용으로 미리 볼 수 있다. 검증 후 검색 API와 CDC 색인 대상이 같은 신규 인덱스를 가리키도록 전환한다.
+
+`backend/`에서 `python -m scripts.sync_product_search --all`을 실행하면 MariaDB의 상품 ID와 `ELASTICSEARCH_PRODUCT_INDEX`의 문서 ID를 대조한다. `--product-id <상품ID>`로 한 건을 확인할 수 있다. 쓰기를 승인한 뒤 같은 명령에 `--apply`를 붙이면 원본 상품과 분류·공시 정보를 기존 검색 문서 형식으로 조합해 누락된 ID만 추가한다. Bulk의 `create` 작업을 사용하므로 동시에 같은 ID가 생성되면 기존 문서가 유지된다. 인덱스와 매핑은 기존 검색 설정을 사용한다.
+
+`python -m scripts.sync_product_search --follow --apply`는 Kafka `product_cdc`를 별도 소비자 그룹으로 읽는다. 상품 ID의 최신 MariaDB 데이터로 검색 문서를 만들고, 상품이 삭제됐으면 같은 ID의 문서를 삭제한다. Elasticsearch에 반영된 뒤 Kafka 오프셋을 커밋한다. 이 작업은 전용 워커에서 실행하며 같은 인덱스에 쓰는 기존 Logstash 작업이 있다면 전환 시점을 맞춘다. 초기에는 백필 후 CDC 워커를 시작하고, 지연 없이 상품이 반영되는지 등록·수정 테스트로 확인한다.
+
+상품 본문 변경은 `product_cdc`에서 반영한다. 분류 연결이나 공시만 변경됐을 때 즉시 재색인하려면 별도 변경 수집 경로가 필요하다. 리뷰와 찜 수는 판매 검색 결과를 조립할 때 MariaDB에서 조회한다.
+
+### Logstash 전환
+
+Logstash를 사용하는 환경에서는 [상품 검색 파이프라인 예제](../infra/logstash/product_search.conf.example)를 사용한다. Kafka 입력은 `product_cdc`이며, MariaDB JDBC 조회로 상품·분류·공시를 합쳐 신규 매핑과 같은 검색 문서를 만든다. Kafka 이벤트에 들어 있는 과거 값은 문서 생성에 사용하지 않는다. MariaDB에 현재 상품이 있으면 `index`, 삭제 이벤트이고 상품이 없으면 `delete`를 실행한다. 변환·조회 실패 이벤트는 `PRODUCT_SEARCH_FAILED_EVENTS_PATH`에 보관한다.
+
+- MariaDB JDBC 드라이버 JAR 경로와 연결 정보는 `MARIADB_JDBC_DRIVER_PATH`, `MARIADB_JDBC_URL`, `MARIADB_JDBC_USER`, `MARIADB_JDBC_PASSWORD`로 설정한다. DB 계정에는 상품 검색 원본 테이블의 조회 권한을 부여한다.
+- Kafka 브로커와 별도 소비자 그룹은 `KAFKA_BOOTSTRAP_SERVERS`, `PRODUCT_SEARCH_KAFKA_GROUP_ID`로 설정한다. 운영 파이프라인에서는 이벤트 순서를 유지하도록 `pipeline.workers: 1`, `pipeline.ordered: true`를 설정한다. 오프셋 복구를 위해 Logstash의 영속 큐 사용 여부도 확인한다.
+- ES 연결에는 `ELASTICSEARCH_URL`, `ELASTICSEARCH_USERNAME`, `ELASTICSEARCH_PASSWORD`, `ELASTICSEARCH_CA_CERT`를 사용한다. `ELASTICSEARCH_PRODUCT_INDEX`에는 검증한 신규 인덱스 이름을 지정한다.
+- 전환 전에 호스트에서 `logstash --config.test_and_exit -f <설정경로>`로 설정을 확인하고, 새 인덱스의 등록·수정 테스트와 소비 지연을 확인한다. Python CDC 워커와 Logstash 중 한 경로를 새 인덱스에 연결한다. 관리자 등록 API, MongoDB 상세 조회, Logstash의 전환을 확인한 뒤 기존 `add_product` 발행과 토픽 정리를 진행한다.
+
+## 5. 작업 순서와 역할
 
 1. **두 사람이 같은 예시 상품을 정한다.** MariaDB에서 상품 ID 하나를 골라 대표 분류·추가 진열 분류·혜택을 조회한다. 같은 상품으로 물리 테이블의 한 행과 ES 문서 한 개를 만든다.
 2. **테스트 ES에서 한 건을 검색한다.** `_mapping`으로 필드와 타입을 확인하고, `_analyze`와 `_search`로 실제 상품명·브랜드·두 단어 검색이 원하는 상품을 찾는지 확인한다.
@@ -214,7 +220,7 @@ GET /products_v1/_search
 
 처음에는 둘이 **샘플 상품 문서 한 개와 비교 요청 목록**을 같이 확정한다. 그다음 적재 담당은 전체 데이터를 색인하고, API 담당은 샘플 문서로 쿼리와 응답 변환을 병렬로 개발한다.
 
-## 5. 결과와 부하 테스트
+## 6. 결과와 부하 테스트
 
 - 같은 데이터에서 `라운드 독도`, `더모코스메틱 쿠폰`, `include_categories=false`, 카테고리 필터, 가격순 2페이지, 결과 없음, 한 글자와 긴 검색어를 비교한다.
 - 검색 결과가 다른 경우 **상품 ID 집합**, **정렬 순서**, **전체 건수** 중 무엇이 다른지 기록한다. 영문 대소문자와 DB 정렬 규칙 차이도 확인한다.
