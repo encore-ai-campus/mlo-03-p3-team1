@@ -123,7 +123,10 @@ class DeployFlowTest(unittest.TestCase):
 esac''')
         write_command(self.bin / "sudo", f'''case "$*" in
 "-n -l") echo "NOPASSWD: /usr/bin/systemctl restart omni_order" ;;
-*) echo "$*" >> "{self.log}" ;;
+*) echo "$*" >> "{self.log}"
+   # fail_restart 에 적힌 횟수만큼 재시작을 실패시킨다.
+   n="$(cat "{self.tmp}/fail_restart" 2>/dev/null || echo 0)"
+   [ "$n" -eq 0 ] || {{ echo $((n - 1)) > "{self.tmp}/fail_restart"; exit 1; }} ;;
 esac''')
         write_command(self.bin / "ss", "echo 'users:((python,pid=123,fd=6))'")
         write_command(self.bin / "journalctl", "echo log")
@@ -199,6 +202,23 @@ esac''')
         self.assertIn("롤백 완료", output)
         self.assertEqual(self.current(), "r1")
 
+    def test_restart_failure_rolls_back(self):
+        self.assertEqual(self.deploy("r1")[0], 0)
+        (self.tmp / "fail_restart").write_text("1")
+        code, output = self.deploy("r2")
+        self.assertNotEqual(code, 0)
+        self.assertIn("롤백 완료", output)
+        self.assertEqual((self.current(), self.restarts(), self.result()), ("r1", 3, "r2 restored"))
+
+    def test_rollback_restart_failure_is_unverified(self):
+        self.assertEqual(self.deploy("r1")[0], 0)
+        (self.tmp / "fail_restart").write_text("2")
+        code, output = self.deploy("r2")
+        self.assertNotEqual(code, 0)
+        self.assertIn("복구 미확인", output)
+        self.assertNotIn("롤백 완료", output)
+        self.assertEqual((self.current(), self.restarts(), self.result()), ("r1", 3, "r2 unverified"))
+
     def test_import_failure_keeps_current_release(self):
         self.assertEqual(self.deploy("r1")[0], 0)
         code, output = self.deploy("r2", broken=True)
@@ -251,6 +271,58 @@ esac''')
         self.assertNotEqual(code, 0)
         self.assertIn("되돌릴 직전 릴리스가 없습니다", output)
         self.assertEqual(self.result(), "r1 unverified")
+
+
+@unittest.skipUnless(BASH and shutil.which("flock"), "flock 이 필요해 Linux에서만 실행")
+class RollbackResultTest(unittest.TestCase):
+    """Jenkinsfile 의 checkRollback 이 서버에서 실행하는 명령을 꺼내 실제 flock 으로 실행한다."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        (self.tmp / ".deploy.lock").write_text("")
+        command = re.search(r'def command = """\n(.*?)"""', read("Jenkinsfile"), re.S).group(1)
+        for old, new in (("${env.DEPLOY_ROOT}", str(self.tmp)), ("${env.RELEASE_ID}", "42-abc1234"), ("\\$", "$"),
+                         ("flock -w 120", "flock -w 1")):
+            self.assertIn(old, command)
+            command = command.replace(old, new)
+        self.command = command
+
+    def run_check(self, result=None):
+        if result is not None:
+            (self.tmp / ".deploy_result").write_text(result + "\n")
+        done = subprocess.run(["sh", "-c", self.command], timeout=30, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return done.returncode, done.stdout.decode("utf-8")
+
+    def test_verified_results(self):
+        for state in ("unchanged", "restored"):
+            with self.subTest(state=state):
+                self.assertEqual(self.run_check(f"42-abc1234 {state}")[0], 0)
+
+    def test_other_results_fail_with_reason(self):
+        for result, message in (("42-abc1234 unverified", "복구가 확인되지 않은"), ("42-abc1234 deployed", "복구가 확인되지 않은"),
+                                ("41-abc1234 restored", "이번 릴리스(42-abc1234)의 결과가 아닙니다"), ("", "결과가 아닙니다")):
+            with self.subTest(result=result):
+                code, output = self.run_check(result)
+                self.assertNotEqual(code, 0)
+                self.assertIn(message, output)
+
+    def test_missing_files_fail(self):
+        code, output = self.run_check()
+        self.assertNotEqual(code, 0)
+        self.assertIn("결과 파일을 읽지 못했습니다", output)
+        (self.tmp / ".deploy.lock").unlink()
+        code, output = self.run_check("42-abc1234 restored")
+        self.assertNotEqual(code, 0)
+        self.assertIn("잠금 파일이 없습니다", output)
+
+    def test_lock_timeout_is_not_success(self):
+        import fcntl
+        with open(self.tmp / ".deploy.lock") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            code, output = self.run_check("42-abc1234 restored")
+        self.assertNotEqual(code, 0)
+        self.assertIn("잠금 대기 시간이 지났습니다", output)
 
 
 class ConsistencyTest(unittest.TestCase):

@@ -187,10 +187,10 @@ previous_release=""
 deploy_result=unverified
 switch_current "$RELEASE_DIR"
 log "current -> $RELEASE_DIR, 서비스 재시작"
-restart_service
 
-if ! { check_health && check_api "$RELEASE_DIR"; }; then
-    log "헬스 체크 또는 API 확인 실패. 최근 서비스 로그:"
+# 재시작 명령이 실패해도 set -e 로 끝나지 않고 롤백하도록 조건문 안에서 실행한다.
+if ! { restart_service && check_health && check_api "$RELEASE_DIR"; }; then
+    log "재시작, 헬스 체크 또는 API 확인 실패. 최근 서비스 로그:"
     journalctl -u "$SERVICE_NAME" -n 30 --no-pager 2>/dev/null || true
     if [[ -n "$previous_release" && -d "$previous_release" && "$previous_release" != "$RELEASE_DIR" ]]; then
         log "직전 릴리스로 롤백: $previous_release"

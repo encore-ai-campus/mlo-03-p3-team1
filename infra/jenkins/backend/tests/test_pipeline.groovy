@@ -42,6 +42,7 @@ def simulate(Map input) {
     vars.timeout = { Map args, Closure body -> body() }
     vars.readFile = { arg -> arg instanceof Map ? input.labels : 'SWITCH_SCRIPT' }
     vars.sh = { arg ->
+        if (host && host == input.lostAfterDeploy && trace.any { it.startsWith('deploy') }) { throw new IllegalStateException('SSH 접속 불가') }
         if (host && host == input.unreachable) { throw new IllegalStateException('SSH 접속 불가') }
         if (!(arg instanceof Map)) { return null }
         def state = haproxy.remove(0)
@@ -176,16 +177,23 @@ assert result.steps == ['deploy'] && result.notice.contains('꺼짐')
 result = simulate(job: 'backend', labels: both, haproxy: 'green disabled', failAt: 'deploy blue')
 assert result.failure && result.steps == ['deploy'] && result.notice == ''
 
-// 배포에 실패한 서버가 배포 전 버전인지 확인해 알린다. 확인에 실패해도 자동 장애 전환은 먼저 복구한다.
+// 배포에 실패한 서버가 배포 전 버전인지 먼저 확인하고, 확인했을 때만 예비 서버로 되돌린다.
 result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', failAt: 'deploy blue')
 assert result.checks == ['blue'] && result.rollback.contains('fastapi-blue') && !result.rollback.contains('복구 미확인')
-assert result.commands[-1].contains("grep -qxE '${release} (unchanged|restored)' '/home/test/omni_order/.deploy_result'")
-result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', failAt: 'deploy blue', unverified: true)
-assert result.steps == ['standby-off', 'deploy', 'wait', 'standby-restore'] && result.notice.contains('order(8004) 켜짐')
+def check = result.commands.find { it.contains('.deploy_result') }
+assert check.contains("'${release} unchanged'|'${release} restored')") && check.contains("lock='/home/test/omni_order/.deploy.lock'")
+assert result.commands.indexOf(check) < result.commands.findIndexOf { it.contains('standby-restore') }
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green disabled', failAt: 'deploy blue', unverified: true)
+assert result.steps == ['standby-off', 'deploy'] && !result.commands.any { it.contains('standby-restore') }
+assert result.notice.contains('order(8004) 꺼짐') && result.notice.contains('수동 복구가 필요')
 assert result.checks == ['blue'] && result.rollback.contains('복구 미확인') && result.rollback.contains('수동으로 롤백')
-// 앞선 복구가 실패해 SSH 작업을 건너뛰면 확인하지 못한 것으로 알린다.
+// 배포 중 SSH 연결이 끊겨 결과를 읽지 못해도 되돌리지 않고 알린다.
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green disabled', failAt: 'deploy blue', lostAfterDeploy: '192.168.0.127')
+assert result.failure.startsWith('SSH 작업 실패') && result.steps == ['standby-off', 'deploy'] && result.checks.isEmpty()
+assert result.rollback.contains('복구 미확인') && result.notice.contains('order(8004) 꺼짐')
+// 롤백은 확인했지만 예비 서버 복구가 실패하면 두 결과를 따로 알린다.
 result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green disabled', failAt: 'deploy blue', failAlso: 'standby-restore')
-assert result.checks.isEmpty() && result.rollback.contains('복구 미확인')
+assert result.checks == ['blue'] && !result.rollback.contains('복구 미확인') && result.notice.contains('order(8004) 꺼짐')
 // 통합 앱도 확인하고, 두 번째 서버에서 실패하면 그 서버를 확인한다.
 result = simulate(job: 'backend', labels: both, haproxy: 'green disabled', failAt: 'deploy green')
 assert result.checks == ['green'] && result.rollback.contains('fastapi-green')

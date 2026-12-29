@@ -163,9 +163,12 @@ def runHaproxySwitch(String host, String action, String targetIp = '', boolean r
 
 // 배포가 실패·중단됐을 때 자동 장애 전환을 배포 전 상태로 되돌리고, 결과를 Discord 알림에 넣는다.
 // 되돌려도 되는지(전환 전인지, 두 서버가 기존과 같은 버전으로 정상인지)는 전환 스크립트의 standby-restore 가 확인한다.
-def recoverStandby(Map sshHosts) {
+// rollbackVerified 가 false 이면 배포에 실패한 서버에서 다른 앱이 실행 중일 수 있으므로, 예비 서버로 되돌리지 않고 상태만 알린다.
+def recoverStandby(Map sshHosts, boolean rollbackVerified) {
     def restored = false
-    if (env.STANDBY_STATE == 'backup') {
+    if (env.STANDBY_STATE == 'backup' && !rollbackVerified) {
+        echo '배포에 실패한 서버의 복구를 확인하지 못해 예비 서버로 되돌리지 않습니다.'
+    } else if (env.STANDBY_STATE == 'backup') {
         try {
             // 연결이 끊겨도 서버에서는 배포가 계속될 수 있다. 끝난 뒤의 버전을 확인하도록 기다린다.
             for (target in (env.DEPLOY_STARTED ?: '').split(',')) {
@@ -204,20 +207,36 @@ def recoverStandby(Map sshHosts) {
 }
 
 // 배포에 실패한 서버가 배포 전 버전인지 배포 스크립트가 남긴 결과로 확인하고, Discord 알림에 넣는다.
-// 확인에 실패하면 빌드 결과가 FAILURE 가 되어 그 뒤의 SSH 작업을 모두 건너뛰므로, 다른 복구를 마친 뒤 마지막에 부른다.
+// 반환: 확인했으면 true. 확인에 실패하면 빌드 결과가 FAILURE 가 되어 그 뒤의 SSH 작업을 모두 건너뛴다.
+// 연결이 끊겨도 서버에서는 배포가 계속될 수 있으므로, 배포 잠금을 얻은 뒤 잠금을 쥔 채로 결과를 읽는다.
 def checkRollback(String target, String host) {
+    def verified = false
+    def command = """
+lock='${env.DEPLOY_ROOT}/.deploy.lock'
+[ -e "\$lock" ] || { echo '배포 잠금 파일이 없습니다. 배포 스크립트가 시작되지 않았습니다.' >&2; exit 1; }
+exec 9<"\$lock"
+flock -w 120 9 || { echo '배포 잠금 대기 시간이 지났습니다. 배포가 아직 실행 중일 수 있습니다.' >&2; exit 1; }
+result="\$(cat '${env.DEPLOY_ROOT}/.deploy_result')" || { echo '배포 결과 파일을 읽지 못했습니다.' >&2; exit 1; }
+case "\$result" in
+    '${env.RELEASE_ID} unchanged'|'${env.RELEASE_ID} restored') echo "배포 결과: \$result" ;;
+    '${env.RELEASE_ID} '*) echo "복구가 확인되지 않은 상태입니다: \$result" >&2; exit 1 ;;
+    *) echo "이번 릴리스(${env.RELEASE_ID})의 결과가 아닙니다: \$result" >&2; exit 1 ;;
+esac
+"""
     try {
         waitForSsh(host)
         publishSsh(target, sshTransfer(
-            execCommand: "lock='${env.DEPLOY_ROOT}/.deploy.lock'; [ ! -e \"\$lock\" ] || flock -w 120 \"\$lock\" true; grep -qxE '${env.RELEASE_ID} (unchanged|restored)' '${env.DEPLOY_ROOT}/.deploy_result'",
+            execCommand: command,
             execTimeout: 150000
         ), true)
+        verified = true
         env.ROLLBACK_NOTICE = "배포 실패 서버: ${target}. 배포 전 버전으로 유지되거나 복구됐습니다."
     } catch (err) {
         echo "배포 실패 서버의 상태를 확인하지 못했습니다: ${err}"
         env.ROLLBACK_NOTICE = "⚠️ 배포 실패 서버: ${target}. 복구 미확인. 서버를 직접 확인하고 필요하면 수동으로 롤백하세요."
     }
     echo env.ROLLBACK_NOTICE
+    return verified
 }
 
 // 빌드가 실패·불안정·중단(타임아웃 포함)으로 끝나면 Discord로 알린다.
@@ -606,15 +625,16 @@ fi
                             }
                         }
                     } catch (err) {
+                        def rollbackVerified = true
+                        if (deploying) {
+                            stage('롤백 확인') {
+                                rollbackVerified = checkRollback(deploying, SSH_HOSTS[deploying])
+                            }
+                        }
                         // HAProxy에 연결했고 자동 장애 전환을 쓰는 서비스만 확인한다.
                         if (env.SWITCH_TARGET && (env.STANDBY_STATE == 'backup' || SERVICES[env.DEPLOY_SERVICE].autoStandby)) {
                             stage('자동 장애 전환 복구') {
-                                recoverStandby(SSH_HOSTS)
-                            }
-                        }
-                        if (deploying) {
-                            stage('롤백 확인') {
-                                checkRollback(deploying, SSH_HOSTS[deploying])
+                                recoverStandby(SSH_HOSTS, rollbackVerified)
                             }
                         }
                         throw err
