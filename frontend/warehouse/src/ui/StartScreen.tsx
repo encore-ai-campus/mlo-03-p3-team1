@@ -11,7 +11,7 @@ export function StartScreen() {
   const phase = useGameStore((s) => s.phase);
   const blocked = useGameStore((s) => s.blocked);
   const setPhase = useGameStore((s) => s.setPhase);
-  const needsKeys = useStore(connection, (s) => s.status === 'waiting');
+  const waiting = useStore(connection, (s) => s.status === 'waiting');
   if (phase === 'playing') return null;
   const ready = phase === 'ready';
 
@@ -56,7 +56,7 @@ export function StartScreen() {
         {config.center && !blocked && <LedgerLogin />}
         {blocked && <p className="start-blocked">{blocked}</p>}
         <button className="start-button" disabled={!ready} onClick={start}>
-          {ready ? (config.center ? `${config.center.name}로 출근하기` : '출근하기') : blocked ? '시작할 수 없어요' : needsKeys ? '재고를 먼저 연결하세요' : '물류센터 준비 중…'}
+          {ready ? (config.center ? `${config.center.name}로 출근하기` : '출근하기') : blocked ? '시작할 수 없어요' : waiting ? '재고를 먼저 연결하세요' : '물류센터 준비 중…'}
         </button>
       </div>
     </div>

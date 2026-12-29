@@ -5,6 +5,7 @@ import { input, lockPointer, releasePointer } from './game/core/input';
 import { miniGames } from './game/minigames/controller';
 import { useGameStore } from './state/gameStore';
 import { StartScreen } from './ui/StartScreen';
+import { SessionLock } from './ui/center/SessionLock';
 import { HUD } from './ui/hud/HUD';
 import { Minimap } from './ui/minimap/Minimap';
 import { PDA } from './ui/pda/PDA';
@@ -69,6 +70,7 @@ export function App() {
         </>
       )}
       <StartScreen />
+      <SessionLock />
     </div>
   );
 }

@@ -1,10 +1,11 @@
-/** Client of the stock ledger API (backend/app/api/admin/{warehouses,inventory}.py). */
+/** Client of the stock ledger API (backend/services/inventory). The admin login cookie is sent by the browser. */
 
-export interface LedgerKeys {
-  /** WAREHOUSE_ADMIN_KEY: reads stock. */
-  readKey: string;
-  /** ADMIN_API_TOKEN: receipts, transfers and their history. */
-  adminToken: string;
+/** What the ledger needs of the admin login (AdminSession). */
+export interface LedgerSession {
+  /** Throws unless the admin of this center is still signed in. */
+  confirm(): Promise<void>;
+  /** The ledger refused the login. */
+  refused(): void;
 }
 
 export interface LedgerItem {
@@ -55,29 +56,25 @@ export class LedgerError extends Error {
 
 const TIMEOUT_MS = 15_000;
 const MOVEMENTS = 50;
-const HEADER_SAFE = /^[\x21-\x7e]+$/;
 
-type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 type Body = { success?: boolean; data?: unknown; error?: { message?: string } } | null;
 
 export class LedgerApi {
   constructor(
-    private readonly keys: LedgerKeys,
+    private readonly session: LedgerSession,
     private readonly fetcher: Fetch = (url, init) => fetch(url, init),
-  ) {
-    if (!HEADER_SAFE.test(keys.readKey) || !HEADER_SAFE.test(keys.adminToken)) throw new LedgerError('키에 쓸 수 없는 문자가 있어요. 다시 확인하세요.', false);
-  }
+  ) {}
 
   /** Products the center holds (quantity > 0), largest stock first. */
   async stock(centerId: string): Promise<LedgerItem[]> {
-    const rows = await this.call<{ id: number; name: string; brand: string; quantity: number }[]>(`/admin/warehouses/${centerId}/stock`, { Authorization: `Bearer ${this.keys.readKey}` });
+    const rows = await this.call<{ id: number; name: string; brand: string; quantity: number }[]>(`/admin/warehouses/${centerId}/stock`);
     return rows.map((r) => ({ sku: String(r.id), name: r.name, brand: r.brand, quantity: Number(r.quantity) }));
   }
 
   async movements(centerId: string): Promise<Movement[]> {
     const rows = await this.call<{ movement_id: number; created_at: string; product_id: number; product_name: string | null; quantity: number; reason: string; order_id: number | null }[]>(
       `/admin/inventory/movements?warehouse_id=${centerId}&limit=${MOVEMENTS}`,
-      this.admin(),
     );
     return rows.map((r) => ({
       id: r.movement_id,
@@ -92,7 +89,7 @@ export class LedgerApi {
 
   /** Every product of the shop (public), also those the center has none of. */
   async catalog(): Promise<CatalogItem[]> {
-    const { products } = await this.call<{ products: { id: number; name: string; brand: string; category: number }[] }>('/user/products', {});
+    const { products } = await this.call<{ products: { id: number; name: string; brand: string; category: number }[] }>('/user/products');
     return products.map((p) => ({ sku: String(p.id), name: p.name, brand: p.brand, categoryId: p.category }));
   }
 
@@ -105,21 +102,20 @@ export class LedgerApi {
   }
 
   private async change(path: string, body: object): Promise<StockAfter[]> {
-    const { changes } = await this.call<{ changes: { warehouse_id: string; product_id: number; stock: number }[] }>(path, this.admin(), body);
+    // Another tab may have signed in as somebody else: the change would be booked under that name.
+    await this.session.confirm();
+    const { changes } = await this.call<{ changes: { warehouse_id: string; product_id: number; stock: number }[] }>(path, body);
     return changes.map((c) => ({ warehouseId: c.warehouse_id, sku: String(c.product_id), stock: c.stock }));
   }
 
-  private admin(): Record<string, string> {
-    return { 'X-Admin-Token': this.keys.adminToken };
-  }
-
-  private async call<T>(path: string, headers: Record<string, string>, body?: object): Promise<T> {
+  private async call<T>(path: string, body?: object): Promise<T> {
     let response: Response;
     let json: Body;
     try {
       response = await this.fetcher(`/api/v1${path}`, {
         method: body ? 'POST' : 'GET',
-        headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers,
+        // Other sites cannot add this header: the server refuses changes without it.
+        headers: { 'X-Omni-Request': '1', ...(body && { 'Content-Type': 'application/json' }) },
         body: body && JSON.stringify(body),
         cache: 'no-store',
         redirect: 'error',
@@ -130,9 +126,13 @@ export class LedgerApi {
       throw new LedgerError('재고 서버에 연결하지 못했어요.', true);
     }
     if (response.ok && json?.success && json.data != null) return json.data as T;
+    if (response.status === 401) {
+      this.session.refused();
+      throw new LedgerError('로그인이 만료됐어요. 로그인한 뒤 다시 시도하세요.', false);
+    }
     // A 4xx is a clear refusal; anything else leaves the outcome open.
     const refused = response.status >= 400 && response.status < 500;
-    throw new LedgerError(json?.error?.message ?? (refused ? '요청이 거절됐어요. 입력값과 키를 확인하세요.' : '재고 서버가 응답하지 못했어요.'), !refused);
+    throw new LedgerError(json?.error?.message ?? (refused ? '요청이 거절됐어요. 입력값을 확인하세요.' : '재고 서버가 응답하지 못했어요.'), !refused);
   }
 }
 
