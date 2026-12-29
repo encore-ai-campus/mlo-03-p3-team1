@@ -343,7 +343,8 @@ Jenkins를 올려 Groovy 버전이 바뀌면 `.github/workflows/deploy_script_te
 | 앱 구동 | `GET /health` (서버에 직접) | 200, `revision`이 배포한 커밋 |
 | Elasticsearch | `GET /api/v1/user/search/storefront/products?q=크림` | 200 |
 | MariaDB | `GET /api/v1/user/search/products?q=크림`, `GET /api/v1/user/products/stock?ids=2` | 200 |
-| MongoDB | `GET /api/v1/user/products/2/stats` | 200, `data.review_board` 있음 |
+| MongoDB | `GET /api/v1/user/products/2/stats` | 200, 상세 스냅샷 모드에서 `data.store_stock` 있음 |
+| 상품 리뷰 CDC | `GET /api/v1/user/products/2/reviews?limit=10&offset=0` | 200, `data.total`, `data.average`, `data.items` 확인. 해당 상품의 CDC 문서와 대조 |
 | 인증 | `GET /api/v1/user/auth/orders/search`, `GET /api/v1/admin/orders` (로그인·토큰 없이) | 401 |
 
 메인 검색은 Elasticsearch가 아니라 MariaDB로 처리해도 200을 반환하므로 상태 코드만으로는 구분할 수 없습니다.
