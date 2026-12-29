@@ -1,13 +1,14 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { admin, checkSession, returnPath } from '../shared/admin_api'
 
-export default createRouter({
+const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', redirect: { name: 'network' } },
     { path: '/server', component: () => import('../views/home/ServerNumber.vue') },
+    { path: '/admin/login', name: 'login', component: () => import('../login/LoginPage.vue') },
     {
       path: '/admin',
-      // 현재는 공개 시뮬레이션이며 실제 관리자 데이터 연동 시 권한 검증이 필요하다.
       component: () => import('../AdminLayout.vue'),
       children: [
         { path: '', redirect: { name: 'network' } },
@@ -16,22 +17,18 @@ export default createRouter({
           component: () => import('../network/NetworkPage.vue'),
         },
         {
-          // 주문 단계 수동 변경. API는 관리자 토큰으로 보호된다.
+          // 주문 단계 수동 변경.
           path: 'orders', name: 'orders',
           component: () => import('../orders/OrdersPage.vue'),
         },
         {
-          // 1:1 문의·상품 Q&A 답변. API는 관리자 토큰으로 보호된다.
+          // 1:1 문의·상품 Q&A 답변.
           path: 'inquiries', name: 'inquiries',
           component: () => import('../inquiries/InquiriesPage.vue'),
         },
         {
           path: 'products', name: 'products',
           component: () => import('../products/ProductRegistration.vue'),
-          beforeEnter: async () => {
-            const { authorize } = await import('../products/product_api')
-            await authorize()
-          },
         },
         {
           // 데이터 분석 하위 탭: 분석 요약, 지도 연동 관제, 운영 계획 그리드
@@ -47,3 +44,20 @@ export default createRouter({
     },
   ],
 })
+
+// 화면을 열기 전에 로그인을 확인한다. 화면을 막는 것은 안내용이고, 실제 접근 제한은 서버가 한다.
+router.beforeEach(async to => {
+  if (!to.matched[0]?.path.startsWith('/admin')) return
+  let loggedIn = Boolean(admin.value)
+  if (!loggedIn) {
+    try {
+      loggedIn = await checkSession()
+    } catch {
+      return // 로그인 여부를 알 수 없다. AdminLayout이 다시 시도 안내를 보여 준다.
+    }
+  }
+  if (to.name === 'login') return loggedIn ? returnPath(to.query.next) : undefined
+  if (!loggedIn) return { name: 'login', query: { next: to.fullPath }, replace: true }
+})
+
+export default router

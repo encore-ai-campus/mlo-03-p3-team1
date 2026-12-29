@@ -58,3 +58,7 @@ main:has(> .admin) { max-width:none; padding:0 }
 .admin .brand svg path:nth-child(2) {fill:#298517}
 .admin .brand svg path:last-child {fill:var(--coral)}
 .admin .demo::before {color:var(--coral)}
+.admin .account { display:flex; margin-left:12px; align-items:center; gap:10px; font-weight:600 }
+.admin .account button { padding:6px 12px; font-size:13px }
+.admin .alarm { margin:0; color:#b03222 }
+.admin .offline p { color:var(--muted); line-height:1.65 }

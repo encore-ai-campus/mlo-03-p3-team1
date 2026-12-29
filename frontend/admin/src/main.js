@@ -4,4 +4,7 @@ import router from './router'
 import './assets/styles/reset.css'
 import './assets/styles/main.css'
 
+// 로그아웃한 뒤 브라우저의 뒤로 가기로 이전 화면이 그대로 복원되지 않게 한다.
+addEventListener('pageshow', event => { if (event.persisted) location.reload() })
+
 createApp(App).use(router).mount('#app')

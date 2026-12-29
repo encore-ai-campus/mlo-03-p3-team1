@@ -1,6 +1,5 @@
 <script setup>
-import { ref } from 'vue'
-import { adminToken as token } from '../shared/admin_api'
+import { onMounted, ref } from 'vue'
 import { advanceOrder, canAdvance, canResolve, claimStatuses, listOrders, orderTime, resolveClaim, stageLabel, stages } from './order_api'
 
 const stage = ref('')
@@ -20,11 +19,11 @@ function tone(order) {
 }
 
 async function load() {
-  if (!token.value || busy.value) return
+  if (busy.value) return
   busy.value = true
   message.value = ''
   try {
-    orders.value = await listOrders(token.value, stage.value, claimStatus.value)
+    orders.value = await listOrders(stage.value, claimStatus.value)
     loaded.value = true
   } catch (e) {
     message.value = e.message
@@ -36,7 +35,7 @@ async function advance(order) {
   busy.value = true
   let notice = ''
   try {
-    const result = await advanceOrder(token.value, order)
+    const result = await advanceOrder(order)
     notice = `주문 ${order.order_id}번을 '${stages[result.stage]}' 단계로 변경했습니다.`
   } catch (e) {
     notice = e.message
@@ -51,7 +50,7 @@ async function resolve(order, decision) {
   busy.value = true
   let notice = ''
   try {
-    const result = await resolveClaim(token.value, order, decision)
+    const result = await resolveClaim(order, decision)
     notice = `주문 ${order.order_id}번 ${result.claim_type} 신청을 ${result.claim_status} 처리했습니다.`
       + (result.claim_type === '반품' && result.claim_status === '완료' ? ' 재고를 되돌리고 환불했습니다.' : '')
   } catch (e) {
@@ -60,6 +59,8 @@ async function resolve(order, decision) {
   await load()
   if (!message.value) message.value = notice
 }
+
+onMounted(load)
 </script>
 
 <template>
@@ -71,23 +72,19 @@ async function resolve(order, decision) {
           반품·교환 신청은 회수를 확인한 뒤 완료하거나 거절합니다. 반품 완료 시 재고를 되돌리고 환불합니다.</p>
       </div>
       <form class="toolbar" @submit.prevent="load">
-        <input v-model="token" type="password" autocomplete="off" aria-label="관리자 토큰" placeholder="관리자 토큰">
-        <select v-model="stage" aria-label="주문 단계" @change="load">
+        <select v-model="stage" :disabled="busy" aria-label="주문 단계" @change="load">
           <option value="">전체 단계</option>
           <option v-for="(name, i) in stages" :key="i" :value="i">{{ name }}</option>
         </select>
-        <select v-model="claimStatus" aria-label="클레임 처리 상태" @change="load">
+        <select v-model="claimStatus" :disabled="busy" aria-label="클레임 처리 상태" @change="load">
           <option value="">전체 클레임</option>
           <option v-for="name in claimStatuses" :key="name" :value="name">클레임 {{ name }}</option>
         </select>
-        <button class="primary" :disabled="!token || busy">조회</button>
+        <button class="primary" :disabled="busy">조회</button>
       </form>
     </header>
     <p v-if="message" class="notice" role="status">{{ message }}</p>
-    <p v-else-if="!loaded" class="empty">
-      관리자 토큰을 입력하고 <b>조회</b>를 누르면 주문 목록이 표시됩니다.
-      토큰은 서버 <code>.env</code>의 <code>ADMIN_API_TOKEN</code> 값입니다.
-    </p>
+    <p v-else-if="!loaded" class="empty">주문을 불러오는 중입니다.</p>
     <div v-if="loaded" class="scroll">
       <table>
         <thead>
@@ -136,7 +133,6 @@ async function resolve(order, decision) {
 .intro h1 { margin:0 0 6px }
 .intro p { margin:0; color:var(--muted); font-size:13px; line-height:1.65 }
 .toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
-.toolbar input { width:160px }
 .orders :is(input,select,button) { border-color:#d5e2d0; transition:border-color .15s, box-shadow .15s, background .15s }
 .orders :is(input,select,button):focus-visible { outline:none; border-color:var(--lime); box-shadow:0 0 0 3px #50df0033 }
 .orders button:disabled { opacity:.45; cursor:not-allowed }
@@ -144,7 +140,6 @@ async function resolve(order, decision) {
 .orders .primary:hover:not(:disabled) { background:#1c5615 }
 .notice { margin:0; padding:12px 28px; background:#f4fbef; border-block:1px solid var(--mint-line); color:#24552a; font-weight:600; font-size:13px }
 .empty { margin:0; padding:28px; color:var(--muted); font-size:13px; border-top:1px solid #edf2ea }
-.empty code { padding:1px 6px; border-radius:5px; background:#f1f5ef; font-size:12px }
 
 .orders table { text-align:left }
 .orders th { background:#fafcf8; color:#6a7c70; font-weight:600; font-size:12px; padding-block:11px; border-top:1px solid #edf2ea }
@@ -183,7 +178,6 @@ async function resolve(order, decision) {
   .head { padding:20px 16px 18px }
   .notice, .empty { padding-inline:16px }
   .toolbar { width:100% }
-  .toolbar input { flex:1 1 100% ; width:auto }
 }
 @media(prefers-reduced-motion:reduce){ .orders * { transition:none !important } }
 </style>

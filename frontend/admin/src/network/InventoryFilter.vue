@@ -3,7 +3,6 @@ import { ref, watch } from 'vue'
 import { request } from './warehouse'
 import { format } from '../shared/simulation'
 
-const props = defineProps(['token'])
 const product = defineModel()
 const query = ref('')
 const options = ref([])
@@ -21,7 +20,7 @@ watch([query, chosen], ([value, id], _, cleanup) => {
     if (!loading.value) return
     try {
       const path = id ? '/products/' + id : '/products?q=' + encodeURIComponent(value.trim())
-      const data = await request(path, props.token, signal)
+      const data = await request(path, signal)
       if (signal.aborted) return
       if (id) {
         product.value = { ...data, quantities: new Map(data.allocations.map(a => [a.id, a.quantity])) }

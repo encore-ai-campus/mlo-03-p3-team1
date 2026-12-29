@@ -224,8 +224,8 @@ test('클레임 처리는 주문별 claim 경로에 결정만 보내고 목록�
     return { ok: true, json: async () => ({ data: [] }) }
   }
   try {
-    await resolveClaim('t', { order_id: 9 }, '거절')
-    await listOrders('t', '', '신청')
+    await resolveClaim({ order_id: 9 }, '거절')
+    await listOrders('', '신청')
   } finally { globalThis.fetch = original }
   assert.deepEqual(calls[0], ['/api/v1/admin/orders/9/claim', 'POST', '{"decision":"거절"}'])
   assert.equal(calls[1][0], '/api/v1/admin/orders?limit=100&claim_status=%EC%8B%A0%EC%B2%AD')
@@ -238,16 +238,16 @@ test('문의 관리는 답변 상태로 거르고 기존 답변을 함께 보내
   const calls = []
   const original = globalThis.fetch
   globalThis.fetch = async (url, options) => {
-    calls.push([url, options.method, options.body, options.headers['X-Admin-Token']])
+    calls.push([url, options.method, options.body, options.headers['X-Omni-Request']])
     return { ok: true, json: async () => ({ data: [] }) }
   }
   try {
-    await listInquiries('t', 'false')
-    await listInquiries('t')
-    await answerInquiry('t', { inquiry_id: 4, answer: null }, '첫 답변')
-    await answerInquiry('t', { inquiry_id: 4, answer: '첫 답변' }, '수정')
+    await listInquiries('false')
+    await listInquiries()
+    await answerInquiry({ inquiry_id: 4, answer: null }, '첫 답변')
+    await answerInquiry({ inquiry_id: 4, answer: '첫 답변' }, '수정')
   } finally { globalThis.fetch = original }
-  assert.deepEqual(calls[0], ['/api/v1/admin/inquiries?limit=50&answered=false', 'GET', undefined, 't'])
+  assert.deepEqual(calls[0], ['/api/v1/admin/inquiries?limit=50&answered=false', 'GET', undefined, '1'])
   assert.equal(calls[1][0], '/api/v1/admin/inquiries?limit=50')
   assert.deepEqual(JSON.parse(calls[2][2]), { answer: '첫 답변', expected_answer: null })
   assert.deepEqual(JSON.parse(calls[3][2]), { answer: '수정', expected_answer: '첫 답변' })
@@ -256,9 +256,9 @@ test('문의 관리는 답변 상태로 거르고 기존 답변을 함께 보내
 test('관리자 API 오류는 서버 메시지를 그대로 보여준다', async () => {
   const { adminRequest } = await import('../src/shared/admin_api.js')
   const original = globalThis.fetch
-  globalThis.fetch = async () => ({ ok: false, json: async () => ({ error: { message: '관리자 토큰을 확인해 주세요.' } }) })
+  globalThis.fetch = async () => ({ ok: false, json: async () => ({ error: { message: '답변을 저장하지 못했습니다.' } }) })
   try {
-    await assert.rejects(adminRequest('/api/v1/admin/inquiries', 'x'), /관리자 토큰을 확인해 주세요/)
+    await assert.rejects(adminRequest('/api/v1/admin/inquiries'), /답변을 저장하지 못했습니다/)
   } finally { globalThis.fetch = original }
 })
 
@@ -267,7 +267,7 @@ test('문의 다음 페이지는 마지막 문의번호 기준으로 받고 중�
   const urls = []
   const original = globalThis.fetch
   globalThis.fetch = async url => { urls.push(url); return { ok: true, json: async () => ({ data: [] }) } }
-  try { await listInquiries('t', 'false', 31) } finally { globalThis.fetch = original }
+  try { await listInquiries('false', 31) } finally { globalThis.fetch = original }
   assert.equal(urls[0], '/api/v1/admin/inquiries?limit=50&answered=false&before_id=31')
   const merged = appendPage([{ inquiry_id: 40 }, { inquiry_id: 31 }], [{ inquiry_id: 31 }, { inquiry_id: 20 }])
   assert.deepEqual(merged.map(i => i.inquiry_id), [40, 31, 20])
@@ -290,7 +290,7 @@ test('관리자 API 오류는 화면이 구분하도록 상태와 오류 코드�
   globalThis.fetch = async () => ({ ok: false, status: 409,
     json: async () => ({ error: { code: 'ANSWER_CHANGED', message: '다른 관리자가 먼저 답변을 바꿨습니다.' } }) })
   try {
-    await assert.rejects(adminRequest('/api/v1/admin/inquiries/4/answer', 't', { answer: 'x' }),
+    await assert.rejects(adminRequest('/api/v1/admin/inquiries/4/answer', { answer: 'x' }),
       error => error.status === 409 && error.code === 'ANSWER_CHANGED')
   } finally { globalThis.fetch = original }
 })
@@ -376,4 +376,47 @@ test('상품 등록 입력란은 공백·범위·주소 오류를 항목 이름�
   assert.match(inputError(el('image_url', 'bad', { typeMismatch: true }, { required: false })), /https:\/\//)
   assert.equal(inputError(el('image_url', '', { valid: true }, { required: false })), '')
   assert.equal(inputError(el('brand_name', '브랜드')), '')
+})
+
+async function withFetch(reply, run) {
+  const api = await import('../src/shared/admin_api.js')
+  const original = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, options])
+    const [status, body] = reply(url)
+    return { ok: status < 400, status, json: async () => JSON.parse(body) }
+  }
+  api.admin.value = null
+  api.expired.value = false
+  try { await run(api, calls) } finally { globalThis.fetch = original }
+}
+
+test('로그인하면 이름을 저장하고 토큰 없이 확인용 헤더만 보낸다', () =>
+  withFetch(() => [200, '{"data":{"name":"홍길동"}}'], async (api, calls) => {
+    await api.login('a@example.com', 'pw')
+    assert.equal(api.admin.value.name, '홍길동')
+    assert.equal(calls[0][0], '/api/v1/admin/auth/login')
+    assert.deepEqual(calls[0][1].headers, { 'Content-Type': 'application/json', 'X-Omni-Request': '1' })
+  }))
+
+test('작업 중 401은 로그인 만료로 표시하고 로그인 실패 401은 서버 문구만 보여준다', () =>
+  withFetch(() => [401, '{"error":{"code":"ADMIN_UNAUTHORIZED","message":"이메일 또는 비밀번호를 확인해 주세요."}}'], async api => {
+    await assert.rejects(api.login('a@example.com', 'x'), /이메일 또는 비밀번호/)
+    assert.equal(api.expired.value, false)
+    await assert.rejects(api.adminRequest('/api/v1/admin/orders'), /로그인이 만료되었습니다/)
+    assert.equal(api.expired.value, true)
+  }))
+
+test('로그인하지 않은 것과 서버에 연결하지 못한 것을 구분한다', async () => {
+  await withFetch(() => [401, '{}'], async api => assert.equal(await api.checkSession(), false))
+  await withFetch(() => [503, '{}'], api => assert.rejects(api.checkSession()))
+  await withFetch(() => [200, '<html>'], api => assert.rejects(api.checkSession(), /연결하지 못했습니다/))
+})
+
+test('로그인 후 돌아갈 주소는 관리자 사이트 안의 경로만 받는다', async () => {
+  const { returnPath } = await import('../src/shared/admin_api.js')
+  for (const path of ['/admin', '/admin/orders?facility=DC-01', '/admin/network/stock']) assert.equal(returnPath(path), path)
+  for (const path of [undefined, ['/admin/orders'], 'https://evil.example', '//evil.example', '/administrator', '/server', '/admin/login?next=/admin'])
+    assert.equal(returnPath(path), '/admin')
 })

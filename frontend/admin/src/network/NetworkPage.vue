@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { admin } from '../shared/admin_api'
 import { format } from '../shared/simulation'
 import NetworkMap from './NetworkMap.vue'
 import DriveView from './DriveView.vue'
@@ -22,44 +23,34 @@ const types = [...new Set(places.map(p => p.type))]
 const statuses = Object.keys(palette)
 const network = shallowRef(networkData())
 const findPlace = id => network.value.index.get(id)
-const token = ref('')
-const keyInput = ref('')
 const product = shallowRef(null)
 const loading = ref(false)
 const connected = ref(false)
 const error = ref('')
 let controller
-async function loadNetwork(key = '') {
+async function loadNetwork() {
   controller?.abort()
   controller = new AbortController()
   const { signal } = controller
   loading.value = true
   error.value = ''
-  keyInput.value = ''
   try {
-    const rows = await request(key ? '/inventory' : '/locations', key, signal)
+    const rows = await request('/inventory', signal)
     if (signal.aborted) return
     network.value = networkData(rows)
     connected.value = true
-    token.value = key
     focus.value = null
     from.value = to.value = ''
     product.value = null
   } catch (e) {
-    if (!signal.aborted) error.value = key ? e.message : '거점 API 연결 실패 · 기존 모의 지도 표시 중'
+    if (!signal.aborted) error.value = connected.value ? e.message : '재고 조회 실패 · 기존 모의 지도 표시 중'
   } finally {
     if (!signal.aborted) loading.value = false
   }
 }
-function lock() {
-  token.value = ''
-  product.value = null
-  network.value = networkData()
-  connected.value = false
-  focus.value = null
-  loadNetwork()
-}
-onMounted(() => loadNetwork())
+onMounted(loadNetwork)
+// 만료된 뒤 다시 로그인하면 재고를 새로 받는다.
+watch(admin, loadNetwork)
 onUnmounted(() => controller?.abort())
 const from = ref('')
 const to = ref('')
@@ -153,9 +144,8 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
 
 <template>
   <template v-if="ledger">
-    <FacilityDialog v-if="selected" :key="selected.id" :site="selected" :token="token"
-      :product="product" :ledger="ledger" :loading="loading" :error="error"
-      @unlock="loadNetwork" @lock="lock"/>
+    <FacilityDialog v-if="selected" :key="selected.id" :site="selected"
+      :product="product" :ledger="ledger"/>
     <div v-else>
       <p role="status">{{loading ? '거점 불러오는 중…' : error || '거점을 찾을 수 없습니다.'}}</p>
       <RouterLink to="/admin/network">← 전국 물류 네트워크</RouterLink>
@@ -181,9 +171,9 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
     <NetworkMap ref="map" :region="region" :places="visible" :selected="selected" :filtered="filtered" :quantities="product?.quantities"
       :trips="trips" :speed="speed" :focus="focus" @region="changeArea($event.hub)"
       @select="select" @track="track"/>
-    <FacilityDialog v-if="detailOpen && selected" :key="selected.id" :site="selected" :token="token"
-      :product="product" :loading="loading" :error="error"
-      @close="detailOpen=false" @unlock="loadNetwork" @lock="lock"/>
+    <FacilityDialog v-if="detailOpen && selected" :key="selected.id" :site="selected"
+      :product="product"
+      @close="detailOpen=false"/>
     <aside class="console">
       <div class="heading">
         <button v-if="region" class="return" @click="changeArea()">← 전국 보기</button>
@@ -195,14 +185,7 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
           <input type="search" v-model="search" placeholder="거점명 또는 ID 검색" aria-label="거점 검색"
             @keydown.esc="search=''" @keydown.enter="visible.length && select(visible[0].id)">
         </div>
-        <form v-if="!token" class="access" @submit.prevent="loadNetwork(keyInput)">
-          <input type="password" v-model="keyInput" aria-label="관리자 조회 키" placeholder="관리자 재고 조회 키" autocomplete="off" required>
-          <button :disabled="loading">재고 열기</button>
-        </form>
-        <template v-else>
-          <InventoryFilter :token="token" v-model="product"/>
-          <button class="lock" @click="lock">재고 잠금</button>
-        </template>
+        <InventoryFilter v-model="product"/>
         <p v-if="loading" role="status">거점 불러오는 중…</p>
         <p v-if="error" role="alert">{{error}} <button v-if="!connected" @click="loadNetwork()">재시도</button></p>
         <div class="site-filters">

@@ -283,7 +283,9 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 | 화면 | 경로 | 컴포넌트 | 호출 API |
 | --- | --- | --- | --- |
-| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(권역별 거점 상태 비율·개별 거점 적재율 도넛), `InventoryFilter`, `FacilityDialog` | `GET /warehouses/locations`, 조회 키 입력 시 `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock` |
+| 로그인 | `/admin/login` | `LoginPage`, `LoginForm` (작업 중 만료되면 `LoginDialog`) | `POST /auth/login` |
+| 관리자 공통 | `/admin/*` | `AdminLayout` (로그인하지 않으면 `/admin/login`으로 이동) | `GET /auth/session`, `POST /auth/logout` |
+| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(권역별 거점 상태 비율·개별 거점 적재율 도넛), `InventoryFilter`, `FacilityDialog` | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock` |
 | 입출고 내역 / 재고 현황 | `/admin/network/movements`, `/admin/network/stock` | `NetworkPage`, `StockOverview` | 전국 물류 네트워크와 동일 (입출고 내역은 모의 데이터) |
 | 주문 관리 | `/admin/orders` | `OrdersPage` | `GET /orders`, `POST /orders/{order_id}/stage`, `POST /orders/{order_id}/claim` |
 | 문의 관리 | `/admin/inquiries` | `InquiriesPage` | `GET /inquiries`, `GET /inquiries/{inquiry_id}`, `POST /inquiries/{inquiry_id}/answer` |
@@ -355,8 +357,8 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 - 관리자 로그인으로 발급되는 `omni_admin_session` 쿠키가 필요하며, 없거나 만료되면 401을 반환합니다. 고객 로그인과는 별개입니다.
 - 쿠키로 인증하는 POST 요청은 `X-Omni-Request: 1` 헤더도 필요합니다. (없으면 400)
-- 관리자 화면을 로그인 방식으로 바꿀 때까지 기존 키도 허용합니다. 거점별 재고는 `Authorization: Bearer {WAREHOUSE_ADMIN_KEY}`, 나머지는 `X-Admin-Token: {ADMIN_API_TOKEN}`입니다.
-- `GET /warehouses/locations`만 인증 없이 열려 있습니다. 관리자 첫 화면을 바꾼 뒤 막을 예정입니다.
+- 가상 물류센터를 로그인 방식으로 바꿀 때까지 기존 키도 허용합니다. 거점별 재고는 `Authorization: Bearer {WAREHOUSE_ADMIN_KEY}`, 나머지는 `X-Admin-Token: {ADMIN_API_TOKEN}`입니다.
+- `GET /warehouses/locations`만 인증 없이 열려 있습니다. 이제 부르는 화면이 없어, 화면 배포가 끝나면 막을 예정입니다.
 
 **관리자 · 로그인 — `/api/v1/admin/auth`**
 

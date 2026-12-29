@@ -1,14 +1,14 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+import { admin } from '../shared/admin_api'
 import { format, getFacility } from '../shared/simulation'
 import StockOverview from './StockOverview.vue'
 import { request } from './warehouse'
 import { filterMovements, koreaDate, matchesProduct, movements, summarizeMovements } from './movements'
 
-const props = defineProps(['site','token','product','loading','error','ledger'])
-const emit = defineEmits(['close','unlock','lock'])
+const props = defineProps(['site','product','ledger'])
+const emit = defineEmits(['close'])
 const dialog = ref()
-const key = ref('')
 const tab = computed(() => props.ledger)
 const now = Date.now()
 const today = koreaDate(now)
@@ -40,32 +40,26 @@ const pages = computed(() => Math.ceil(results.value.length/size))
 const current = computed(() => results.value.slice((page.value-1)*size,page.value*size))
 const metrics = computed(() => [
   ['현재 재고',props.site.stock],['최대 수용량',props.site.capacity],
-  ['금일 모의 입고',props.token ? todayStats.value.inbound : null],
-  ['금일 모의 출고',props.token ? todayStats.value.outbound : null],
+  ['금일 모의 입고',todayStats.value.inbound],
+  ['금일 모의 출고',todayStats.value.outbound],
   ['모의 입고 예정',props.site.expected ?? '미집계'],['모의 출고 대기',props.site.pending ?? '미집계'],
 ])
 function period(days) {
   start.value = koreaDate(now,days-1)
   end.value = today
 }
-function unlock() {
-  emit('unlock',key.value)
-  key.value = ''
-}
 onMounted(() => dialog.value.showModal?.())
 watch([tab,search,start,end,kind], () => { page.value = 1 })
 watch([page,tab,search,start,end,kind], () => dialog.value?.querySelector('.ledger')?.scrollTo(0,0))
-watch(() => [props.site.id,props.token], async ([id, token], _, cleanup) => {
+watch(() => [props.site.id,admin.value], async ([id], _, cleanup) => {
   const controller = new AbortController()
   cleanup(() => controller.abort())
   rows.value = []
   page.value = 1
   failure.value = ''
-  pending.value = false
-  if (!token) return
   pending.value = true
   try {
-    const data = await request('/'+encodeURIComponent(id)+'/stock', token, controller.signal)
+    const data = await request('/'+encodeURIComponent(id)+'/stock', controller.signal)
     if (!controller.signal.aborted) rows.value = data
   } catch (e) {
     if (!controller.signal.aborted) failure.value = e.message
@@ -88,7 +82,6 @@ watch(() => [props.site.id,props.token], async ([id, token], _, cleanup) => {
         </div>
         <div class="actions">
           <RouterLink v-if="getFacility(site.id)" :to="{name:'analytics',query:{facility:site.id}}">거점 분석 ↗</RouterLink>
-          <button v-if="token" @click="emit('lock')">재고 잠금</button>
           <button v-if="!ledger" class="close" aria-label="거점 상세 닫기" autofocus @click="dialog.close()">×</button>
         </div>
       </div>
@@ -111,14 +104,7 @@ watch(() => [props.site.id,props.token], async ([id, token], _, cleanup) => {
         </RouterLink>
         <small>시뮬레이션 · 단위 개</small>
       </div>
-      <form v-if="!token" class="unlock" @submit.prevent="unlock">
-        <b>관리자 재고 조회</b>
-        <p>조회 키를 입력하면 상품별 부족량과 모의 발주 판단, 입출고 내역을 확인할 수 있습니다.</p>
-        <input type="password" v-model="key" required placeholder="관리자 조회 키" aria-label="거점 상세 조회 키" autocomplete="off">
-        <button :disabled="loading">{{loading?'조회 중…':'조회하기'}}</button>
-        <p v-if="error" role="alert">{{error}}</p>
-      </form>
-      <p v-else-if="pending" role="status">상품 재고를 불러오는 중입니다.</p>
+      <p v-if="pending" role="status">상품 재고를 불러오는 중입니다.</p>
       <p v-else-if="failure" role="alert">{{failure}}</p>
       <StockOverview v-else-if="!ledger" :site="site" :items="rows" :history="history" :now="now" :product="product"/>
       <template v-else>
@@ -201,10 +187,7 @@ watch(() => [props.site.id,props.token], async ([id, token], _, cleanup) => {
 .sections a:hover,.sections a.router-link-exact-active {color:#185d0c;border-color:var(--lime)}
 .sections small {margin-left:auto}
 .criteria input[type=search] {flex:1;min-width:180px}
-.criteria button[aria-pressed=true],.unlock button {background:var(--lime);color:#113105;border-color:var(--lime);font-weight:700}
-.unlock {padding:48px 10px;text-align:center}
-.unlock b {font-size:20px}
-.unlock input {margin:12px 8px 0 0}
+.criteria button[aria-pressed=true] {background:var(--lime);color:#113105;border-color:var(--lime);font-weight:700}
 .totals {gap:20px;margin:15px 0 8px}
 .totals strong,.ledger b {color:#227410}
 .sheet .out,.sheet [role=alert] {color:#b2263d}

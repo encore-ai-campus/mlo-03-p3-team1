@@ -1,4 +1,4 @@
-// 관리자 주문 관리 API 호출과 단계 표시 규칙. 토큰은 메모리에만 두고 저장하지 않는다.
+// 관리자 주문 관리 API 호출과 단계 표시 규칙.
 import { adminRequest } from '../shared/admin_api.js'
 
 export const stages = ['주문 접수', '상품 준비 중', '배송 중', '배송 완료']
@@ -27,21 +27,21 @@ export function canAdvance(order) {
   return !order.claim_type && order.stage < FINAL_STAGE
 }
 
-function request(path, token, body) {
-  return adminRequest('/api/v1/admin/orders' + path, token, body)
+function request(path, body) {
+  return adminRequest('/api/v1/admin/orders' + path, body)
 }
 
-export function listOrders(token, stage, claimStatus = '') {
+export function listOrders(stage, claimStatus = '') {
   const query = new URLSearchParams({ limit: '100' })
   if (stage !== '') query.set('stage', String(stage))
   if (claimStatus) query.set('claim_status', claimStatus)
-  return request('?' + query, token)
+  return request('?' + query)
 }
 
-export function advanceOrder(token, order) {
-  return request(`/${order.order_id}/stage`, token, { expected_stage: order.stage })
+export function advanceOrder(order) {
+  return request(`/${order.order_id}/stage`, { expected_stage: order.stage })
 }
 
-export function resolveClaim(token, order, decision) {
-  return request(`/${order.order_id}/claim`, token, { decision })
+export function resolveClaim(order, decision) {
+  return request(`/${order.order_id}/claim`, { decision })
 }

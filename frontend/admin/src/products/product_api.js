@@ -1,16 +1,15 @@
 import { ref } from 'vue'
-import { adminRequest, adminToken } from '../shared/admin_api'
+import { adminRequest } from '../shared/admin_api'
 
 const base = '/api/v1/admin/products'
 export const options = ref(null)
 export const accessError = ref('')
 
-export async function authorize() {
+export async function loadOptions() {
   options.value = null
   accessError.value = ''
-  if (!adminToken.value) return
   try {
-    const data = await adminRequest(base + '/options', adminToken.value)
+    const data = await adminRequest(base + '/options')
     if (!data.categories.length || !data.centers.length) {
       accessError.value = '등록 가능한 카테고리 또는 물류센터가 없습니다.'
       return
@@ -22,11 +21,11 @@ export async function authorize() {
 }
 
 export function registerProduct(form) {
-  return adminRequest(base, adminToken.value, {
+  return adminRequest(base, {
     ...form, image_url: form.image_url || null, flags: form.flags || null,
   })
 }
 
 export function republish(id) {
-  return adminRequest(base + '/' + id + '/publish', adminToken.value, {})
+  return adminRequest(base + '/' + id + '/publish', {})
 }
