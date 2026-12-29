@@ -58,3 +58,23 @@ main:has(> .admin) { max-width:none; padding:0 }
 .admin .brand svg path:nth-child(2) {fill:#298517}
 .admin .brand svg path:last-child {fill:var(--coral)}
 .admin .demo::before {color:var(--coral)}
+.admin .account { display:flex; margin-left:12px; align-items:center; gap:10px; font-weight:600; min-width:0 }
+.admin .account span { max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.admin .account button { padding:6px 12px; font-size:13px; flex:none }
+/* 누가 로그인해 있는지 확인되지 않으면 입력한 내용을 남긴 채 가린다.
+   브라우저는 dialog를 부모와 따로 보이게 하므로, 거점 상세 창도 직접 가린다. */
+.admin .workspace.locked, .admin .workspace.locked dialog { visibility:hidden }
+.admin .changed { margin:0; padding:12px 16px; border:1px solid #f0d9a8; border-radius:10px; background:#fff8e6; color:#6b4a00 }
+.admin .changed button { margin-left:8px; padding:4px 12px }
+@media(max-width:1180px){
+  /* 좁은 화면에서는 이름과 로그아웃을 첫 줄에 두고 메뉴는 다음 줄에서 옆으로 넘긴다. */
+  .admin .bar { height:auto; padding-top:10px; gap:0 12px }
+  .admin .brand { margin-right:0 }
+  .admin .account { margin-left:auto }
+  .admin .demo { margin-left:0 }
+  .admin nav { order:3; width:100%; gap:22px; flex-wrap:nowrap; overflow-x:auto }
+  .admin nav a { flex:none; padding-block:12px 9px }
+}
+@media(max-width:480px){ .admin .account span { max-width:110px } }
+.admin .alarm { margin:0; color:#b03222 }
+.admin .offline p { color:var(--muted); line-height:1.65 }

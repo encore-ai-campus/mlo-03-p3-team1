@@ -1,7 +1,6 @@
 <script setup>
-import { computed, nextTick, ref } from 'vue'
-import { adminToken } from '../shared/admin_api'
-import { accessError, authorize, options, registerProduct, republish } from './product_api'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { ALREADY_SAVED, UNANSWERED, accessError, loadOptions, noAnswer, options, registerProduct, republish } from './product_api'
 import { disclosureFields, emptyDisclosure } from './disclosure_fields'
 import { inputError, serverErrors } from './form_errors'
 
@@ -17,14 +16,18 @@ const form = ref(emptyForm())
 const busy = ref(false)
 const error = ref('')
 const result = ref(null)
+// 등록 요청을 보냈지만 결과를 받지 못한 상품 코드
+const unanswered = ref('')
 const formEl = ref(null)
 const errors = ref({})
 const invalidPrice = computed(() => form.value.list_price !== '' && form.value.sale_price > form.value.list_price)
 
-async function login() {
+// 카테고리와 입고 가능한 물류센터 목록을 받아야 입력을 시작할 수 있다.
+async function prepare() {
   busy.value = true
-  try { await authorize() } finally { busy.value = false }
+  try { await loadOptions() } finally { busy.value = false }
 }
+onMounted(prepare)
 
 // 입력란 공통 속성. name으로 오류를 연결한다.
 const field = name => ({ name, 'aria-invalid': errors.value[name] ? 'true' : undefined })
@@ -66,10 +69,12 @@ async function submit() {
   try {
     result.value = result.value ? await republish(result.value.product_id) : await registerProduct(form.value)
   } catch (e) {
-    if (e.status === 401) options.value = null
     rejected = e.status === 422 ? serverErrors(e.details) : null
+    const code = form.value.source_goods_no
+    if (!result.value && noAnswer(e)) unanswered.value = code
     error.value = e.status === 422 ? '입력한 값과 이미지 주소, 상품정보제공고시를 확인해 주세요.'
-      : e.status ? e.message : '서버 응답을 확인하지 못했습니다. 상품 코드를 유지한 채 다시 시도해 주세요.'
+      : noAnswer(e) ? UNANSWERED
+      : unanswered.value === code && e.message.includes('이미 등록된 상품 코드') ? ALREADY_SAVED : e.message
   } finally {
     busy.value = false
   }
@@ -82,22 +87,20 @@ function reset() {
   result.value = null
   error.value = ''
   errors.value = {}
+  unanswered.value = ''
 }
 </script>
 
 <template>
   <section class="registration">
     <h1>상품 등록</h1>
-    <form v-if="!options" class="panel pad access" @submit.prevent="login">
-      <h2>관리자 인증</h2>
-      <p>관리자 토큰을 입력하면 상품 정보와 초기 재고를 등록할 수 있습니다.</p>
-      <div class="credentials">
-        <input v-model="adminToken" type="password" aria-label="관리자 토큰" autocomplete="off"
-               placeholder="관리자 토큰" required maxlength="256" :disabled="busy">
-        <button class="action" :disabled="busy || !adminToken">{{ busy ? '확인 중…' : '확인' }}</button>
-      </div>
-      <p v-if="accessError" role="alert">{{ accessError }}</p>
-    </form>
+    <section v-if="!options" class="panel pad access">
+      <p v-if="busy" role="status">등록에 필요한 정보를 불러오는 중입니다.</p>
+      <template v-else>
+        <p role="alert">{{ accessError }}</p>
+        <button type="button" @click="prepare">다시 시도</button>
+      </template>
+    </section>
     <form v-else ref="formEl" class="split" novalidate @submit.prevent="submit" @input="clearError">
       <fieldset class="panel pad fields" :disabled="busy || !!result">
         <h2 class="wide">상품 정보</h2>
@@ -171,7 +174,6 @@ function reset() {
         <button v-if="result" type="button" :disabled="busy" @click="reset">새 상품 등록</button>
       </div>
     </form>
-    <p v-if="!options && error" role="alert">{{ error }}</p>
   </section>
 </template>
 
@@ -191,7 +193,6 @@ function reset() {
 .registration button:disabled { opacity:.55; cursor:default }
 .registration p { line-height:1.6; margin:0 }
 .access { max-width:600px }
-.credentials { display:grid; grid-template-columns:1fr 90px; gap:10px }
 [role=alert], .fieldError { color:#b03222 }
 .fieldError { font-size:13px }
 .registration [aria-invalid=true] { border-color:#b03222 }

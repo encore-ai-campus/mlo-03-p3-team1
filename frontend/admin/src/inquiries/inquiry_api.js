@@ -18,20 +18,20 @@ export function inquiryLabel(inquiry) {
 
 // 최신 문의부터 PAGE_SIZE건씩 받는다. 다음 페이지는 마지막으로 받은 문의번호(beforeId)보다 작은 문의다.
 // 앞쪽 문의에 답변해 답변 대기 목록에서 빠져도 다음 페이지가 밀리거나 누락되지 않는다.
-export function listInquiries(token, answered = '', beforeId = null) {
+export function listInquiries(answered = '', beforeId = null) {
   const query = new URLSearchParams({ limit: String(PAGE_SIZE) })
   if (answered) query.set('answered', answered)
   if (beforeId) query.set('before_id', String(beforeId))
-  return adminRequest(`${BASE}?${query}`, token)
+  return adminRequest(`${BASE}?${query}`)
 }
 
-export function getInquiry(token, inquiryId) {
-  return adminRequest(`${BASE}/${inquiryId}`, token)
+export function getInquiry(inquiryId) {
+  return adminRequest(`${BASE}/${inquiryId}`)
 }
 
 // 화면에서 본 기존 답변을 함께 보내 다른 관리자가 먼저 바꾼 답변을 덮어쓰지 않게 한다.
-export function answerInquiry(token, inquiry, answer) {
-  return adminRequest(`${BASE}/${inquiry.inquiry_id}/answer`, token,
+export function answerInquiry(inquiry, answer) {
+  return adminRequest(`${BASE}/${inquiry.inquiry_id}/answer`,
     { answer, expected_answer: inquiry.answer ?? null })
 }
 

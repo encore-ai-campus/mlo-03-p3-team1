@@ -1,20 +1,11 @@
+import { adminRequest } from '../shared/admin_api.js'
 import { getFacility } from '../shared/simulation.js'
 import { places, regionOf, regions, routes } from './routes.js'
 
 const previous = new Map(places.map(p => [p.id,p]))
 const base = '/api/v1/admin/warehouses'
 
-export async function request(path, key, signal) {
-  const response = await fetch(base + path, {
-    headers: key ? { Authorization: 'Bearer ' + key } : {},
-    cache: 'no-store', signal, redirect: 'error',
-  })
-  if (response.status === 401) throw new Error('관리자 조회 키를 확인하세요.')
-  if (!response.ok) throw new Error('재고 API에 연결할 수 없습니다.')
-  const body = await response.json()
-  if (!body.success || !body.data) throw new Error('조회 결과를 확인할 수 없습니다.')
-  return body.data
-}
+export const request = (path, signal) => adminRequest(base + path, undefined, signal)
 
 export const areaOf = p => p?.area ? regions[p.area - 1] : regionOf(p?.id)
 

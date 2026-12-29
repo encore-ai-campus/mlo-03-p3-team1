@@ -1,6 +1,5 @@
 <script setup>
-import { reactive, ref } from 'vue'
-import { adminToken as token } from '../shared/admin_api'
+import { onMounted, reactive, ref } from 'vue'
 import { orderTime } from '../orders/order_api'
 import {
   PAGE_SIZE, PUBLIC_ANSWER_NOTICE, answerFilters, answerInquiry, appendPage, getInquiry, inquiryLabel, listInquiries,
@@ -28,11 +27,11 @@ function show(page, reset) {
 
 // 조회 버튼·필터 변경은 첫 페이지부터 다시 받는다.
 async function load() {
-  if (!token.value || busy.value) return
+  if (busy.value) return
   busy.value = true
   message.value = ''
   try {
-    show(await listInquiries(token.value, answered.value), true)
+    show(await listInquiries(answered.value), true)
   } catch (e) {
     message.value = e.message
   } finally { busy.value = false }
@@ -43,7 +42,7 @@ async function more() {
   if (!last || busy.value) return
   busy.value = true
   try {
-    show(await listInquiries(token.value, answered.value, last.inquiry_id), false)
+    show(await listInquiries(answered.value, last.inquiry_id), false)
   } catch (e) {
     message.value = e.message
   } finally { busy.value = false }
@@ -60,7 +59,7 @@ async function save(inquiry) {
   busy.value = true
   message.value = ''
   try {
-    const result = await answerInquiry(token.value, inquiry, answer)
+    const result = await answerInquiry(inquiry, answer)
     inquiry.answered_at = result.answered_at
     message.value = `문의 ${id}번 답변을 ${inquiry.answer ? '수정' : '등록'}했습니다.`
     inquiry.answer = answer
@@ -74,7 +73,7 @@ async function save(inquiry) {
     if (e.code === 'INQUIRY_NOT_FOUND') drop(inquiry)
     if (e.code === 'ANSWER_CHANGED') {
       try {
-        const latest = await getInquiry(token.value, id)
+        const latest = await getInquiry(id)
         // 이후 저장은 최신 답변을 기준으로 비교한다. 초안은 관리자가 고른 내용을 유지한다.
         inquiry.answer = latest.answer
         pristine[id] = latest.answer ?? ''
@@ -88,7 +87,7 @@ async function save(inquiry) {
 }
 
 function pick(value) {
-  if (answered.value === value) return
+  if (busy.value || answered.value === value) return
   answered.value = value
   load()
 }
@@ -98,6 +97,8 @@ function useLatest(inquiry) {
   drafts[id] = pristine[id] = conflicts[id]
   delete conflicts[id]
 }
+
+onMounted(load)
 </script>
 
 <template>
@@ -110,17 +111,13 @@ function useLatest(inquiry) {
       <form class="toolbar" @submit.prevent="load">
         <div class="segments" role="group" aria-label="답변 상태">
           <button v-for="[value, label] in answerFilters" :key="value" type="button"
-            :aria-pressed="answered === value" @click="pick(value)">{{ label }}</button>
+            :aria-pressed="answered === value" :disabled="busy" @click="pick(value)">{{ label }}</button>
         </div>
-        <input v-model="token" type="password" autocomplete="off" aria-label="관리자 토큰" placeholder="관리자 토큰">
-        <button class="primary" :disabled="!token || busy">조회</button>
+        <button class="primary" :disabled="busy">조회</button>
       </form>
     </header>
     <p v-if="message" class="notice" role="status">{{ message }}</p>
-    <p v-else-if="!loaded" class="empty">
-      관리자 토큰을 입력하고 <b>조회</b>를 누르면 문의 목록이 표시됩니다.
-      토큰은 서버 <code>.env</code>의 <code>ADMIN_API_TOKEN</code> 값입니다.
-    </p>
+    <p v-else-if="!loaded" class="empty">문의를 불러오는 중입니다.</p>
     <div v-if="loaded" class="inquiries">
       <article v-for="inquiry in inquiries" :key="inquiry.inquiry_id" class="inquiry"
         :data-state="inquiry.answer ? 'answered' : 'waiting'">
@@ -173,7 +170,6 @@ function useLatest(inquiry) {
 .intro h1 { margin:0 0 6px }
 .intro p { margin:0; color:var(--muted); font-size:13px; line-height:1.65 }
 .toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
-.toolbar input { width:160px }
 .inquiry-board :is(input,select,button,textarea) { border-color:#d5e2d0; transition:border-color .15s, box-shadow .15s, background .15s }
 .inquiry-board :is(input,select,button,textarea):focus-visible { outline:none; border-color:var(--lime); box-shadow:0 0 0 3px #50df0033 }
 .inquiry-board button:disabled { opacity:.45; cursor:not-allowed }
@@ -187,7 +183,6 @@ function useLatest(inquiry) {
 
 .notice { margin:0; padding:12px 28px; background:#f4fbef; border-block:1px solid var(--mint-line); color:#24552a; font-weight:600; font-size:13px }
 .empty { margin:0; padding:28px; color:var(--muted); font-size:13px; border-top:1px solid #edf2ea }
-.empty code { padding:1px 6px; border-radius:5px; background:#f1f5ef; font-size:12px }
 
 .inquiries { display:grid; gap:14px; padding:18px 28px 26px; background:#fafcf8; border-top:1px solid #edf2ea }
 .inquiry { position:relative; padding:18px 22px 18px 26px; background:white; border:1px solid #e6ede3; border-radius:12px; overflow:hidden }
@@ -217,7 +212,6 @@ function useLatest(inquiry) {
   .notice, .empty { padding-inline:16px }
   .inquiries { padding:14px 12px 20px }
   .inquiry { padding:16px 14px 16px 18px }
-  .toolbar input { flex:1 1 100%; width:auto }
   .reply { flex-direction:column; align-items:stretch }
 }
 @media(prefers-reduced-motion:reduce){ .inquiry-board * { transition:none !important } }

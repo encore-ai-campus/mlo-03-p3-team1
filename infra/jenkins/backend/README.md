@@ -465,18 +465,20 @@ HAProxy에 연결하기 전에 문제가 있으면 `sudo systemctl disable --now
 
 ### 사용자(8002) HAProxy 연결 상태
 
-2026-12-28에 세션 조회를 먼저, 로그인·가입 등 나머지를 이어서 8002로 연결했습니다. 처음 연결할 때 127을 활성, 128을 예비(`backup`)로 두었고, 이후 활성 서버는 배포할 때마다 바뀔 수 있습니다.
+2026-12-28에 세션 조회를 먼저, 로그인·가입 등 나머지를 이어서 8002로 연결했습니다. 처음 연결할 때 127을 활성, 128을 예비(`backup`)로 두었고, 이후 활성 서버는 배포할 때마다 바뀔 수 있습니다. 2026-12-29에 관리자 로그인 주소 세 개를 추가했습니다.
 
 | 주소 (`/api/v1/user/auth/` 생략) | 처리 |
 | --- | --- |
 | `signup`, `login`, `session`, `logout`, `withdraw`, `preferences`, `profile`, `password` | `user-server` (8002) |
+| `/api/v1/admin/auth/`의 `login`, `session`, `logout` | `user-server` (8002) |
 | `review`, `inquiry` | `product-server` (8003) |
 | `checkout`, `direct-checkout`, `claim`, `orders/search` | `order-server` (8004) |
 
-아래 규칙은 `use_backend fastapi-server if is_api`보다 위에 있어야 합니다. `/user/auth/`는 상품·주문도 나눠 쓰므로 앞부분 일치로 보내지 않습니다. **회원 API를 새로 만들면 이 규칙에도 주소를 추가해야 합니다.** 추가하지 않으면 8000으로 갑니다.
+아래 규칙은 `use_backend fastapi-server if is_api`보다 위에 있어야 합니다. `/user/auth/`는 상품·주문도 나눠 쓰므로 앞부분 일치로 보내지 않습니다. **회원 API나 관리자 로그인 API를 새로 만들면 이 규칙에도 주소를 추가해야 합니다.** 추가하지 않으면 8000으로 갑니다.
 
 ```haproxy
     acl is_user path /api/v1/user/auth/signup /api/v1/user/auth/login /api/v1/user/auth/session /api/v1/user/auth/logout /api/v1/user/auth/withdraw /api/v1/user/auth/preferences /api/v1/user/auth/profile /api/v1/user/auth/password
+    acl is_user path /api/v1/admin/auth/login /api/v1/admin/auth/session /api/v1/admin/auth/logout
     use_backend user-server if is_user
 
 backend user-server
@@ -787,7 +789,9 @@ cd /home/test/omni_backend/current
 - `모두 정상입니다.`가 나와야 다음 단계로 갑니다.
 - **점검이 중간에 끊기거나 로그아웃에 실패해도 `disable`을 실행합니다.** 그 계정의 남은 로그인이 모두 삭제됩니다. 터널도 닫습니다.
 
-HAProxy의 `is_user` 규칙에 `/api/v1/admin/auth/login`, `/api/v1/admin/auth/session`, `/api/v1/admin/auth/logout`을 추가하기 전과 후에, 운영 주소로 온 요청을 실제로 처리한 서비스를 확인합니다. 추가 전에는 `omni_backend`, 추가 후에는 `omni_user`의 활성 서버에만 나와야 합니다.
+HAProxy의 `is_user` 규칙에 `/api/v1/admin/auth/login`, `/api/v1/admin/auth/session`, `/api/v1/admin/auth/logout`을 추가하기 전과 후에, 운영 주소로 온 요청을 실제로 처리한 서비스를 확인합니다. 추가 전에는 `omni_backend`, 추가 후에는 `omni_user`의 활성 서버에만 나와야 합니다. **2026-12-29에 추가했고**, 운영 주소로 보낸 요청을 `omni_user`만 처리한 것을 확인했습니다.
+
+124 안에서 확인할 때는 `127.0.0.1`이 아니라 `192.168.0.124`로 요청합니다. HTTPS를 이 주소에서만 받습니다.
 
 ```sh
 curl -s -o /dev/null -w '%{http_code}\n' https://admin.omni.o-r.kr/api/v1/admin/auth/session   # 로그인 없이 401
@@ -908,6 +912,8 @@ done
    - 관리자 화면: 주문·문의 목록이 나오고, 전국 물류 네트워크에서 조회 키로 거점별 재고가 조회됨
    - 가상 물류센터: 센터 운영 모드에서 조회 키와 토큰으로 상품 재고와 이동 내역이 조회됨
    - 점검용 계정을 사용 중지했고 터널을 닫음
+
+**관리자 화면은 서버가 `admin_id`와 `expires_in`을 보내야 열립니다.** 두 서버의 8000·8002에서 `check_admin_login`이 통과한 뒤 관리자 화면을 배포합니다. 8000이나 8002를 이 항목이 없는 버전으로 되돌리려면, **먼저 관리자 화면을 토큰 입력 방식의 이전 버전으로 되돌립니다.** 순서가 바뀌면 관리자 화면이 잠기지만 저장된 데이터에는 영향이 없습니다.
 
 **HAProxy 설정은 대부분 되돌리지 않습니다.** 두 방식을 모두 지원하는 버전에는 8002에 로그인 API가 있기 때문입니다. 8002를 관리자 로그인 API가 없는 버전까지 되돌릴 때만, 배포하기 전에 `is_user`에서 관리자 주소 세 개를 뺍니다. 뺀 뒤에는 8000이 처리하므로 8000에 로그인 API가 있는지 먼저 확인합니다. 테이블 `admin_users`, `admin_sessions`는 지우지 않습니다.
 
