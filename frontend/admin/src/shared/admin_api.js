@@ -20,8 +20,8 @@ let timer
 let deadline = Infinity
 // 로그인할 때마다 늘린다. 로그인하기 전에 보낸 요청의 늦은 응답이 새 로그인 상태를 바꾸지 않게 한다.
 let version = 0
-// 겹쳐서 확인할 때 마지막 확인 결과만 화면에 반영한다.
-let checks = 0
+// 가장 나중에 시작한 확인. 확인이 겹치면 이 결과만 화면에 반영하고, 변경 요청을 보낼지도 이 결과로 정한다.
+let latest
 // 페이지를 비우고 새로 여는 중인지. 이때 도착한 응답은 화면에 넘기지 않고, 변경 요청도 보내지 않는다.
 let leaving = false
 
@@ -55,11 +55,16 @@ export async function adminRequest(url, body, signal) {
   return json.data
 }
 
-// 로그인·세션 응답을 받는다. 관리자 번호나 남은 시간이 없으면(이전 버전 서버) 같은 관리자인지, 언제 만료되는지
+const MAX_SECONDS = 24 * 60 * 60 // 서버 설정 ADMIN_SESSION_SECONDS의 상한
+const whole = (value, max) => Number.isInteger(value) && value > 0 && value <= max
+const complete = data => whole(data?.admin_id, Number.MAX_SAFE_INTEGER) && whole(data.expires_in, MAX_SECONDS)
+  && typeof data.name === 'string' && data.name.trim() !== ''
+
+// 로그인·세션 응답을 받는다. 관리자 번호, 이름, 남은 시간이 없거나 올바르지 않으면(이전 버전 서버) 같은 관리자인지, 언제 만료되는지
 // 알 수 없으므로 이름으로 짐작하지 않고 확인 실패로 처리한다.
 async function requestAdmin(path, body) {
   const data = await adminRequest(AUTH + path, body)
-  if (data?.admin_id && data.expires_in) return data
+  if (complete(data)) return data
   throw Object.assign(new Error('서버가 관리자 정보를 모두 보내지 않아 화면을 열 수 없습니다. 서버 담당자에게 알려 주세요.'), { incomplete: true })
 }
 
@@ -69,7 +74,7 @@ function accept(data) {
   // 만료 시각은 서버가 정한다.
   deadline = Date.now() + data.expires_in * 1000
   timer = setTimeout(checkNow, data.expires_in * 1000)
-  checks += 1
+  latest = Promise.resolve(true) // 먼저 보낸 확인의 늦은 응답이 이 로그인을 되돌리지 않게 한다.
   verification.value = ''
   if (!expired.value) return
   expired.value = false
@@ -107,23 +112,42 @@ export async function checkSession() {
 }
 
 // 이 화면의 관리자가 지금도 로그인해 있는지 서버에 확인한다. 만료됐으면 화면을 가리고, 다른 계정이면 비운다.
-async function confirmAdmin() {
-  const started = version
-  let current
-  try {
-    current = await requestAdmin('/session')
-  } catch (error) {
-    if (error.status !== 401) throw error
-    if (started === version) expired.value = true
-    return !expired.value
-  }
-  if (started !== version) return !expired.value
-  if (admin.value.admin_id !== current.admin_id) {
-    clearPage()
-    return false
-  }
-  accept(current)
-  return true
+// 그사이 새 확인이나 로그인이 있었으면 이 응답은 오래된 것이므로 버리고 false를 돌려준다.
+function confirmAdmin() {
+  const run = (async () => {
+    const outdated = () => leaving || run !== latest
+    let current
+    try {
+      current = await requestAdmin('/session')
+    } catch (error) {
+      if (outdated()) return false
+      if (error.status !== 401) throw error
+      expired.value = true
+      verification.value = ''
+      return false
+    }
+    if (outdated()) return false
+    if (admin.value.admin_id !== current.admin_id) {
+      clearPage()
+      return false
+    }
+    accept(current)
+    return true
+  })()
+  latest = run
+  return run
+}
+
+// 확인하는 동안 새 확인이 시작됐으면 그 결과까지 기다려, 마지막에 확인한 상태를 돌려준다.
+async function confirmLatest() {
+  confirmAdmin()
+  let run
+  let same
+  do {
+    run = latest
+    same = await run
+  } while (run !== latest)
+  return same && !leaving
 }
 
 // 다른 탭에서 계정이 바뀌었을 수 있으므로 변경 요청을 보내기 직전에 확인한다. unsent: 요청을 보내지 않았다는 표시.
@@ -131,7 +155,7 @@ async function confirmBeforeChange() {
   if (!admin.value) return // 비교할 관리자가 없다. 로그인하지 않은 요청은 서버가 거절한다.
   let message = EXPIRED
   try {
-    if (!leaving && await confirmAdmin()) return
+    if (!leaving && await confirmLatest()) return
   } catch {
     verification.value = 'failed'
     message = '로그인 상태를 확인하지 못해 저장하지 않았습니다. 잠시 후 다시 시도해 주세요.'
@@ -143,11 +167,8 @@ async function confirmBeforeChange() {
 export async function checkNow() {
   if (!admin.value || leaving) return
   if (Date.now() >= deadline) expired.value = true
-  const turn = checks += 1
   if (!verification.value) verification.value = 'checking'
-  let result = ''
-  try { await confirmAdmin() } catch { result = 'failed' }
-  if (turn === checks && !leaving) verification.value = result
+  try { await confirmAdmin() } catch { verification.value = 'failed' }
 }
 
 // 다른 탭의 로그인·로그아웃을 받고, 탭으로 돌아올 때 로그인 상태를 확인한다. 화면을 열 때 한 번 부른다.
