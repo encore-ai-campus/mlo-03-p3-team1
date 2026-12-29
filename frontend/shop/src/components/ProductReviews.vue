@@ -57,7 +57,7 @@ onMounted(() => load())
       <p>{{ '★'.repeat(product.examples.review.stars) }} {{ product.examples.review.body }}</p>
     </article>
     <p v-if="loading" role="status">리뷰를 불러오고 있어요.</p>
-    <button v-else-if="hasMore && !loading && !failed" class="acBtn" @click="load(true)">
+    <button v-else-if="hasMore && !failed" class="acBtn" @click="load(true)">
       리뷰 더 보기 · {{ items.length }}/{{ total }}
     </button>
   </section>
