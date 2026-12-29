@@ -181,14 +181,16 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
      소유자를 `test`로 바꾼 뒤 `runuser -u test`로 실행합니다. `test`로 접속하면 그대로 실행합니다.
 8. 서버에서 다음 순서로 처리합니다. (아래는 통합 앱 기준이며 주문·재고는 폴더, 서비스 이름, 포트, 앱만 다릅니다)
    - 배포 대상 값과 systemd 실행 명령이 허용한 조합인지 확인. 다르면 바로 종료
+   - 커밋 정보(`REVISION`)가 없거나 비어 있으면 현재 서비스를 그대로 두고 종료
    - `releases/<릴리스>`에 압축 해제, `shared/.env` 연결
    - `requirements.txt`가 같으면 기존 가상환경 재사용, 다르면 새로 생성
    - `import app.main` 검사 실패 시 현재 서비스를 그대로 두고 종료
    - `current` 링크 전환 후 `systemctl restart omni_backend`
    - `GET /health` 응답과 8000번 포트를 연 프로세스가 서비스인지 확인 (최대 30초)
-   - `/health`의 `revision`이 배포한 커밋인지 확인
-   - `/openapi.json`의 주소 목록이 배포한 앱의 목록과 모두 같은지 확인. 통합 앱에는 다른 서비스의 API도 있어, 필요한 주소가 있는지만 보면 어느 앱인지 구분할 수 없기 때문입니다
-   - 실패하면 직전 릴리스로 되돌리고 Jenkins 빌드를 실패 처리
+   - `/health`가 HTTP 200이고 `status`가 `ok`, `revision`이 배포한 커밋인지 확인
+   - `/openapi.json`의 HTTP 메서드와 주소가 배포한 앱과 모두 같은지 확인. 통합 앱에는 다른 서비스의 API도 있어, 필요한 주소가 있는지만 보면 어느 앱인지 구분할 수 없기 때문입니다
+   - 실패하면 직전 릴리스로 되돌리고 Jenkins 빌드를 실패 처리. 되돌린 앱도 같은 방법으로 확인하고, 통과할 때만 `롤백 완료`로 남깁니다
+   - 결과를 `.deploy_result`에 남깁니다. 배포에 실패하면 Jenkins가 이 파일을 읽어 Discord 알림에 `복구 미확인`인지 넣습니다
    - 성공하면 최근 릴리스 5개만 남기고 정리
 9. 트래픽 전환 대상 서버 배포가 끝나면 Publish Over SSH `mlo-01-haproxy`(root)로 `switch_backend_traffic.py`를 실행합니다.
    스크립트 파일은 올리지 않고 heredoc으로 넘깁니다. 자세한 동작은 아래 [HAProxy 트래픽 전환](#haproxy-트래픽-전환)을 참고하세요.
@@ -200,6 +202,7 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
 ├── current -> releases/<릴리스>
 ├── releases/<빌드번호-커밋>/   # app/, common/, services/, requirements.txt, venv -> shared/venvs/<해시>, .env -> shared/.env
 ├── incoming/                  # Jenkins 전송 파일 (성공 시 삭제)
+├── .deploy_result             # 마지막 배포 결과 (unchanged, restored, unverified, deployed)
 └── shared/
     ├── .env                   # DB 접속 정보 (권한 600, Git에 올리지 않음)
     └── venvs/<requirements 해시>/
@@ -328,7 +331,7 @@ groovy infra/jenkins/backend/tests/test_pipeline.groovy   # Groovy가 있을 때
 `test_pipeline.groovy`는 같은 GitHub Actions의 `pipeline` 작업에서 Jenkins와 같은 Groovy 2.4.21로 자동 실행합니다. Jenkins 배포 빌드에서는 실행하지 않습니다.
 Jenkins를 올려 Groovy 버전이 바뀌면 `.github/workflows/deploy_script_tests.yml`의 버전과 SHA-256도 함께 바꿉니다.
 
-- `test_deploy_targets.py`: 값이 빠지거나 섞이면 중단하는지, 네 파일의 값이 같은지, 배포 후 다른 앱이 실행되면 롤백하는지
+- `test_deploy_targets.py`: 값이 빠지거나 섞이면 중단하는지, 네 파일의 값이 같은지, 커밋 정보가 없으면 중단하는지, 배포 후 다른 앱이 실행되면 롤백하고 되돌린 앱도 확인하는지
 - `test_switch_backend_traffic.py`: 전환 설정 생성, 예비 서버 켜기·끄기·복구, frontend 작업과 겹칠 때 대기, 실패 시 복구
 - `test_active_server.py`: `Jenkinsfile`의 활성 서버 확인
 - `test_affected_services.py`: 영향받는 서비스 계산
@@ -743,6 +746,9 @@ journalctl -u omni_backend -n 50
 readlink /home/test/omni_backend/current
 cat /home/test/omni_backend/current/REVISION
 ```
+
+Discord 알림이나 로그에 `복구 미확인`이 있으면 위 명령으로 실행 중인 릴리스를 확인합니다. 되돌린 릴리스에 `REVISION`이 없는 경우에도 이렇게 표시합니다.
+이때는 되돌린 상태를 그대로 두므로, `/health`와 `/openapi.json`을 직접 확인합니다.
 
 직전 릴리스로 직접 되돌릴 때는 다음과 같이 실행합니다.
 

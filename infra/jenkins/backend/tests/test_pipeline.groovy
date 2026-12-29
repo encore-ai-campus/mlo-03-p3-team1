@@ -4,6 +4,7 @@ def simulate(Map input) {
     def trace = []
     def commands = []
     def logs = []
+    def checks = []
     def env = [BUILD_NUMBER: '42', JOB_BASE_NAME: input.job]
     def build = [currentResult: 'SUCCESS']
     def host = null
@@ -57,6 +58,9 @@ def simulate(Map input) {
             def call = (commands[-1] =~ /--service '(\w+)' --backend '([\w-]+)' --port '(\d+)' --action '([\w-]+)'(?: --target '([\d.]+)')?/)[0]
             step([call[4], call[5]].findAll().join(' '), args)
             trace[-1] += " ${call[1]} ${call[2]} ${call[3]}"
+        } else if (transfer.execCommand.contains('.deploy_result')) {
+            checks << server.configName - 'mlo-01-fastapi-'
+            if (input.unverified) { build.currentResult = args.failOnError ? 'FAILURE' : 'UNSTABLE' }
         } else if (transfer.execCommand.contains('flock')) {
             step("wait ${server.configName - 'mlo-01-fastapi-'}", args)
         } else {
@@ -71,7 +75,8 @@ def simulate(Map input) {
         failure = err.message
     }
     return [trace: trace, commands: commands, logs: logs, failure: failure, env: env, build: build,
-            steps: trace.collect { it.split(' ')[0] }, notice: env.FAILOVER_NOTICE ?: '']
+            steps: trace.collect { it.split(' ')[0] }, notice: env.FAILOVER_NOTICE ?: '',
+            checks: checks, rollback: env.ROLLBACK_NOTICE ?: '']
 }
 
 def release = '42-aaaaaaa'
@@ -170,6 +175,25 @@ result = simulate(job: 'order', labels: both, haproxy: 'green disabled', haproxy
 assert result.steps == ['deploy'] && result.notice.contains('꺼짐')
 result = simulate(job: 'backend', labels: both, haproxy: 'green disabled', failAt: 'deploy blue')
 assert result.failure && result.steps == ['deploy'] && result.notice == ''
+
+// 배포에 실패한 서버가 배포 전 버전인지 확인해 알린다. 확인에 실패해도 자동 장애 전환은 먼저 복구한다.
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', failAt: 'deploy blue')
+assert result.checks == ['blue'] && result.rollback.contains('fastapi-blue') && !result.rollback.contains('복구 미확인')
+assert result.commands[-1].contains("grep -qxE '${release} (unchanged|restored)' '/home/test/omni_order/.deploy_result'")
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', failAt: 'deploy blue', unverified: true)
+assert result.steps == ['standby-off', 'deploy', 'wait', 'standby-restore'] && result.notice.contains('order(8004) 켜짐')
+assert result.checks == ['blue'] && result.rollback.contains('복구 미확인') && result.rollback.contains('수동으로 롤백')
+// 앞선 복구가 실패해 SSH 작업을 건너뛰면 확인하지 못한 것으로 알린다.
+result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green disabled', failAt: 'deploy blue', failAlso: 'standby-restore')
+assert result.checks.isEmpty() && result.rollback.contains('복구 미확인')
+// 통합 앱도 확인하고, 두 번째 서버에서 실패하면 그 서버를 확인한다.
+result = simulate(job: 'backend', labels: both, haproxy: 'green disabled', failAt: 'deploy green')
+assert result.checks == ['green'] && result.rollback.contains('fastapi-green')
+// 배포가 아니라 전환에서 실패했거나 성공했으면 확인하지 않는다.
+['switch 192.168.0.127', null].each { failAt ->
+    result = simulate(job: 'order', labels: both, haproxy: 'green backup', haproxyAfter: 'green backup', failAt: failAt)
+    assert result.checks.isEmpty() && result.rollback == ''
+}
 
 // 서비스 라벨과 색상 라벨이 같은 PR에 있어야 배포한다.
 ['#1|backend blue\n', '#1|order\n', '#1|order\n#2|backend blue\n', '#1|border blue\n', ''].each { labels ->

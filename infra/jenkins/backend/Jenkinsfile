@@ -203,6 +203,23 @@ def recoverStandby(Map sshHosts) {
     echo env.FAILOVER_NOTICE
 }
 
+// 배포에 실패한 서버가 배포 전 버전인지 배포 스크립트가 남긴 결과로 확인하고, Discord 알림에 넣는다.
+// 확인에 실패하면 빌드 결과가 FAILURE 가 되어 그 뒤의 SSH 작업을 모두 건너뛰므로, 다른 복구를 마친 뒤 마지막에 부른다.
+def checkRollback(String target, String host) {
+    try {
+        waitForSsh(host)
+        publishSsh(target, sshTransfer(
+            execCommand: "lock='${env.DEPLOY_ROOT}/.deploy.lock'; [ ! -e \"\$lock\" ] || flock -w 120 \"\$lock\" true; grep -qxE '${env.RELEASE_ID} (unchanged|restored)' '${env.DEPLOY_ROOT}/.deploy_result'",
+            execTimeout: 150000
+        ), true)
+        env.ROLLBACK_NOTICE = "배포 실패 서버: ${target}. 배포 전 버전으로 유지되거나 복구됐습니다."
+    } catch (err) {
+        echo "배포 실패 서버의 상태를 확인하지 못했습니다: ${err}"
+        env.ROLLBACK_NOTICE = "⚠️ 배포 실패 서버: ${target}. 복구 미확인. 서버를 직접 확인하고 필요하면 수동으로 롤백하세요."
+    }
+    echo env.ROLLBACK_NOTICE
+}
+
 // 빌드가 실패·불안정·중단(타임아웃 포함)으로 끝나면 Discord로 알린다.
 // webhook URL은 Jenkins mlo-01 폴더 Credential(Secret text, ID: discord-webhook-url)에서 읽고 저장소에 두지 않는다.
 // 체크아웃 전에 실패해도 보낼 수 있도록 다른 파일을 load하지 않으며, 알림 전송 실패는 빌드 결과를 바꾸지 않는다.
@@ -214,6 +231,7 @@ def notifyDiscord() {
             withEnv([
                 "NOTIFY_STATUS=${labels[result] ?: result}",
                 "NOTIFY_DETAIL=${currentBuild.description ?: ''}",
+                "NOTIFY_ROLLBACK=${env.ROLLBACK_NOTICE ?: ''}",
                 "NOTIFY_FAILOVER=${env.FAILOVER_NOTICE ?: ''}",
             ]) {
                 sh '''python3 - <<'NOTIFY_DISCORD'
@@ -223,6 +241,7 @@ build_url = env.get("BUILD_URL", "")
 lines = [
     f"🚨 Jenkins 빌드 {env['NOTIFY_STATUS']}: {env.get('JOB_NAME', '')} #{env.get('BUILD_NUMBER', '')}",
     env.get("NOTIFY_DETAIL", "")[:500],
+    env.get("NOTIFY_ROLLBACK", ""),
     env.get("NOTIFY_FAILOVER", ""),
     f"로그: {build_url}console" if build_url else "",
 ]
@@ -547,6 +566,7 @@ else
     exec env ${deployEnv} bash "\$src/deploy_backend.sh" "\$release_id"
 fi
 """
+                    def deploying = null // 배포를 시작했지만 성공하지 못한 서버
                     try {
                         timeout(time: 30, unit: 'MINUTES') {
                             if (env.STANDBY_STATE == 'backup') {
@@ -558,6 +578,7 @@ fi
                                 stage("배포: ${target}") {
                                     waitForSsh(SSH_HOSTS[target])
                                     env.DEPLOY_STARTED = env.DEPLOY_STARTED ? "${env.DEPLOY_STARTED},${target}" : target
+                                    deploying = target
                                     publishSsh(target, sshTransfer(
                                         sourceFiles: "${env.PACKAGE_DIR}/**",
                                         removePrefix: env.PACKAGE_DIR,
@@ -565,6 +586,7 @@ fi
                                         execCommand: remoteCommand,
                                         execTimeout: 600000
                                     ))
+                                    deploying = null
                                 }
                                 if (target != env.SWITCH_TARGET) {
                                     continue
@@ -588,6 +610,11 @@ fi
                         if (env.SWITCH_TARGET && (env.STANDBY_STATE == 'backup' || SERVICES[env.DEPLOY_SERVICE].autoStandby)) {
                             stage('자동 장애 전환 복구') {
                                 recoverStandby(SSH_HOSTS)
+                            }
+                        }
+                        if (deploying) {
+                            stage('롤백 확인') {
+                                checkRollback(deploying, SSH_HOSTS[deploying])
                             }
                         }
                         throw err
