@@ -28,18 +28,19 @@ PROTECTED = (
 
 
 def send(method, url, token="", body=None):
-    """(상태 코드, 새 로그인 쿠키). 연결하지 못하면 상태 코드는 0이다."""
+    """(상태 코드, 새 로그인 쿠키, 응답 data). 연결하지 못하면 상태 코드는 0이다."""
     headers = {"X-Omni-Request": "1", "Content-Type": "application/json", "Cookie": f"{COOKIE}={token}"}
     request = Request(url, method=method, headers=headers, data=None if body is None else json.dumps(body).encode())
     try:
         # 비밀번호가 프록시를 거치지 않게 서버에 직접 연결한다.
         with build_opener(ProxyHandler({})).open(request, timeout=10) as response:
             cookie = SimpleCookie(response.headers.get("Set-Cookie", "")).get(COOKIE)
-            return response.status, cookie.value if cookie else ""
+            data = json.loads(response.read() or b"{}").get("data")
+            return response.status, cookie.value if cookie else "", data
     except HTTPError as error:
-        return error.code, ""
-    except (URLError, TimeoutError):
-        return 0, ""
+        return error.code, "", None
+    except (URLError, TimeoutError, ValueError):
+        return 0, "", None
 
 
 def check(offsets, email, password, send=send, report=print):
@@ -51,10 +52,20 @@ def check(offsets, email, password, send=send, report=print):
         passed &= status == expected
         report(f"{'정상' if status == expected else '실패'} {name}: {status} (기대 {expected})")
 
+    def expect_admin(name, data):
+        # 관리자 화면은 이 값이 없으면 같은 관리자인지, 언제 만료되는지 알 수 없어 화면을 가린다.
+        nonlocal passed
+        found = isinstance(data, dict) and all(data.get(key) for key in ("admin_id", "name", "expires_in"))
+        passed &= found
+        report(f"{'정상' if found else '실패'} {name}: 관리자 번호·이름·남은 시간 {'있음' if found else '없음'}")
+
     def everywhere(token, when, session, protected):
         for offset in offsets:
             for port in (offset + port for port in LOGIN_PORTS):
-                expect(f"{when} {port} 세션", send("GET", f"http://127.0.0.1:{port}{AUTH}/session", token)[0], session)
+                status, _, data = send("GET", f"http://127.0.0.1:{port}{AUTH}/session", token)
+                expect(f"{when} {port} 세션", status, session)
+                if session == 200:
+                    expect_admin(f"{when} {port} 세션", data)
             for port, path in PROTECTED:
                 expect(f"{when} {offset + port} 관리자 API", send("GET", f"http://127.0.0.1:{offset + port}{path}", token)[0], protected)
 
@@ -62,8 +73,10 @@ def check(offsets, email, password, send=send, report=print):
     for offset in offsets:
         for port in (offset + port for port in LOGIN_PORTS):
             base = f"http://127.0.0.1:{port}{AUTH}"
-            status, token = send("POST", base + "/login", body={"email": email, "password": password})
+            status, token, data = send("POST", base + "/login", body={"email": email, "password": password})
             expect(f"{port} 로그인", status, 200)
+            if token:
+                expect_admin(f"{port} 로그인", data)
             if not token:
                 return False
             try:

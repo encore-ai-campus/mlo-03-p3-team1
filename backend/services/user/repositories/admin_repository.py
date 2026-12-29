@@ -34,5 +34,10 @@ def start_session(connection, admin_id, token, old, seconds):
                         VALUES(:token,:id,UNIX_TIMESTAMP()+:seconds)""", id=admin_id, token=token, seconds=seconds)
 
 
+def remaining_seconds(connection, token):
+    return _run(connection, "SELECT expires_at-UNIX_TIMESTAMP() FROM admin_sessions WHERE token_hash=:token",
+                token=token).scalar()
+
+
 def end_session(connection, token):
     _run(connection, "DELETE FROM admin_sessions WHERE token_hash=:token", token=token)

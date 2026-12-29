@@ -363,7 +363,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |
 | POST | `/login` | 로그인, 세션 쿠키 발급 (기본 1시간, 연장 없음). 실패 401, 5번 틀리면 15분 잠금 | `email`, `password` |
-| GET | `/session` | 로그인한 관리자 `name` 조회 (로그인하지 않았으면 401) | - |
+| GET | `/session` | 로그인한 관리자 `admin_id`, `name`과 남은 시간 `expires_in`(초) 조회. `/login`도 같은 값을 반환 (로그인하지 않았으면 401) | - |
 | POST | `/logout` | 로그아웃, 쿠키 삭제 | - |
 
 **관리자 · 거점별 재고 — `/api/v1/admin/warehouses`**
