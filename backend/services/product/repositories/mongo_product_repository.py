@@ -51,11 +51,16 @@ def read_snapshot(key):
     return data
 
 
+MONGO_CONNECTION_KEYS = ("MONGO_HOST", "MONGO_USER", "MONGO_PASSWORD", "MONGO_DB", "MONGO_COLLECTION")
+
+
+def review_store_configured():
+    return any(os.getenv(key) for key in (*MONGO_CONNECTION_KEYS, "MONGO_DETAIL_COLLECTION"))
+
+
 @lru_cache
 def product_collection():
-    if not all(os.getenv(key) for key in (
-        "MONGO_HOST", "MONGO_USER", "MONGO_PASSWORD", "MONGO_DB", "MONGO_COLLECTION",
-    )):
+    if not all(os.getenv(key) for key in MONGO_CONNECTION_KEYS):
         return None
     client = MongoClient(
         host=os.environ["MONGO_HOST"], port=int(os.getenv("MONGO_PORT") or 27017),
@@ -66,13 +71,10 @@ def product_collection():
 
 
 def read_cdc_reviews(pid, limit, offset):
-    """Return a page of public reviews, or None in a SQL-only installation."""
     try:
         events = product_collection()
         if events is None:
-            if snapshot_enabled() or any(os.getenv(k) for k in ("MONGO_HOST", "MONGO_DB", "MONGO_USER", "MONGO_PASSWORD", "MONGO_COLLECTION")):
-                raise SnapshotUnavailable("MongoDB 연결 설정을 확인해 주세요.")
-            return None
+            raise SnapshotUnavailable("MongoDB 연결 설정을 확인해 주세요.")
         reviews = events.database["reviews_cdc"]
         query = {"_id.product_id": pid}
         summary = next(reviews.aggregate([

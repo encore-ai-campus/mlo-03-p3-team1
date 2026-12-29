@@ -1,5 +1,5 @@
 from ..repositories.catalog_repository import read_catalog, read_questions, read_reviews, read_stats
-from ..repositories.mongo_product_repository import read_cdc_reviews, read_product_detail, read_snapshot, snapshot_enabled
+from ..repositories.mongo_product_repository import read_cdc_reviews, read_product_detail, read_snapshot, review_store_configured, snapshot_enabled
 
 
 def load_catalog(engine, detail=False):
@@ -18,9 +18,8 @@ def load_stats(engine, pid):
 
 
 def load_reviews(engine, pid, limit, offset):
-    board = read_cdc_reviews(pid, limit, offset)
-    if board is not None:
-        return board
+    if review_store_configured():
+        return read_cdc_reviews(pid, limit, offset)
     with engine.begin() as connection:
         return read_reviews(connection, pid, limit, offset)
 
