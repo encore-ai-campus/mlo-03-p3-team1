@@ -59,7 +59,11 @@ def snapshot(connection, include_examples=False):
     reviews = {pid: read_reviews(connection, pid, count, 0) for pid, count in
                connection.execute(text("SELECT product_id,COUNT(*) FROM reviews GROUP BY product_id")).all()}
     questions = {pid: read_questions(connection, pid, count, 0) for pid, count in connection.execute(text(
-        "SELECT product_id,COUNT(*) FROM inquiries WHERE is_public=1 AND product_id IS NOT NULL GROUP BY product_id"
+        """SELECT product_id, COUNT(*) FROM (
+            SELECT product_id FROM inquiries WHERE is_public=1 AND product_id IS NOT NULL
+            UNION ALL
+            SELECT product_id FROM product_questions WHERE is_example=1
+        ) AS questions GROUP BY product_id"""
     )).all()}
     details = {}
     for product in catalog["products"]:

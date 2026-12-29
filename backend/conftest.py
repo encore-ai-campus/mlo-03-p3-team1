@@ -72,6 +72,9 @@ def catalog_engine(target_app):
         conn.execute(text("""CREATE TABLE inquiries (
             inquiry_id INTEGER PRIMARY KEY, created_at TEXT, user_id INTEGER, product_id INTEGER, category TEXT,
             title TEXT, body TEXT, answer TEXT, answered_at TEXT, is_public INTEGER NOT NULL DEFAULT 0)"""))
+        conn.execute(text("""CREATE TABLE product_questions (
+            is_example INTEGER, question_id INTEGER, product_id INTEGER, created_at TEXT, category TEXT,
+            title TEXT, body TEXT, answer TEXT, answered_at TEXT, PRIMARY KEY (is_example, question_id))"""))
         conn.execute(text("CREATE TABLE wishlists (product_id INTEGER)"))
         # 온라인 재고는 물류센터 재고 합계다. 매장(ST-1) 재고는 온라인 재고에 들어가지 않는다.
         conn.execute(text("""CREATE TABLE warehouse (warehouse_id TEXT PRIMARY KEY, name TEXT, facility_type TEXT,

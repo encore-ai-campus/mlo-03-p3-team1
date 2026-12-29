@@ -103,19 +103,33 @@ def read_reviews(connection, pid, limit, offset):
 
 
 def read_questions(connection, pid, limit, offset):
-    """상품 상세에 보여 줄 공개 상품 Q&A. 작성자가 공개를 선택한 질문만, 최신순으로 작성자를 가려 돌려준다."""
+    """공개 문의를 최신순으로 표시하고 상품별 예시를 그 뒤에 붙인다."""
     rows = connection.execute(text("""
-        SELECT q.inquiry_id AS id, q.created_at AS date, q.category, q.title, q.body,
-               q.answer, q.answered_at AS answered, u.email
-        FROM inquiries q JOIN users u ON u.user_id = q.user_id
-        WHERE q.product_id = :pid AND q.is_public
-        ORDER BY q.inquiry_id DESC
+        SELECT id, date, category, title, body, answer, answered, email, is_example
+        FROM (
+            SELECT q.inquiry_id AS id, q.created_at AS date, q.category, q.title, q.body,
+                   q.answer, q.answered_at AS answered, u.email, 0 AS is_example
+            FROM inquiries q JOIN users u ON u.user_id = q.user_id
+            WHERE q.product_id = :pid AND q.is_public
+            UNION ALL
+            SELECT pq.question_id, pq.created_at, pq.category, pq.title, pq.body,
+                   pq.answer, pq.answered_at, NULL, 1
+            FROM product_questions pq JOIN products p ON p.product_id = pq.product_id
+            WHERE p.product_id = :pid AND pq.is_example = 1
+        ) AS board
+        ORDER BY is_example, id DESC
         LIMIT :limit OFFSET :offset
     """), {"pid": pid, "limit": limit, "offset": offset}).mappings().all()
-    total = connection.scalar(text(
-        "SELECT COUNT(*) FROM inquiries WHERE product_id = :pid AND is_public"), {"pid": pid})
+    total = connection.scalar(text("""
+        SELECT (SELECT COUNT(*) FROM inquiries WHERE product_id = :pid AND is_public)
+             + (SELECT COUNT(*) FROM product_questions pq JOIN products p ON p.product_id = pq.product_id
+                WHERE p.product_id = :pid AND pq.is_example = 1)
+    """), {"pid": pid})
     return {
         "total": total,
-        "items": [{**{k: r[k] for k in ("id", "date", "category", "title", "body", "answer", "answered")},
-                   "author": mask_author(r["email"])} for r in rows],
+        "items": [{
+            **{k: r[k] for k in ("date", "category", "title", "body", "answer", "answered")},
+            "id": -r["id"] if r["is_example"] else r["id"],
+            "author": "예시" if r["is_example"] else mask_author(r["email"]),
+        } for r in rows],
     }
