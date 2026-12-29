@@ -910,7 +910,9 @@ watch(stockView,view=>{
               <Icon name="heart" />
             </button>
             <button class="primary" :disabled="!stockLimit(current)" @click="add(current, qty)">담기</button>
-            <BuyChoice :sold-out="!stockLimit(current)" @cart="add(current,1,true)" @buy="buy(current,qty)" />
+            <button type="button" class="buyNow" :disabled="!stockLimit(current)" @click="buy(current, qty)">
+              {{ stockLimit(current) ? '주문하기' : '품절' }}
+            </button>
           </div>
         </div>
         <div class="productDetailContent">
