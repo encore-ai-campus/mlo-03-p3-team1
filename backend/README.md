@@ -67,6 +67,8 @@ FastAPI 서버의 `.env`에 컨슈머와 같은 `MONGO_HOST`, `MONGO_PORT`, `MON
 - 상세 URL로 처음 들어오면 `GET /api/v1/user/products?detail=true`로 메뉴·추천용 카탈로그와 매장 목록을 MongoDB에서 한 번 읽습니다. 로그인한 회원의 세션·개인화 정보와 주문 처리는 기존 MariaDB를 사용합니다.
 - `MONGO_DETAIL_COLLECTION`을 비우고 재시작하면 기존 조회로 돌아갑니다. 기존 모드는 MongoDB 이벤트에서 상품과 고시를, MariaDB에서 집계를 읽으며 이벤트가 없으면 MariaDB를 사용합니다.
 
+**리뷰 원본과 조회 저장소.** 리뷰 등록·수정·삭제는 MariaDB에 기록합니다. 쇼핑몰의 상품 서비스는 Debezium과 Kafka로 동기화된 MongoDB 문서에서 열람 가능한 리뷰 건수, 평균 평점, 최신순 목록을 읽습니다. 이 구조는 원본 쓰기와 상세 화면 조회를 분리합니다.
+
 상품 리뷰 목록은 `GET /api/v1/user/products/{pid}/reviews`에서 조회합니다. MongoDB 설정이 있는 환경은 `MONGO_DB`의 `reviews_cdc`에서 `_id.product_id`로 목록·건수·평점을 조회합니다. 작성 시각과 리뷰 번호 내림차순으로 정렬하며 `limit`과 `offset`으로 페이지를 지정합니다. 응답은 `total`, `average`, `items`이며 CDC 문서에 작성자 이름이 없어 화면에는 회원***로 표시합니다. MongoDB 설정이 없는 SQL 전용 환경은 기존 MariaDB 조회를 사용합니다.
 
 #### 배포 후 상품 상세 조회 확인
