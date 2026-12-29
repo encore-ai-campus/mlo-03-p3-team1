@@ -35,8 +35,8 @@ onMounted(() => load())
     <p v-if="failed" role="alert">{{ failed }} <button class="acBtn" @click="load(items.length > 0)">다시 시도</button></p>
     <p v-else-if="!loading && !items.length" class="boardEmpty">아직 공개된 질문이 없어요.</p>
     <details v-for="q in items" :key="q.id" class="boardItem">
-      <summary>{{ q.id < 0 ? '예시 질문 · ' : '' }}{{ q.category ? '[' + q.category + '] ' : '' }}{{ q.title }}
-        <span>{{ q.answer ? '답변 완료' : '답변 대기' }} · {{ q.author }} · {{ koreaDay(q.date) }}</span></summary>
+      <summary>{{ q.category ? '[' + q.category + '] ' : '' }}{{ q.title }}
+        <span>{{ q.answer ? '답변 완료' : '답변 대기' }}<template v-if="q.id > 0 && q.author"> · {{ q.author }}</template> · {{ koreaDay(q.date) }}</span></summary>
       <p>{{ q.body }}</p>
       <p v-if="q.answer" class="qAnswer"><b>답변{{ q.answered ? ' · ' + koreaDay(q.answered) : '' }}</b>{{ q.answer }}</p>
     </details>

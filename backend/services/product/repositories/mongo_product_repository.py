@@ -9,8 +9,11 @@ from pymongo.errors import PyMongoError
 
 from common.core.exceptions import AppException
 
+from .catalog_repository import DISCLOSURE_FIELDS
+
 SNAPSHOT_KIND = "shop_product_snapshot_v1"
 PRODUCT_CDC_COLLECTION = "product_cdc"
+DISCLOSURE_CDC_COLLECTION = "product_disclosure_cdc"
 MONGO_CONNECTION_KEYS = ("MONGO_HOST", "MONGO_USER", "MONGO_PASSWORD", "MONGO_DB")
 
 
@@ -59,10 +62,19 @@ def read_cdc_product(pid):
             "reviews": (row.get("review_count") or 0) + reviews,
             "reviews_capped": bool(row.get("review_count_capped")),
             "detail_image_urls": row.get("detail_image_urls", []),
-            "disclosure": None,
+            "disclosure": read_cdc_disclosure(db, pid),
         }
     except (PyMongoError, ValueError, KeyError) as exc:
         raise SnapshotUnavailable("Unable to read product details from MongoDB.") from exc
+
+
+def read_cdc_disclosure(db, pid):
+    projection = {key: 1 for key in (*DISCLOSURE_FIELDS, "origin")}
+    projection["_id"] = 0
+    row = db[DISCLOSURE_CDC_COLLECTION].find_one({"_id": {"product_id": pid}}, projection)
+    if row is None:
+        return None
+    return {**{key: row.get(key) for key in DISCLOSURE_FIELDS}, "is_example": row.get("origin") != "ADMIN"}
 
 
 def read_cdc_reviews(pid, limit, offset):
