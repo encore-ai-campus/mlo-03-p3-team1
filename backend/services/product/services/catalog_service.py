@@ -1,29 +1,28 @@
 from ..repositories.catalog_repository import read_catalog, read_questions, read_reviews, read_stats
-from ..repositories.mongo_product_repository import read_cdc_reviews, read_product_detail, read_snapshot, review_store_configured, snapshot_enabled
+from ..repositories.mongo_product_repository import cdc_configured, read_cdc_product, read_cdc_questions, read_cdc_reviews
 
 
 def load_catalog(engine, detail=False):
-    if detail and snapshot_enabled():
-        return read_snapshot("catalog")
     with engine.begin() as connection:
         return read_catalog(connection)
 
 
 def load_stats(engine, pid):
-    if snapshot_enabled():
-        return read_snapshot(pid) if 0 < pid < 2**63 else None
-    detail = read_product_detail(pid)
+    if cdc_configured():
+        return read_cdc_product(pid) if 0 < pid < 2**63 else None
     with engine.begin() as connection:
-        return read_stats(connection, pid, detail)
+        return read_stats(connection, pid)
 
 
 def load_reviews(engine, pid, limit, offset):
-    if review_store_configured():
+    if cdc_configured():
         return read_cdc_reviews(pid, limit, offset)
     with engine.begin() as connection:
         return read_reviews(connection, pid, limit, offset)
 
 
 def load_questions(engine, pid, limit, offset):
+    if cdc_configured():
+        return read_cdc_questions(pid, limit, offset)
     with engine.begin() as connection:
         return read_questions(connection, pid, limit, offset)

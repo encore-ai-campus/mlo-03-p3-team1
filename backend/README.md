@@ -78,75 +78,15 @@ python -m scripts.manage_admin list
 
 ### 쇼핑몰 상품 상세 조회
 
-FastAPI 서버의 `.env`에 컨슈머와 같은 `MONGO_HOST`, `MONGO_PORT`, `MONGO_DB`, `MONGO_COLLECTION`, `MONGO_AUTH_SOURCE`와 읽기 권한이 있는 `MONGO_USER`, `MONGO_PASSWORD`를 설정합니다. API에는 Kafka 구독 설정이 필요하지 않습니다.
+상품 API에 `MONGO_HOST`, `MONGO_PORT`, `MONGO_DB`, `MONGO_AUTH_SOURCE`, `MONGO_USER`, `MONGO_PASSWORD`를 설정합니다. 쇼핑몰 조회에서 `MONGO_DETAIL_COLLECTION`은 사용하지 않습니다.
 
-**MongoDB 단독 조회**를 사용하려면 API의 `MONGO_DETAIL_COLLECTION`에 상세 문서를 적재한 기존 컬렉션 이름을 설정하고 재시작합니다. Kafka 원문과 같은 컬렉션을 쓸 수 있습니다. 조회 문서는 `kind=shop_product_snapshot_v1`로 구분하며 숫자 상품 ID와 문자열 `catalog`를 각각 `_id`로 씁니다.
-
-- `GET /api/v1/user/products/{pid}/stats`는 상품 문서 1건에서 기본 정보, 고시, 카테고리, 온라인·매장 재고, 누적 리뷰·찜 집계와 공개 문의를 읽습니다. 응답에 `question_board`, `store_stock`이 포함됩니다. 기존 문서의 `review_board`는 선택 필드입니다. 미등록 상품은 null, MongoDB 연결 장애는 503으로 처리합니다.
-- 상세 URL로 처음 들어오면 `GET /api/v1/user/products?detail=true`로 메뉴·추천용 카탈로그와 매장 목록을 MongoDB에서 한 번 읽습니다. 로그인한 회원의 세션·개인화 정보와 주문 처리는 기존 MariaDB를 사용합니다.
-- `MONGO_DETAIL_COLLECTION`을 비우고 재시작하면 아래 CDC 조회로 바뀝니다.
-
-**CDC 조회**는 `MONGO_DETAIL_COLLECTION`이 비어 있을 때 사용합니다. 상품이 바뀌면 [Debezium](../infra/kafka_connect/README.md)이 MongoDB에 반영하므로 다시 적재하지 않습니다.
-
-| 데이터 | 읽는 곳 |
-| --- | --- |
-| 상품명·브랜드·분류·이미지·혜택·수집 평점 | MongoDB `product_cdc`. 읽지 못하면 MariaDB |
-| 판매가·정가 | MariaDB. 결제가 확인하는 값과 항상 같게 합니다 |
-| 상품정보제공고시 13개 | MongoDB `product_disclosure_cdc`. `origin`과 수정 시각(초 단위)이 원본과 다르거나 읽지 못하면 MariaDB |
-| 리뷰 목록·건수·평점 | MongoDB `reviews_cdc` |
-| 재고, 누적 리뷰·찜 수, 고시 예시 여부, 문의 목록 | MariaDB |
-
-- 컬렉션은 `MONGO_DB`에서 찾습니다. MongoDB에 상품이 없거나 연결하지 못하면 `stats`는 503 없이 MariaDB 값으로 응답합니다. 연결 장애 때는 제한 시간(2초)만큼 늦어질 수 있습니다.
-- **리뷰 목록은 다릅니다.** `reviews_cdc`를 읽지 못하면 MariaDB로 대신하지 않고 503을 돌려줍니다. 상품·고시·재고는 계속 표시되고 리뷰 영역만 오류로 표시됩니다.
-- 상품이 있는지는 MariaDB로 판단하므로, 삭제가 MongoDB에 늦게 반영돼도 상세에 나오지 않습니다.
-- 응답에 `question_board`, `store_stock`, `examples`가 없어 화면이 문의와 매장 재고를 따로 요청합니다. 리뷰 목록은 두 방식 모두 따로 요청합니다. 시험용 예시 글은 표시되지 않습니다.
-- CDC가 멈추면 상품명·이미지 같은 정보와 리뷰 목록이 예전 값에 머뭅니다. 가격과 재고는 영향받지 않습니다. 전환 전에 커넥터 상태를 확인합니다.
-- 전환과 되돌리기는 [조회 방식 전환 순서](#조회-방식-전환-순서)를 따릅니다.
-
-**리뷰 원본과 조회 저장소.** 리뷰 등록·수정·삭제는 MariaDB에 기록합니다. 쇼핑몰의 상품 서비스는 Debezium과 Kafka로 동기화된 MongoDB 문서에서 열람 가능한 리뷰 건수, 평균 평점, 최신순 목록을 읽습니다. 이 구조는 원본 쓰기와 상세 화면 조회를 분리합니다.
-
-상품 리뷰 목록은 `GET /api/v1/user/products/{pid}/reviews`에서 조회합니다. MongoDB 설정이 있는 환경은 `MONGO_DB`의 `reviews_cdc`에서 `_id.product_id`로 목록·건수·평점을 조회합니다. 작성 시각과 리뷰 번호 내림차순으로 정렬하며 `limit`과 `offset`으로 페이지를 지정합니다. 응답은 `total`, `average`, `items`이며 CDC 문서에 작성자 이름이 없어 화면에는 회원***로 표시합니다. MongoDB 설정이 없는 SQL 전용 환경은 기존 MariaDB 조회를 사용합니다.
-
-#### 조회 방식 전환 순서
-
-운영 전환이므로 승인을 받고 진행합니다. `.env`는 서버마다 하나이고 그 서버의 8000·8002~8005가 함께 씁니다. 이 설정을 읽는 앱은 상품(8003)과 통합 앱(8000)입니다.
-**값을 바꾼 뒤에는 두 앱이 배포나 점검으로 재시작되기만 해도 조회 방식이 바뀝니다.** 전환을 마칠 때까지 백엔드를 배포하지 않습니다.
-
-1. 두 서버의 8003과 8000이 이 조회 방식을 포함한 커밋인지 `/health`의 `revision`으로 확인합니다. 상품·리뷰 Connector와 Task가 `RUNNING`이고 밀린 메시지가 없는지도 확인합니다.
-2. `switch_backend_traffic.py --action standby-off`로 상품 서비스의 예비 서버 자동 대기를 끕니다. 명령은 [HAProxy 트래픽 전환](../infra/jenkins/backend/README.md#haproxy-트래픽-전환)을 참고합니다.
-3. **예비 서버의 `.env`만** 바꿉니다. 기존 값을 적어 두고 `MONGO_DETAIL_COLLECTION`을 비운 뒤 `omni_product`를 재시작합니다.
-4. 두 서버의 8003에 직접 같은 상품을 요청해 비교합니다. 새 방식은 `data.store_stock`이 없습니다. 상품명·가격·재고·고시를 MariaDB와도 대조합니다. 누적 리뷰 수와 고시는 스냅샷이 오래돼 다를 수 있습니다.
-5. 예비 서버로 트래픽을 전환하고 오류율, P95, MariaDB의 CPU와 연결 수를 확인합니다. 문제가 있으면 바꾸지 않은 서버로 다시 전환합니다.
-6. 이상이 없으면 나머지 서버도 3~4번과 같이 바꿉니다. 8000도 서버마다 재시작해 같은 방식으로 맞춥니다. 요청을 처리하는 8000을 바로 재시작하면 관리자 분석이 잠시 중단되므로 예비 서버부터 하고 트래픽을 전환합니다.
-7. 두 서버의 8003과 8000에서 버전과 조회 방식이 모두 같은지 확인한 뒤 `--action standby-on`으로 자동 대기를 다시 켭니다. 이 명령은 버전만 비교하고 조회 방식은 확인하지 않습니다.
-
-**한 서버만 바꾼 상태에서 되돌리기:** 트래픽만 돌리고 끝내면 예비 서버에 바뀐 설정이 남아, 장애 전환이나 재시작 때 조회 방식이 달라집니다. 설정까지 되돌립니다.
-
-1. 상품 서비스의 트래픽을 바꾸지 않은 서버로 돌리고, 바꾼 서버로 요청이 가지 않는지 확인합니다. 자동 대기는 계속 꺼 둡니다.
-2. 바꾼 서버의 `.env`에서 `MONGO_DETAIL_COLLECTION`을 적어 둔 원래 값으로 되돌립니다.
-3. 그 서버의 `omni_product`를 재시작합니다. 8000도 바뀐 설정으로 시작했다면 재시작합니다. 그 서버의 8000이 요청을 처리하는 중이면 먼저 다른 서버의 8000으로 트래픽을 전환합니다.
-4. 두 서버의 8003과 8000, 모두 네 곳에 같은 상품의 `stats`를 직접 요청해 모두 `data.store_stock`이 있는지 확인합니다.
-5. 버전과 조회 방식이 모두 같으면 `--action standby-on`으로 상품 서비스의 자동 대기를 켭니다. 8000은 원래 자동 대기를 쓰지 않으므로 켜지 않습니다.
-
-**양쪽을 모두 바꾼 뒤 되돌리기:** [상세 문서를 다시 적재](#상세-문서-적재와-검증)하고 원본과 대조한 다음, 같은 순서로 `MONGO_DETAIL_COLLECTION`을 원래 값으로 되돌립니다. 다시 적재하지 않으면 전환 전의 누락과 불일치가 그대로 돌아옵니다. 적재에 걸리는 시간은 전환 전에 재어 둡니다.
-
-#### 배포 후 상품 상세 조회 확인
-
-아래 1~3번은 MongoDB 단독 조회 기준입니다. CDC 조회에서는 `stats` 응답에 `data.store_stock`이 없는지 확인합니다.
-
-1. 배포 대상 FastAPI에 직접 요청한 뒤 쇼핑몰 운영 주소로 같은 검사를 반복합니다. 두 주소가 서로 다르게 응답하면 HAProxy의 상품 서비스 `product-server` 활성 대상을 확인합니다.
-2. 등록된 상품의 `GET /api/v1/user/products/{pid}/stats` 응답에서 `data.question_board`와 `data.store_stock`이 있는지 확인합니다. `data.product`만으로는 혼합 조회와 구분할 수 없습니다.
-3. `GET /api/v1/user/products?detail=true` 응답에서 `data.stores`를 확인합니다. 누락됐다면 대상 서버의 `/openapi.json`에서 `GET /api/v1/user/products`에 `detail` 매개변수가 있는지 확인합니다. 매개변수가 없으면 배포 버전을, 있으면 API 프로세스의 `MONGO_DETAIL_COLLECTION` 적용 여부를 점검합니다.
-
-4. 리뷰가 10건 이상인 상품에서 리뷰 API의 총건수·평점을 확인합니다. 10건을 초과하면 다음 페이지를 조회해 마지막 페이지까지 리뷰 번호가 중복되지 않는지 확인합니다.
+- `GET /api/v1/user/products/{pid}/stats`는 `product_cdc`의 상품·가격·`detail_image_urls`와 `reviews_cdc`의 리뷰 건수를 사용합니다. CDC 지연에 따라 표시 가격은 결제 시점의 가격과 다를 수 있습니다.
+- 리뷰와 공개 Q&A는 각각 `reviews_cdc`, `product_questions_cdc`를 사용합니다. 공개 Q&A는 복제된 문의만 표시합니다. MongoDB 오류 시 503을 반환합니다.
+- 카탈로그 탐색·매장 재고·결제 검증에는 기존 API를 사용합니다. CDC 상세 응답에는 세 컬렉션에 없는 상품 고시가 비어 있습니다.
 
 #### 상세 문서 적재와 검증
 
-백엔드 디렉터리에서 `python -m scripts.snapshot_product_details`로 건수를 미리 확인합니다. 대상 컬렉션 쓰기 권한이 있는 환경에서 `--apply`를 붙이면 MariaDB의 일관된 읽기 전용 시점에서 공개 데이터를 가져와 상품별로 갱신하고 저장 결과를 전수 대조합니다. 기존 Kafka 이벤트는 변경하지 않습니다. 적재 중에는 구버전과 새 버전이 섞일 수 있으므로 부하 측정 전에 완료 여부를 확인합니다.
-
-테스트용 `--examples` 옵션은 [올리브영 상품 상세](https://www.oliveyoung.co.kr/store/goods/getGoodsDetail.do?goodsNo=A000000211003)의 기획 구성·용량 표시를 참고해 만든 예시 리뷰와 문답을 별도 필드에 넣습니다. 회원 평점·건수에 합산하지 않습니다. 예시를 빼려면 해당 옵션 없이 다시 적재합니다.
-
-상세 스냅샷의 가격·재고·문의 공개 여부를 갱신하려면 재적재가 필요합니다. 상품 리뷰 목록은 별도 CDC 컬렉션을 읽습니다. 원본에서 삭제된 상품 문서는 자동 삭제하지 않습니다. 테스트가 끝나면 기존 모드로 복귀할 수 있습니다.
+`backend/`에서 `python -m scripts.backfill_cdc_detail_image_urls`로 대상 건수를 확인합니다. `product_cdc` 쓰기 권한으로 `--apply`를 붙이면 상품별로 고정 무작위 배정한 이미지 묶음의 URL을 저장하고 전수 대조합니다. 상품을 새로 적재하거나 CDC 문서를 재생성한 뒤에는 이 명령을 다시 실행해 URL을 확인합니다. API 응답에 들어 있는 URL로 Blue·Green에서 MinIO 이미지가 열리는지 확인합니다.
 
 ### 사용자 매장 재고 조회
 
