@@ -472,7 +472,8 @@ test('만료 후 같은 관리자가 로그인하면 초안을 두고, 동명이
 
 test('관리자 번호나 남은 시간이 없으면 이름이 같아도 열지 않고 저장도 막는다', async () => {
   const url = '/api/v1/admin/orders'
-  for (const old of [{ name: '홍길동' }, { admin_id: 1, name: '홍길동' }, { name: '홍길동', expires_in: 3600 }]) {
+  for (const old of [{ name: '홍길동' }, { admin_id: 1, name: '홍길동' }, { name: '홍길동', expires_in: 3600 },
+    { ...A, admin_id: -1 }, { ...A, admin_id: '1' }, { ...A, name: ' ' }, { ...A, expires_in: -5 }, { ...A, expires_in: 1.5 }, { ...A, expires_in: 86401 }]) {
     await withSession(async (api, page) => {
       page.server = page.next = old
       await assert.rejects(api.checkSession(), /관리자 정보를 모두/)
@@ -530,6 +531,41 @@ test('겹친 확인은 마지막 결과만 반영한다', () => withSession(asyn
   await api.checkNow()
   fail()
   await slow
+  assert.equal(api.locked.value, false)
+}))
+
+test('저장 직전 확인의 늦은 응답은 그 뒤에 알게 된 로그아웃과 계정 변경을 되돌리지 않는다', async () => {
+  const url = '/api/v1/admin/orders'
+  for (const [change, moves] of [
+    [page => { page.server = B; page.channel.onmessage({ data: 'login' }) }, ['reload']],
+    [page => { page.server = null; page.channel.onmessage({ data: 'logout' }) }, ['/admin/login']],
+    [page => { page.server = null; page.wake() }, []],
+  ]) {
+    await withSession(async (api, page) => {
+      page.server = A
+      await api.checkSession()
+      const reply = page.reply
+      let answer
+      page.reply = () => new Promise(resolve => { answer = () => resolve([200, A]) })
+      const save = api.adminRequest(url, {}).then(() => 'sent', () => 'refused')
+      await settle()
+      page.reply = reply
+      change(page)
+      await settle()
+      answer() // A로 로그인해 있다는 이전 응답
+      await Promise.race([save, settle()])
+      assert.deepEqual([api.locked.value, page.moves], [true, moves])
+      assert.equal(page.calls.includes(`POST ${url}`), false)
+    })
+  }
+})
+
+test('같은 관리자의 확인이 겹쳐도 변경 요청은 각각 한 번씩 보낸다', () => withSession(async (api, page) => {
+  const url = '/api/v1/admin/orders'
+  page.server = A
+  await api.checkSession()
+  await Promise.all([api.adminRequest(url, {}), api.adminRequest(url, {}), api.checkNow()])
+  assert.equal(page.calls.filter(call => call === `POST ${url}`).length, 2)
   assert.equal(api.locked.value, false)
 }))
 
@@ -614,11 +650,11 @@ test('다른 탭의 로그인은 계정을 확인하고, 로그아웃은 화면�
 })
 
 test('요청이 없어도 만료 시각이 되면 가리고, 탭으로 돌아올 때 다시 확인한다', () => withSession(async (api, page) => {
-  page.server = { ...A, expires_in: .02 }
+  page.server = { ...A, expires_in: 1 }
   await api.checkSession()
   page.server = null
   assert.equal(api.expired.value, false)
-  await new Promise(resolve => setTimeout(resolve, 60))
+  await new Promise(resolve => setTimeout(resolve, 1050))
   assert.equal(api.expired.value, true)
   page.server = A // 다른 탭에서 다시 로그인했다.
   page.wake()

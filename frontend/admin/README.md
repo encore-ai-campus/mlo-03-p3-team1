@@ -43,7 +43,7 @@ SPA 경로는 Nginx에서 `try_files $uri $uri/ /index.html`로 처리하고 `/a
 | `src/assets/` | 글꼴 스타일·아이콘 |
 | `tests/` | 물류·분석·API 클라이언트·빌드 응답 검증 |
 
-주요 URL은 `/admin/network`, `/admin/network/movements`, `/admin/network/stock`, `/admin/orders`, `/admin/inquiries`, `/admin/analytics`, `/admin/analytics/monitor`, `/admin/analytics/plan`입니다. `/server`는 배포 서버 식별 파일을 조회합니다. `/admin/login`에서 로그인하면 모든 메뉴를 쓸 수 있고, 로그인 쿠키는 화면 코드에서 읽을 수 없습니다. 작업 중 로그인이 만료되면 요청을 보내지 않아도 업무 화면을 가리고 로그인 창을 띄웁니다. 같은 계정으로 로그인하면 입력하던 내용이 그대로 나오고, 다른 계정으로 로그인하거나 다른 탭에서 로그아웃하면 화면을 비웁니다. 탭으로 돌아올 때와 저장하기 직전에 로그인한 계정이 그대로인지 확인하고, 서버에 연결하지 못하면 화면을 가린 채 다시 시도하게 합니다. 서버가 관리자 번호(`admin_id`)와 남은 시간(`expires_in`)을 보내지 않으면 같은 관리자인지 알 수 없으므로 화면을 열지 않습니다. 화면을 막는 것은 안내용이며 실제 접근 제한은 서버가 합니다. 로컬에서는 [계정 만들기](../../backend/README.md#관리자-로그인)를 먼저 하고 `http://localhost:5174`로 접속합니다.
+주요 URL은 `/admin/network`, `/admin/network/movements`, `/admin/network/stock`, `/admin/orders`, `/admin/inquiries`, `/admin/analytics`, `/admin/analytics/monitor`, `/admin/analytics/plan`입니다. `/server`는 배포 서버 식별 파일을 조회합니다. `/admin/login`에서 로그인하면 모든 메뉴를 쓸 수 있고, 로그인 쿠키는 화면 코드에서 읽을 수 없습니다. 작업 중 로그인이 만료되면 요청을 보내지 않아도 업무 화면을 가리고 로그인 창을 띄웁니다. 같은 계정으로 로그인하면 입력하던 내용이 그대로 나오고, 다른 계정으로 로그인하거나 다른 탭에서 로그아웃하면 화면을 비웁니다. 탭으로 돌아올 때와 저장하기 직전에 로그인한 계정이 그대로인지 확인하고, 서버에 연결하지 못하면 화면을 가린 채 다시 시도하게 합니다. 확인이 겹치면 가장 나중에 시작한 확인의 결과로 판단합니다. 서버 응답에 관리자 번호(`admin_id`), 이름, 남은 시간(`expires_in`)이 없거나 올바르지 않으면 같은 관리자인지 알 수 없으므로 화면을 열지 않습니다. 화면을 막는 것은 안내용이며 실제 접근 제한은 서버가 합니다. 로컬에서는 [계정 만들기](../../backend/README.md#관리자-로그인)를 먼저 하고 `http://localhost:5174`로 접속합니다.
 
 ## 관리자 화면 공동 작업
 
