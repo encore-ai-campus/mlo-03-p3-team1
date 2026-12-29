@@ -163,9 +163,12 @@ def runHaproxySwitch(String host, String action, String targetIp = '', boolean r
 
 // 배포가 실패·중단됐을 때 자동 장애 전환을 배포 전 상태로 되돌리고, 결과를 Discord 알림에 넣는다.
 // 되돌려도 되는지(전환 전인지, 두 서버가 기존과 같은 버전으로 정상인지)는 전환 스크립트의 standby-restore 가 확인한다.
-def recoverStandby(Map sshHosts) {
+// rollbackVerified 가 false 이면 배포에 실패한 서버에서 다른 앱이 실행 중일 수 있으므로, 예비 서버로 되돌리지 않고 상태만 알린다.
+def recoverStandby(Map sshHosts, boolean rollbackVerified) {
     def restored = false
-    if (env.STANDBY_STATE == 'backup') {
+    if (env.STANDBY_STATE == 'backup' && !rollbackVerified) {
+        echo '배포에 실패한 서버의 복구를 확인하지 못해 예비 서버로 되돌리지 않습니다.'
+    } else if (env.STANDBY_STATE == 'backup') {
         try {
             // 연결이 끊겨도 서버에서는 배포가 계속될 수 있다. 끝난 뒤의 버전을 확인하도록 기다린다.
             for (target in (env.DEPLOY_STARTED ?: '').split(',')) {
@@ -203,6 +206,39 @@ def recoverStandby(Map sshHosts) {
     echo env.FAILOVER_NOTICE
 }
 
+// 배포에 실패한 서버가 배포 전 버전인지 배포 스크립트가 남긴 결과로 확인하고, Discord 알림에 넣는다.
+// 반환: 확인했으면 true. 확인에 실패하면 빌드 결과가 FAILURE 가 되어 그 뒤의 SSH 작업을 모두 건너뛴다.
+// 연결이 끊겨도 서버에서는 배포가 계속될 수 있으므로, 배포 잠금을 얻은 뒤 잠금을 쥔 채로 결과를 읽는다.
+def checkRollback(String target, String host) {
+    def verified = false
+    def command = """
+lock='${env.DEPLOY_ROOT}/.deploy.lock'
+[ -e "\$lock" ] || { echo '배포 잠금 파일이 없습니다. 배포 스크립트가 시작되지 않았습니다.' >&2; exit 1; }
+exec 9<"\$lock"
+flock -w 120 9 || { echo '배포 잠금 대기 시간이 지났습니다. 배포가 아직 실행 중일 수 있습니다.' >&2; exit 1; }
+result="\$(cat '${env.DEPLOY_ROOT}/.deploy_result')" || { echo '배포 결과 파일을 읽지 못했습니다.' >&2; exit 1; }
+case "\$result" in
+    '${env.RELEASE_ID} unchanged'|'${env.RELEASE_ID} restored') echo "배포 결과: \$result" ;;
+    '${env.RELEASE_ID} '*) echo "복구가 확인되지 않은 상태입니다: \$result" >&2; exit 1 ;;
+    *) echo "이번 릴리스(${env.RELEASE_ID})의 결과가 아닙니다: \$result" >&2; exit 1 ;;
+esac
+"""
+    try {
+        waitForSsh(host)
+        publishSsh(target, sshTransfer(
+            execCommand: command,
+            execTimeout: 150000
+        ), true)
+        verified = true
+        env.ROLLBACK_NOTICE = "배포 실패 서버: ${target}. 배포 전 버전으로 유지되거나 복구됐습니다."
+    } catch (err) {
+        echo "배포 실패 서버의 상태를 확인하지 못했습니다: ${err}"
+        env.ROLLBACK_NOTICE = "⚠️ 배포 실패 서버: ${target}. 복구 미확인. 서버를 직접 확인하고 필요하면 수동으로 롤백하세요."
+    }
+    echo env.ROLLBACK_NOTICE
+    return verified
+}
+
 // 빌드가 실패·불안정·중단(타임아웃 포함)으로 끝나면 Discord로 알린다.
 // webhook URL은 Jenkins mlo-01 폴더 Credential(Secret text, ID: discord-webhook-url)에서 읽고 저장소에 두지 않는다.
 // 체크아웃 전에 실패해도 보낼 수 있도록 다른 파일을 load하지 않으며, 알림 전송 실패는 빌드 결과를 바꾸지 않는다.
@@ -214,6 +250,7 @@ def notifyDiscord() {
             withEnv([
                 "NOTIFY_STATUS=${labels[result] ?: result}",
                 "NOTIFY_DETAIL=${currentBuild.description ?: ''}",
+                "NOTIFY_ROLLBACK=${env.ROLLBACK_NOTICE ?: ''}",
                 "NOTIFY_FAILOVER=${env.FAILOVER_NOTICE ?: ''}",
             ]) {
                 sh '''python3 - <<'NOTIFY_DISCORD'
@@ -223,6 +260,7 @@ build_url = env.get("BUILD_URL", "")
 lines = [
     f"🚨 Jenkins 빌드 {env['NOTIFY_STATUS']}: {env.get('JOB_NAME', '')} #{env.get('BUILD_NUMBER', '')}",
     env.get("NOTIFY_DETAIL", "")[:500],
+    env.get("NOTIFY_ROLLBACK", ""),
     env.get("NOTIFY_FAILOVER", ""),
     f"로그: {build_url}console" if build_url else "",
 ]
@@ -547,6 +585,7 @@ else
     exec env ${deployEnv} bash "\$src/deploy_backend.sh" "\$release_id"
 fi
 """
+                    def deploying = null // 배포를 시작했지만 성공하지 못한 서버
                     try {
                         timeout(time: 30, unit: 'MINUTES') {
                             if (env.STANDBY_STATE == 'backup') {
@@ -558,6 +597,7 @@ fi
                                 stage("배포: ${target}") {
                                     waitForSsh(SSH_HOSTS[target])
                                     env.DEPLOY_STARTED = env.DEPLOY_STARTED ? "${env.DEPLOY_STARTED},${target}" : target
+                                    deploying = target
                                     publishSsh(target, sshTransfer(
                                         sourceFiles: "${env.PACKAGE_DIR}/**",
                                         removePrefix: env.PACKAGE_DIR,
@@ -565,6 +605,7 @@ fi
                                         execCommand: remoteCommand,
                                         execTimeout: 600000
                                     ))
+                                    deploying = null
                                 }
                                 if (target != env.SWITCH_TARGET) {
                                     continue
@@ -584,10 +625,16 @@ fi
                             }
                         }
                     } catch (err) {
+                        def rollbackVerified = true
+                        if (deploying) {
+                            stage('롤백 확인') {
+                                rollbackVerified = checkRollback(deploying, SSH_HOSTS[deploying])
+                            }
+                        }
                         // HAProxy에 연결했고 자동 장애 전환을 쓰는 서비스만 확인한다.
                         if (env.SWITCH_TARGET && (env.STANDBY_STATE == 'backup' || SERVICES[env.DEPLOY_SERVICE].autoStandby)) {
                             stage('자동 장애 전환 복구') {
-                                recoverStandby(SSH_HOSTS)
+                                recoverStandby(SSH_HOSTS, rollbackVerified)
                             }
                         }
                         throw err

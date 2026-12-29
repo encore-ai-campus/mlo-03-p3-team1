@@ -123,31 +123,45 @@ class DeployFlowTest(unittest.TestCase):
 esac''')
         write_command(self.bin / "sudo", f'''case "$*" in
 "-n -l") echo "NOPASSWD: /usr/bin/systemctl restart omni_order" ;;
-*) echo "$*" >> "{self.log}" ;;
+*) echo "$*" >> "{self.log}"
+   # fail_restart 에 적힌 횟수만큼 재시작을 실패시킨다.
+   n="$(cat "{self.tmp}/fail_restart" 2>/dev/null || echo 0)"
+   [ "$n" -eq 0 ] || {{ echo $((n - 1)) > "{self.tmp}/fail_restart"; exit 1; }} ;;
 esac''')
         write_command(self.bin / "ss", "echo 'users:((python,pid=123,fd=6))'")
         write_command(self.bin / "journalctl", "echo log")
-        # 실행 중인 릴리스의 openapi.json 을 돌려준다.
-        write_command(self.bin / "curl", f'cat "{self.root}/current/openapi.json"')
-        write_command(self.bin / "python", '''case "$*" in
+        # 실행 중인 릴리스의 커밋과 openapi.json 을 돌려준다.
+        write_command(self.bin / "curl", f'''case "$*" in
+*/health) printf '{{"status":"ok","revision":"%s"}}\\n200' "$(cat "{self.root}/current/REVISION")" ;;
+*) cat "{self.tmp}/stuck.json" 2>/dev/null || cat "{self.root}/current/openapi.json" ;;
+esac''')
+        write_command(self.bin / "python", f'''case "$*" in
 --version) echo "Python 3.14" ;;
 "-m venv "*) mkdir -p "$3/bin" && cp "$0" "$3/bin/python" ;;
 "-c import services.order.main") [ ! -f broken ] ;;
+*" services.order.main:app "*) exec "{sys.executable}" "$@" ;;
 "-m pip "*) ;;
 *) echo "예상하지 못한 실행: $*"; exit 1 ;;
 esac''')
 
-    def deploy(self, release, paths=("/api/v1/user/auth/checkout", "/api/v1/admin/orders"), broken=False):
+    ORDER_PATHS = ("/api/v1/user/auth/checkout", "/api/v1/admin/orders")
+
+    def deploy(self, release, paths=ORDER_PATHS, broken=False, revision=None):
         source = self.tmp / f"source-{release}"
         source.mkdir()
         (source / "requirements.txt").write_text("fastapi")
-        (source / "openapi.json").write_text(json.dumps({"paths": dict.fromkeys(paths, {})}))
+        # paths 는 실행 중인 앱이 응답하는 주소다. 배포한 코드의 앱은 항상 주문 주소만 가진다.
+        (source / "openapi.json").write_text(json.dumps({"paths": dict.fromkeys(paths, {"get": {}})}))
+        (source / "services/order").mkdir(parents=True)
+        (source / "services/order/main.py").write_text(
+            f"class app:\n    openapi = staticmethod(lambda: {{'paths': dict.fromkeys({self.ORDER_PATHS!r}, {{'get': {{}}}})}})\n")
         if broken:
             (source / "broken").write_text("")
         incoming = self.root / "incoming" / release
         incoming.mkdir(parents=True)
         subprocess.run(["tar", "-czf", str(incoming / "backend_release.tar.gz"), "-C", str(source), "."], check=True)
-        (incoming / "REVISION").write_text(f"commit-{release}")
+        if revision != "없음":
+            (incoming / "REVISION").write_text(f"commit-{release}" if revision is None else revision)
         env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "PYTHON_BIN": str(self.bin / "python"),
                "HEALTH_RETRIES": "1", **dict(zip(NAMES, (str(self.root), *TARGETS["order"][1:])))}
         result = subprocess.run([BASH, str(self.script), release], env=env, timeout=60,
@@ -156,6 +170,9 @@ esac''')
 
     def current(self):
         return (self.root / "current").resolve().name
+
+    def result(self):
+        return (self.root / ".deploy_result").read_text().strip()
 
     def restarts(self):
         return self.log.read_text().count("restart omni_order") if self.log.exists() else 0
@@ -166,6 +183,7 @@ esac''')
         self.assertEqual((self.current(), self.restarts()), ("r1", 1))
         self.assertEqual((self.root / "current/REVISION").read_text(), "commit-r1")
         self.assertIn("API 확인 성공", output)
+        self.assertEqual(self.result(), "r1 deployed")
 
         # 헬스 체크는 통과하지만 주문 API가 없는 앱
         code, output = self.deploy("r2", paths=("/api/v1/user/products/stock",))
@@ -174,6 +192,32 @@ esac''')
         self.assertIn("롤백 완료", output)
         self.assertIn("현재 commit-r1 -> 배포 commit-r2", output)
         self.assertEqual((self.current(), self.restarts()), ("r1", 3))
+        self.assertEqual(self.result(), "r2 restored")
+
+    def test_rollback_when_integrated_app_is_running(self):
+        self.assertEqual(self.deploy("r1")[0], 0)
+        code, output = self.deploy("r2", paths=(*self.ORDER_PATHS, "/api/v1/user/auth/login"))
+        self.assertNotEqual(code, 0)
+        self.assertIn("릴리스에 없는 API: ['GET /api/v1/user/auth/login']", output)
+        self.assertIn("롤백 완료", output)
+        self.assertEqual(self.current(), "r1")
+
+    def test_restart_failure_rolls_back(self):
+        self.assertEqual(self.deploy("r1")[0], 0)
+        (self.tmp / "fail_restart").write_text("1")
+        code, output = self.deploy("r2")
+        self.assertNotEqual(code, 0)
+        self.assertIn("롤백 완료", output)
+        self.assertEqual((self.current(), self.restarts(), self.result()), ("r1", 3, "r2 restored"))
+
+    def test_rollback_restart_failure_is_unverified(self):
+        self.assertEqual(self.deploy("r1")[0], 0)
+        (self.tmp / "fail_restart").write_text("2")
+        code, output = self.deploy("r2")
+        self.assertNotEqual(code, 0)
+        self.assertIn("복구 미확인", output)
+        self.assertNotIn("롤백 완료", output)
+        self.assertEqual((self.current(), self.restarts(), self.result()), ("r1", 3, "r2 unverified"))
 
     def test_import_failure_keeps_current_release(self):
         self.assertEqual(self.deploy("r1")[0], 0)
@@ -181,6 +225,104 @@ esac''')
         self.assertNotEqual(code, 0)
         self.assertIn("services.order.main:app import 에 실패", output)
         self.assertEqual((self.current(), self.restarts()), ("r1", 1))
+        self.assertEqual(self.result(), "r2 unchanged")
+
+    def test_missing_revision_stops_before_restart(self):
+        self.assertEqual(self.deploy("r1")[0], 0)
+        for release, revision in (("r2", "없음"), ("r3", ""), ("r4", " \n")):
+            with self.subTest(revision=revision):
+                code, output = self.deploy(release, revision=revision)
+                self.assertNotEqual(code, 0)
+                self.assertIn("커밋 정보(REVISION)가 없습니다", output)
+                self.assertEqual((self.current(), self.restarts(), self.result()), ("r1", 1, f"{release} unchanged"))
+
+    def test_revision_copy_failure_stops_before_restart(self):
+        self.assertEqual(self.deploy("r1")[0], 0)
+        # REVISION 복사만 실패시킨다. 가상환경은 재사용하므로 다른 cp 는 실행되지 않는다.
+        for release, body in (("r2", "exit 1"), ("r3", ': > "$2"')):
+            with self.subTest(cp=body):
+                write_command(self.bin / "cp", body)
+                code, output = self.deploy(release)
+                self.assertNotEqual(code, 0)
+                self.assertIn("커밋 정보(REVISION)를 복사하지 못했습니다", output)
+                self.assertEqual((self.current(), self.restarts(), self.result()), ("r1", 1, f"{release} unchanged"))
+
+    def test_rollback_is_not_complete_while_other_app_answers(self):
+        self.assertEqual(self.deploy("r1")[0], 0)
+        # 되돌린 뒤에도 통합 앱이 계속 응답한다.
+        (self.tmp / "stuck.json").write_text(json.dumps(
+            {"paths": dict.fromkeys((*self.ORDER_PATHS, "/api/v1/user/auth/login"), {"get": {}})}))
+        code, output = self.deploy("r2")
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("롤백 완료", output)
+        self.assertIn("복구 미확인", output)
+        self.assertEqual((self.current(), self.result()), ("r1", "r2 unverified"))
+
+    def test_rollback_to_release_without_revision_is_unverified(self):
+        self.assertEqual(self.deploy("r1")[0], 0)
+        (self.root / "releases/r1/REVISION").unlink()
+        code, output = self.deploy("r2", paths=("/other",))
+        self.assertNotEqual(code, 0)
+        self.assertIn("복구 미확인", output)
+        self.assertEqual((self.current(), self.result()), ("r1", "r2 unverified"))
+
+    def test_first_deploy_failure_has_nothing_to_restore(self):
+        code, output = self.deploy("r1", paths=("/other",))
+        self.assertNotEqual(code, 0)
+        self.assertIn("되돌릴 직전 릴리스가 없습니다", output)
+        self.assertEqual(self.result(), "r1 unverified")
+
+
+@unittest.skipUnless(BASH and shutil.which("flock"), "flock 이 필요해 Linux에서만 실행")
+class RollbackResultTest(unittest.TestCase):
+    """Jenkinsfile 의 checkRollback 이 서버에서 실행하는 명령을 꺼내 실제 flock 으로 실행한다."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        (self.tmp / ".deploy.lock").write_text("")
+        command = re.search(r'def command = """\n(.*?)"""', read("Jenkinsfile"), re.S).group(1)
+        for old, new in (("${env.DEPLOY_ROOT}", str(self.tmp)), ("${env.RELEASE_ID}", "42-abc1234"), ("\\$", "$"),
+                         ("flock -w 120", "flock -w 1")):
+            self.assertIn(old, command)
+            command = command.replace(old, new)
+        self.command = command
+
+    def run_check(self, result=None):
+        if result is not None:
+            (self.tmp / ".deploy_result").write_text(result + "\n")
+        done = subprocess.run(["sh", "-c", self.command], timeout=30, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return done.returncode, done.stdout.decode("utf-8")
+
+    def test_verified_results(self):
+        for state in ("unchanged", "restored"):
+            with self.subTest(state=state):
+                self.assertEqual(self.run_check(f"42-abc1234 {state}")[0], 0)
+
+    def test_other_results_fail_with_reason(self):
+        for result, message in (("42-abc1234 unverified", "복구가 확인되지 않은"), ("42-abc1234 deployed", "복구가 확인되지 않은"),
+                                ("41-abc1234 restored", "이번 릴리스(42-abc1234)의 결과가 아닙니다"), ("", "결과가 아닙니다")):
+            with self.subTest(result=result):
+                code, output = self.run_check(result)
+                self.assertNotEqual(code, 0)
+                self.assertIn(message, output)
+
+    def test_missing_files_fail(self):
+        code, output = self.run_check()
+        self.assertNotEqual(code, 0)
+        self.assertIn("결과 파일을 읽지 못했습니다", output)
+        (self.tmp / ".deploy.lock").unlink()
+        code, output = self.run_check("42-abc1234 restored")
+        self.assertNotEqual(code, 0)
+        self.assertIn("잠금 파일이 없습니다", output)
+
+    def test_lock_timeout_is_not_success(self):
+        import fcntl
+        with open(self.tmp / ".deploy.lock") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            code, output = self.run_check("42-abc1234 restored")
+        self.assertNotEqual(code, 0)
+        self.assertIn("잠금 대기 시간이 지났습니다", output)
 
 
 class ConsistencyTest(unittest.TestCase):
@@ -210,6 +352,97 @@ class ConsistencyTest(unittest.TestCase):
             spec.loader.exec_module(switch)
         self.assertEqual({r[0]: (r[5], int(r[3]), {"192.168.0.127": r[6], "192.168.0.128": r[7]}) for r in rows},
                          {name: tuple(service) for name, service in switch.SERVICES.items()})
+
+
+@unittest.skipUnless(BASH, "bash 가 필요합니다.")
+class RunningAppCheckTest(unittest.TestCase):
+    """deploy_backend.sh 의 check_api 를 꺼내 실행한다. curl 과 배포한 앱은 가짜다."""
+
+    USER = {"/health": ["get"], "/login": ["post"], "/session": ["get"]}
+    ALL = {**USER, "/checkout": ["post"]}
+    HEALTH = '{"status":"ok","revision":"abc1234"}'
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        (self.tmp / "venv/bin").mkdir(parents=True)
+        write_command(self.tmp / "venv/bin/python", f'exec "{Path(sys.executable).as_posix()}" "$@"')
+        (self.tmp / "REVISION").write_text("abc1234\n", encoding="utf-8")
+
+    def check(self, served=USER, deployed=USER, health=HEALTH, code="200", spec=None, curl_exit=("", "")):
+        def paths(routes):
+            return {"paths": {path: {"parameters": [], **{m: {} for m in methods}} for path, methods in routes.items()}}
+
+        # curl_exit: (/health, openapi.json) 요청의 curl 오류 번호. 22는 HTTP 오류, 28은 시간 초과다.
+        write_command(self.tmp / "curl", f'''for url; do :; done
+case "$url" in
+*/health) cat health.json; printf '\\n{code}'; exit {curl_exit[0] or 0} ;;
+*) cat spec.json; exit {curl_exit[1] or 0} ;;
+esac''')
+        (self.tmp / "fake_app.py").write_text(
+            f"class app:\n    openapi = staticmethod(lambda: {paths(deployed)!r})\n", encoding="utf-8")
+        (self.tmp / "spec.json").write_text(json.dumps(paths(served)) if spec is None else spec, encoding="utf-8")
+        (self.tmp / "health.json").write_text(health, encoding="utf-8")
+        functions = "".join(re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", read("deploy_backend.sh"), re.M | re.S).group()
+                            for name in ("read_revision", "check_api"))
+        script = ('set -Eeuo pipefail\nlog() { echo "$*"; }\nPATH="$PWD:$PATH"\nAPP_PORT=8002\n'
+                  'HEALTH_URL=http://127.0.0.1:8002/health\nAPP_MODULE=fake_app:app\nREQUIRED_PATHS=(/login /session)\n'
+                  + functions + 'if check_api "$PWD"; then exit 0; else exit 1; fi\n')
+        (self.tmp / "check.sh").write_bytes(script.encode("utf-8"))
+        result = subprocess.run([BASH, "check.sh"], cwd=self.tmp, timeout=30, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        return result.returncode, result.stdout.decode("utf-8", "replace")
+
+    def assert_fails(self, message, **values):
+        code, output = self.check(**values)
+        self.assertEqual(code, 1, output)
+        self.assertIn(message, output)
+        self.assertNotIn("Traceback", output)
+
+    def test_same_app_passes(self):
+        code, output = self.check()
+        self.assertEqual(code, 0, output)
+
+    def test_health_format_does_not_matter(self):
+        code, output = self.check(health='{\n  "revision": "abc1234",\n  "extra": 1,\n  "status": "ok"\n}\n')
+        self.assertEqual(code, 0, output)
+
+    def test_integrated_app_on_service_port_fails(self):
+        # 통합 앱에는 필요한 주소가 모두 있어 예전 검사로는 통과했다.
+        self.assert_fails("POST /checkout", served=self.ALL)
+
+    def test_missing_path_fails(self):
+        self.assert_fails("POST /checkout", deployed=self.ALL)
+        without_session = {"/health": ["get"], "/login": ["post"]}
+        self.assert_fails("/session", served=without_session, deployed=without_session)
+
+    def test_method_difference_fails(self):
+        self.assert_fails("GET /login", served={**self.USER, "/login": ["get"]})
+        self.assert_fails("DELETE /session", deployed={**self.USER, "/session": ["get", "delete"]})
+
+    def test_bad_health_fails(self):
+        for message, values in (
+            ("커밋(old9999)", {"health": '{"status":"ok","revision":"old9999"}'}),
+            ("커밋(None)", {"health": '{"status":"ok","data":{"revision":"abc1234"}}'}),
+            ("status 가 ok 가 아닙니다", {"health": '{"status":"error","revision":"abc1234"}'}),
+            ("올바른 JSON이 아닙니다", {"health": "<html>abc1234</html>"}),
+            ("올바른 JSON이 아닙니다", {"health": '["abc1234"]'}),
+            ("200이 아닙니다: 503", {"code": "503"}),
+            ("/health 를 읽지 못했습니다", {"curl_exit": ("28", "")}),
+        ):
+            with self.subTest(message=message, **values):
+                self.assert_fails(message, **values)
+
+    def test_unreadable_spec_fails(self):
+        self.assert_fails("openapi.json)를 읽지 못했습니다", curl_exit=("", "28"))
+        self.assert_fails("openapi.json)를 읽지 못했습니다", curl_exit=("", "22"))
+        self.assert_fails("openapi.json 응답이 올바른 JSON이 아닙니다", spec='"/login" "/session"')
+
+    def test_release_without_revision_fails(self):
+        (self.tmp / "REVISION").write_text(" \n", encoding="utf-8")
+        self.assert_fails("커밋 정보(REVISION)가 없어")
+        (self.tmp / "REVISION").unlink()
+        self.assert_fails("커밋 정보(REVISION)가 없어")
 
 
 if __name__ == "__main__":
