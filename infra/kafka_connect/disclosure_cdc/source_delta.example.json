@@ -1,7 +1,10 @@
 {
-  "table.include.list": "umni.products,umni.reviews,umni.product_disclosures",
-  "transforms": "routeProduct,routeReview,routeDisclosure",
   "transforms.routeDisclosure.type": "org.apache.kafka.connect.transforms.RegexRouter",
   "transforms.routeDisclosure.regex": "^shop\\.umni\\.product_disclosures$",
-  "transforms.routeDisclosure.replacement": "product_disclosure_cdc"
+  "transforms.routeDisclosure.replacement": "product_disclosure_cdc",
+  "read.only": "true",
+  "signal.enabled.channels": "kafka",
+  "signal.kafka.topic": "shop-signal",
+  "signal.kafka.bootstrap.servers": "192.168.0.131:9092",
+  "signal.kafka.groupId": "shop-disclosure-snapshot-signal"
 }

@@ -147,7 +147,10 @@ def cdc(monkeypatch):
 
     from services.product.repositories import mongo_product_repository as mongo
 
-    collections = {name: MagicMock() for name in ("product_cdc", "product_questions_cdc", "reviews_cdc")}
+    collections = {name: MagicMock() for name in (
+        "product_cdc", "product_disclosure_cdc", "product_questions_cdc", "reviews_cdc",
+    )}
+    collections["product_disclosure_cdc"].find_one.return_value = None
     collections["product_cdc"].find_one.return_value = {
         "_id": {"product_id": Int64(101)}, "category_id": Int64(103),
         "brand_name": "CDC brand", "product_name": "CDC product",
@@ -166,20 +169,18 @@ DETAIL_URL = "/api/v1/user/products/101/stats"
 
 
 @pytest.mark.parametrize("origin", [None, "GENERATED", "ADMIN"])
-def test_cdc_product_reads_price_and_urls_from_mongo_and_disclosure_from_sql(client, cdc, catalog_engine, origin):
-    app.dependency_overrides[get_db_engine] = lambda: catalog_engine
+def test_cdc_product_reads_disclosure_from_mongo_without_sql(client, cdc, origin):
+    disclosures = cdc["product_disclosure_cdc"]
     if origin is not None:
-        with catalog_engine.begin() as connection:
-            connection.execute(text("""
-                INSERT INTO product_disclosures (product_id, ingredients, origin)
-                VALUES (101, '정제수, 글리세린', :origin), (999, '다른 상품', 'ADMIN')
-            """), {"origin": origin})
+        disclosures.find_one.return_value = {"ingredients": "정제수, 글리세린", "origin": origin}
 
     data = client.get(DETAIL_URL).json()["data"]
     assert data["product"]["id"] == 101
     assert (data["product"]["name"], data["product"]["price"], data["product"]["rating"]) == ("CDC product", 15000, 93)
     assert data["detail_image_urls"] == ["/product-detail-images/example.png"]
     assert data["reviews"] == 14 and data["reviews_capped"] is True
+    assert disclosures.find_one.call_args.args[0] == {"_id": {"product_id": 101}}
+    assert disclosures.find_one.call_args.args[1]["_id"] == 0
     if origin is None:
         assert data["disclosure"] is None
     else:
@@ -205,6 +206,7 @@ def test_cdc_product_never_falls_back_to_sql(client, cdc, broken, status):
     assert response.status_code == status
     if broken == "missing":
         assert response.json()["data"] is None
+    cdc["product_disclosure_cdc"].find_one.assert_not_called()
 
 
 def test_cdc_questions_use_public_replica_and_paginate(client, cdc):
