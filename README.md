@@ -219,6 +219,7 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | 토픽 | 생산자 | 소비자 | 설명 |
 | --- | --- | --- | --- |
 | `add_product` | 관리자 상품 등록 API | [MongoDB 저장 컨슈머](infra/consumer/README.md) | 상품 정보와 상품정보제공고시 |
+| `product_cdc` | Debezium MariaDB Source | [Debezium MongoDB Sink](infra/kafka_connect/README.md) | `products` 테이블의 변경 |
 
 - **정제 · 가공**:
 - **결과 적재**:
@@ -231,7 +232,7 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | --- | --- | --- |
 | MariaDB (DB-01) | 운영 데이터 저장 | 회원·관리자, 배송지, 카테고리, 상품, 찜, 장바구니, 주문, 결제, 배송, 리뷰, 물류센터, 재고, 재고 이력 |
 | Elasticsearch (ES-01) | 검색용 데이터 색인 | 상품명, 브랜드, 카테고리 등 검색 대상 데이터 |
-| MongoDB | Kafka 이벤트 저장 및 상품 상세 조회 | `add_product` 원문과 별도로 상품별 상세 문서와 공통 카탈로그 저장 |
+| MongoDB | Kafka 이벤트 저장 및 상품 상세 조회 | `add_product` 원문, 상품별 상세 문서와 공통 카탈로그, CDC로 복제한 상품 저장 |
 
 MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch는 검색에 최적화된 보조 저장소로 활용합니다.
 
@@ -323,7 +324,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | --- | --- | :---: | --- | --- | --- |
 | GET | `/products` | | 상품 카탈로그 전체 조회 | `detail`(선택, 기본 false) | `categories`, `products`, `links`. 상세 문서 모드에서 `detail=true`이면 MongoDB 공통 목록과 `stores` 반환 |
 | GET | `/products/stock` | | 상품별 최신 온라인 재고(중앙·지역 물류센터 재고 합계) 조회 | `ids` (쉼표로 구분, 최대 100개) | 상품 ID별 수량 |
-| GET | `/products/{pid}/stats` | | 상품 상세와 리뷰·찜·재고 집계 조회 | `pid` | `reviews`, `reviews_capped`, `likes`, `stock`, `disclosure`(고시 13개와 `is_example`), MongoDB 상품 정보 `product`. 상세 문서 모드에서는 `category`, `store_stock`, `question_board`, 기존 스냅샷의 선택 필드 `review_board`, 선택 `examples` 포함. 미등록 시 `data: null`, 저장소 연결 실패 시 503 |
+| GET | `/products/{pid}/stats` | | 상품 상세와 리뷰·찜·재고 집계 조회 | `pid` | `reviews`, `reviews_capped`, `likes`, `stock`, `disclosure`(고시 13개와 `is_example`), 상품 정보 `product`(가격은 MariaDB, 나머지는 CDC 복제본이며 읽지 못하면 MariaDB). 상세 문서 모드에서는 `category`, `store_stock`, `question_board`, 기존 스냅샷의 선택 필드 `review_board`, 선택 `examples` 포함. 미등록 시 `data: null`, 상세 문서 모드에서 저장소 연결 실패 시 503 |
 | GET | `/products/{pid}/reviews` | | 상품 리뷰 목록 (CDC 문서 최신순, 동일 시각은 리뷰 번호 내림차순) | `limit`(1~50, 기본 10), `offset` | 열람 가능한 리뷰 수 `total`, 해당 리뷰 평점 `average`, 현재 페이지 `items` |
 | GET | `/products/{pid}/questions` | | 공개 상품 Q&A 목록 (최신순) | `limit`(1~50, 기본 10), `offset` | `total`, `items` |
 | GET | `/search/products` | | 매장 재고·상품 Q&A 등 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` (MariaDB) |

@@ -1,8 +1,11 @@
-"""쇼핑몰 공개 상세 문서와 기존 Kafka 상품 등록 이벤트를 조회한다."""
+"""쇼핑몰 공개 상세 문서와 CDC로 복제한 상품·고시를 조회한다."""
 import logging
 import os
+from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 
+from bson.decimal128 import Decimal128
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
@@ -12,6 +15,9 @@ from .catalog_repository import DISCLOSURE_FIELDS
 
 logger = logging.getLogger(__name__)
 SNAPSHOT_KIND = "shop_product_snapshot_v1"
+# Debezium Sink가 MariaDB products·product_disclosures를 상품 ID별 문서로 저장한다 (infra/kafka_connect).
+PRODUCT_CDC_COLLECTION = "product_cdc"
+DISCLOSURE_CDC_COLLECTION = "product_disclosure_cdc"
 
 
 class SnapshotUnavailable(AppException):
@@ -94,38 +100,55 @@ def read_cdc_reviews(pid, limit, offset):
 
 
 def read_product_detail(pid):
+    """CDC로 복제한 상품과 고시. 상품이 없거나 읽지 못하면 None, 고시만 없거나 읽지 못하면 disclosure가 None이다.
+    가격은 넣지 않는다. 복제가 늦으면 결제 금액과 달라지므로 MariaDB 값을 쓴다."""
     if not 0 < pid < 2**63:
         return None
     try:
         collection = product_collection()
         if collection is None:
             return None
-        event = collection.find_one(
-            {"topic": "add_product", "value.product_id": pid},
-            {"value": 1, "_id": 0},
-            sort=[("consumed_at", -1), ("offset", -1)],
-        )
+        row = collection.database[PRODUCT_CDC_COLLECTION].find_one({"_id": {"product_id": pid}})
     except (PyMongoError, ValueError):
         logger.warning("MongoDB 상품 조회 실패, 기존 조회 사용 product_id=%s", pid)
         return None
 
-    value = event.get("value") if event else None
-    if not isinstance(value, dict) or value.get("product_id") != pid:
+    if not row:
         return None
-    disclosure = value.get("disclosure")
-    if not isinstance(disclosure, dict) or not all(
-        key in disclosure and isinstance(disclosure[key], (str, type(None))) for key in DISCLOSURE_FIELDS
-    ):
+    if not all(isinstance(row.get(key), str) and row[key] for key in ("brand_name", "product_name")):
         return None
-    if not all(isinstance(value.get(key), str) and value[key] for key in ("brand_name", "product_name")):
-        return None
-    if not all(type(value.get(key)) is int and value[key] >= 0 for key in ("list_price", "sale_price")):
+    # BIGINT는 int의 하위 클래스인 Int64로 저장된다.
+    if not isinstance(row.get("category_id"), int):
         return None
     return {
         "product": {
-            "id": pid, "name": value["product_name"], "brand": value["brand_name"],
-            "list": value["list_price"], "price": value["sale_price"],
-            "image": value.get("image_url") if isinstance(value.get("image_url"), str) else None,
+            "id": pid, "category": int(row["category_id"]),
+            "name": row["product_name"], "brand": row["brand_name"],
+            "image": row.get("image_url"), "flags": row.get("flags"), "rating": _rating(row.get("rating_pct")),
         },
-        "disclosure": {key: disclosure[key] for key in DISCLOSURE_FIELDS},
+        "disclosure": _read_disclosure(collection.database, pid),
     }
+
+
+def _read_disclosure(database, pid):
+    """고시 내용과 원본의 버전(origin, 수정 시각). 고시를 읽지 못해도 상품 정보는 쓸 수 있도록 따로 처리한다."""
+    try:
+        row = database[DISCLOSURE_CDC_COLLECTION].find_one({"_id": {"product_id": pid}})
+    except (PyMongoError, ValueError):
+        logger.warning("MongoDB 고시 조회 실패, MariaDB 고시 사용 product_id=%s", pid)
+        return None
+    if not row or not all(isinstance(row.get(key), str) for key in (*DISCLOSURE_FIELDS, "origin", "updated_at")):
+        return None
+    try:
+        # Debezium은 TIMESTAMP를 "2026-12-28T07:48:55Z" 같은 UTC 문자열로 저장한다.
+        updated = int(datetime.fromisoformat(row["updated_at"]).timestamp())
+    except ValueError:
+        return None
+    return {"fields": {key: row[key] for key in DISCLOSURE_FIELDS}, "origin": row["origin"], "updated": updated}
+
+
+def _rating(value):
+    # DECIMAL은 Decimal128로 저장된다. 목록 조회의 ROUND(rating_pct)와 같게 반올림한다.
+    if not isinstance(value, Decimal128):
+        return None
+    return int(value.to_decimal().quantize(Decimal(1), ROUND_HALF_UP))

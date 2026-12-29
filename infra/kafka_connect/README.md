@@ -6,6 +6,10 @@ Kafka-01의 `omni_kafka_connect.service`가 `/opt/kafka/config/connect-distribut
 | --- | --- | --- | --- |
 | `product-connector` · `umni.products` | `product_cdc` | `product_cdc_mongodb_sink` | `umni.product_cdc` |
 
+리뷰는 [리뷰 CDC](review_cdc/README.md), 상품정보제공고시는 [고시 CDC](disclosure_cdc/README.md)를 참고한다. 고시 CDC는 아직 운영에 등록하지 않았다.
+
+상품 상세 API는 `MONGO_DETAIL_COLLECTION`이 비어 있을 때 `product_cdc`를 읽는다. 자세한 내용은 [백엔드 README](../../backend/README.md#쇼핑몰-상품-상세-조회)를 참고한다.
+
 상품 Source와 Sink의 키·값 변환기는 Connector별로 `JsonConverter`, `schemas.enable=true`를 지정한다. Worker 공통값은 그대로 둔다. 상품 Sink의 소비자 그룹은 `connect-product_cdc_mongodb_sink`다. 이 그룹의 파티션별 커밋 위치는 Source의 MariaDB binlog 위치와 별도로 관리한다.
 
 ## 읽기 전용 점검
