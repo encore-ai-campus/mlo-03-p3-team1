@@ -2,24 +2,29 @@
 import { onMounted, ref } from 'vue'
 import { koreaDay } from '../services/account'
 import { reviewCount } from '../services/catalog'
-import { appendBoard, fetchBoard } from '../services/product_board'
+import { BOARD_PAGE, appendBoard, fetchBoard } from '../services/product_board'
 
 // summary는 상품 상세 위쪽과 같은 최신 누적 리뷰 수(reviews, reviews_capped)다.
 const props = defineProps({ product: Object, summary: Object, notice: String })
 defineEmits(['write'])
 const items = ref([])
 const total = ref(0)
+const nextOffset = ref(0)
+const hasMore = ref(false)
 const average = ref(null)
 const loading = ref(false)
 const failed = ref('')
 
 async function load(more = false) {
+  if (loading.value) return
   loading.value = true
   failed.value = ''
   try {
-    const offset = more ? items.value.length : 0
+    const offset = more ? nextOffset.value : 0
     const data = await fetchBoard('reviews', props.product.id, offset)
     items.value = more ? appendBoard(items.value, data.items, r => r.id) : data.items
+    nextOffset.value = offset + data.items.length
+    hasMore.value = data.items.length === BOARD_PAGE && nextOffset.value < data.total
     total.value = data.total
     average.value = data.average
   } catch (e) {
@@ -52,7 +57,7 @@ onMounted(() => load())
       <p>{{ '★'.repeat(product.examples.review.stars) }} {{ product.examples.review.body }}</p>
     </article>
     <p v-if="loading" role="status">리뷰를 불러오고 있어요.</p>
-    <button v-else-if="items.length < total && !failed" class="acBtn" @click="load(true)">
+    <button v-else-if="hasMore && !loading && !failed" class="acBtn" @click="load(true)">
       리뷰 더 보기 · {{ items.length }}/{{ total }}
     </button>
   </section>
