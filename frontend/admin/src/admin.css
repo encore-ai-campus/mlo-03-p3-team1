@@ -61,8 +61,9 @@ main:has(> .admin) { max-width:none; padding:0 }
 .admin .account { display:flex; margin-left:12px; align-items:center; gap:10px; font-weight:600; min-width:0 }
 .admin .account span { max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .admin .account button { padding:6px 12px; font-size:13px; flex:none }
-/* 로그인이 만료되면 입력한 내용을 남긴 채 가린다. 안에서 연 거점 상세 창도 함께 가려진다. */
-.admin .workspace.locked { visibility:hidden }
+/* 누가 로그인해 있는지 확인되지 않으면 입력한 내용을 남긴 채 가린다.
+   브라우저는 dialog를 부모와 따로 보이게 하므로, 거점 상세 창도 직접 가린다. */
+.admin .workspace.locked, .admin .workspace.locked dialog { visibility:hidden }
 .admin .changed { margin:0; padding:12px 16px; border:1px solid #f0d9a8; border-radius:10px; background:#fff8e6; color:#6b4a00 }
 .admin .changed button { margin-left:8px; padding:4px 12px }
 @media(max-width:1180px){
