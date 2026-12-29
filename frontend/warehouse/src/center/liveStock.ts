@@ -56,6 +56,7 @@ export class LiveStock {
   readonly store = createStore<LiveState>()(() => ({ items: {}, catalog: {}, movements: [], stockSyncedAt: null, stockError: null, movementsSyncedAt: null, movementError: null, unconfirmed: [], busy: false }));
   /** Grows with every ledger change of this tab: a stock answer from before one is outdated. */
   private epoch = 0;
+  private stockReads = 0;
   private movementReads = 0;
   /** The request on its way. Saved before it is sent: a reload must not lose sight of it. */
   private pending: UnconfirmedRequest | null = null;
@@ -67,6 +68,8 @@ export class LiveStock {
     private readonly wms: LocalWms,
     private readonly storage: KeyValueStore,
     private readonly now: () => number = () => Date.now() / 1000,
+    /** Whether the admin of this center is known to be signed in. Without, nothing is read or shown. */
+    private readonly signedIn: () => boolean = () => true,
   ) {
     this.store.setState({ unconfirmed: loadUnconfirmed(storage, centerId) });
   }
@@ -93,26 +96,30 @@ export class LiveStock {
 
   /** Reads the ledger again (online orders change it too). */
   async sync(): Promise<void> {
-    if (this.store.getState().busy) return;
+    if (this.store.getState().busy || !this.signedIn()) return;
+    const read = (this.stockReads += 1);
     const { epoch } = this;
     const trucks = this.truckIds();
     try {
       const items = await this.api.stock(this.centerId);
       // Requested meanwhile, here or in another tab: this answer may miss it. The next one will not.
       if (epoch !== this.epoch || trucks !== this.truckIds()) return;
+      // Read under an earlier login, or a later read is on its way.
+      if (read !== this.stockReads || !this.signedIn()) return;
       this.store.setState({ items: bySku(items), stockSyncedAt: this.now(), stockError: null });
       this.placeStock();
     } catch (err) {
-      this.store.setState({ stockError: messageOf(err) });
+      if (read === this.stockReads && this.signedIn()) this.store.setState({ stockError: messageOf(err) });
     }
   }
 
   async loadMovements(): Promise<void> {
+    if (!this.signedIn()) return;
     const read = (this.movementReads += 1);
     const asked = new Set(this.store.getState().unconfirmed.map((u) => u.id));
     try {
       const movements = await this.api.movements(this.centerId);
-      if (read !== this.movementReads) return; // a later read is on its way
+      if (read !== this.movementReads || !this.signedIn()) return; // a later read is on its way, or follows the login
       this.store.setState((s) => ({
         movements,
         movementsSyncedAt: this.now(),
@@ -120,7 +127,7 @@ export class LiveStock {
         unconfirmed: s.unconfirmed.map((u) => (asked.has(u.id) ? { ...u, checkable: true } : u)),
       }));
     } catch (err) {
-      if (read === this.movementReads) this.store.setState({ movementError: messageOf(err) });
+      if (read === this.movementReads && this.signedIn()) this.store.setState({ movementError: messageOf(err) });
     }
   }
 
@@ -158,6 +165,10 @@ export class LiveStock {
 
   private async register(to: string | null, line: TransferLine, change: () => Promise<StockAfter[]>, sendTruck: () => RequestResult): Promise<RequestResult> {
     if (this.store.getState().busy) return { refusal: '앞선 등록을 처리하고 있어요.' };
+    // Whatever the quantity: the first one may be in the ledger already.
+    if (this.store.getState().unconfirmed.some((u) => u.line.sku === line.sku && u.to === to)) {
+      return { refusal: '같은 상품의 확인이 필요한 등록이 있어 등록하지 않았어요. 입출고 이력에서 먼저 확인하세요.' };
+    }
     this.epoch += 1;
     this.store.setState({ busy: true });
     const { unconfirmed } = this.store.getState();

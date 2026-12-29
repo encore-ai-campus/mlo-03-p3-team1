@@ -6,6 +6,7 @@ import { localWms } from '../../mock/localWms';
 import { useGameStore, type InteractionTarget } from '../../state/gameStore';
 import { config } from '../../config';
 import { input, releasePointer } from '../core/input';
+import { playClock } from '../core/playClock';
 import { playerRuntime, type PlayerAction } from '../core/runtime';
 import { miniGames } from '../minigames/controller';
 import { distanceToRect } from '../world/geometry';
@@ -34,7 +35,7 @@ export function InteractionSystem() {
   // asynchronously: the player stays in place ("서버 확인 중") until the server confirmed or refused.
   useFrame((_, dt) => {
     const action = playerRuntime.action;
-    if (!action || action.waiting || action.held) return;
+    if (!action || action.waiting || action.held || playClock.paused) return;
     action.elapsed += Math.min(dt, 0.1);
     if (action.elapsed < action.duration) return;
     const done = () => {

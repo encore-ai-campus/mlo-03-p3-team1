@@ -1390,20 +1390,41 @@ kbd {
 }
 .ledger-login {
   display: grid;
-  grid-template-columns: 1fr 1fr auto;
-  align-items: end;
   gap: 10px;
   margin-top: 14px;
 }
-.ledger-login label {
-  display: grid;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 700;
-}
-.ledger-login .start-blocked {
-  grid-column: 1 / -1;
+.ledger-login p {
   margin: 0;
+}
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.session-actions a {
+  text-decoration: none;
+}
+/* Nobody knows who is looking: the stock stays covered. */
+.session-lock {
+  width: min(420px, calc(100vw - 32px));
+  padding: 26px;
+  border: 0;
+  border-radius: 18px;
+  color: inherit;
+}
+.session-lock.checking {
+  background: none;
+}
+.session-lock::backdrop {
+  background: #16273b;
+}
+.session-lock h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+.session-lock p {
+  margin: 0 0 16px;
+  line-height: 1.6;
 }
 .stock-show {
   justify-self: start;

@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { miniGames } from '../../game/minigames/controller';
 import { GRADE_LABEL, MINIGAME_META, type MiniGameResult, type MiniGameSpec } from '../../game/minigames/types';
 import { useGameStore } from '../../state/gameStore';
 import { CountGame } from './CountGame';
 import { BoxGame, PickGame, TapeGame } from './PackGames';
 import { ScanGame } from './ScanGame';
+import { useGameLoop } from './shared';
 import { ConveyorGame, SlotGame } from './TimingGames';
 
-const RESULT_MS = 900;
+const RESULT_SECONDS = 0.9;
 
 function Game({ spec, onDone }: { spec: MiniGameSpec; onDone: (r: MiniGameResult) => void }) {
   switch (spec.kind) {
@@ -28,6 +29,18 @@ function Game({ spec, onDone }: { spec: MiniGameSpec; onDone: (r: MiniGameResult
   }
 }
 
+/** Grade and points, then on to the work step. Waits while the center is locked, like the games. */
+function Result({ result }: { result: MiniGameResult }) {
+  useGameLoop((t) => t >= RESULT_SECONDS && miniGames.finish(result));
+  return (
+    <div className={`grade-flash grade-${result.grade}`} data-grade={result.grade}>
+      <strong>{GRADE_LABEL[result.grade]}</strong>
+      <span>+{result.points}점</span>
+      <small>{result.note}</small>
+    </div>
+  );
+}
+
 /**
  * The mini-game of the current work step, over the 3D view. The result is shown briefly (grade and
  * points), then handed to the interaction system, which applies the step.
@@ -35,19 +48,13 @@ function Game({ spec, onDone }: { spec: MiniGameSpec; onDone: (r: MiniGameResult
 export function MiniGameOverlay() {
   const spec = useGameStore((s) => s.minigame);
   const [result, setResult] = useState<MiniGameResult | null>(null);
-  const timer = useRef<number | undefined>(undefined);
 
-  useEffect(() => {
-    setResult(null);
-    return () => window.clearTimeout(timer.current);
-  }, [spec]);
+  useEffect(() => setResult(null), [spec]);
 
   if (!spec) return null;
   const meta = MINIGAME_META[spec.kind];
   const done = (r: MiniGameResult) => {
-    if (result) return;
-    setResult(r);
-    timer.current = window.setTimeout(() => miniGames.finish(r), RESULT_MS);
+    if (!result) setResult(r);
   };
 
   return (
@@ -66,13 +73,7 @@ export function MiniGameOverlay() {
         <div className={result ? 'minigame-body frozen' : 'minigame-body'}>
           <Game key={`${spec.kind}-${spec.seed}`} spec={spec} onDone={done} />
         </div>
-        {result && (
-          <div className={`grade-flash grade-${result.grade}`} data-grade={result.grade}>
-            <strong>{GRADE_LABEL[result.grade]}</strong>
-            <span>+{result.points}점</span>
-            <small>{result.note}</small>
-          </div>
-        )}
+        {result && <Result result={result} />}
       </div>
     </div>
   );

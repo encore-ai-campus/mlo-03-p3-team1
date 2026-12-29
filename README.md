@@ -300,7 +300,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 화면 | 경로 | 컴포넌트 | 호출 API |
 | --- | --- | --- | --- |
 | 가상 물류센터 (자유 플레이) | `/` | `App`, `StartScreen`, `GameCanvas`, `HUD`, `PDA`, `StatusBoard` | 미연동 (번들 시드 데이터 사용) |
-| 가상 물류센터 (센터 운영) | `/?center={DC-01~DC-05}` | 자유 플레이와 동일, `LedgerLogin`, `CenterViews`, `StockViews` | 키 입력 후 `GET /admin/warehouses/{warehouse_id}/stock`, `GET /admin/inventory/movements`, `POST /admin/inventory/receipts`, `POST /admin/inventory/transfers`, `GET /user/products` (트럭·작업 진행 상황은 브라우저 `localStorage`로 공유) |
+| 가상 물류센터 (센터 운영) | `/?center={DC-01~DC-05}` | 자유 플레이와 동일, `LedgerLogin`, `SessionLock`, `CenterViews`, `StockViews` | 관리자 로그인 후 `GET /admin/auth/session`, `GET /admin/warehouses/{warehouse_id}/stock`, `GET /admin/inventory/movements`, `POST /admin/inventory/receipts`, `POST /admin/inventory/transfers`, `GET /user/products` (트럭·작업 진행 상황은 브라우저 `localStorage`로 공유) |
 
 ### 2-7 API 명세
 
@@ -357,7 +357,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 - 관리자 로그인으로 발급되는 `omni_admin_session` 쿠키가 필요하며, 없거나 만료되면 401을 반환합니다. 고객 로그인과는 별개입니다.
 - 쿠키로 인증하는 POST 요청은 `X-Omni-Request: 1` 헤더도 필요합니다. (없으면 400)
-- 가상 물류센터를 로그인 방식으로 바꿀 때까지 기존 키도 허용합니다. 거점별 재고는 `Authorization: Bearer {WAREHOUSE_ADMIN_KEY}`, 나머지는 `X-Admin-Token: {ADMIN_API_TOKEN}`입니다.
+- 남은 사용처가 없는지 확인할 때까지 기존 키도 허용합니다. 이제 이 키를 쓰는 화면은 없습니다. 거점별 재고는 `Authorization: Bearer {WAREHOUSE_ADMIN_KEY}`, 나머지는 `X-Admin-Token: {ADMIN_API_TOKEN}`입니다.
 - `GET /warehouses/locations`만 인증 없이 열려 있습니다. 이제 부르는 화면이 없어, 화면 배포가 끝나면 막을 예정입니다.
 
 **관리자 · 로그인 — `/api/v1/admin/auth`**
@@ -507,7 +507,7 @@ npm run dev
 
 가상 물류센터는 `frontend/warehouse`에서 같은 명령으로 실행합니다. 기본 포트가 고객 사이트와 같은 5173이므로 함께 실행할 때는 `npm run dev -- --port 5175`처럼 포트를 지정합니다. 운영에는 `🖥️ Frontend` + `🏭 Warehouse` 라벨로 배포합니다.
 
-센터 운영 모드(`/?center=DC-01`~`DC-05`)는 실제 재고를 사용합니다. 백엔드를 8000번 포트(다른 포트면 `OMNI_DEV_API_PORT`)로 실행하고, 시작 화면에 백엔드 `.env`의 `WAREHOUSE_ADMIN_KEY`(재고 조회 키)와 `ADMIN_API_TOKEN`(관리자 토큰)을 입력합니다. **입고·출고를 등록하면 연결된 DB의 재고와 쇼핑몰 주문 가능 수량이 바로 바뀝니다.**
+센터 운영 모드(`/?center=DC-01`~`DC-05`)는 실제 재고를 사용합니다. 백엔드를 8000번 포트(다른 포트면 `OMNI_DEV_API_PORT`)로 실행하고, 관리자 사이트(5174번 포트)에서 로그인합니다. **입고·출고를 등록하면 연결된 DB의 재고와 쇼핑몰 주문 가능 수량이 바로 바뀝니다.**
 
 자세한 구성은 [고객 README](frontend/shop/README.md), [관리자 README](frontend/admin/README.md), [가상 물류센터 README](frontend/warehouse/README.md)를 참고합니다.
 

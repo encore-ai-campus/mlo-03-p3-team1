@@ -50,7 +50,7 @@ class FakeLedger {
 function world() {
   const clock = { t: 1_000_000 };
   const storage = memoryStore();
-  return { clock, now: () => clock.t, storage, link: new LocalCenterLink(storage, () => clock.t), ledger: new FakeLedger() };
+  return { clock, signedIn: true, now: () => clock.t, storage, link: new LocalCenterLink(storage, () => clock.t), ledger: new FakeLedger() };
 }
 
 async function open(w: ReturnType<typeof world>, id: string, npcCount = 5) {
@@ -58,7 +58,7 @@ async function open(w: ReturnType<typeof world>, id: string, npcCount = 5) {
   const wms = createLocalWms(w.now, random);
   const dataset = loadSeedDataset();
   wms.getState().load({ ...dataset, products: [], inventory: [] }, { connected: true });
-  const live = new LiveStock(id, w.ledger.api(), w.link, wms, w.storage, w.now);
+  const live = new LiveStock(id, w.ledger.api(), w.link, wms, w.storage, w.now, () => w.signedIn);
   await live.connect();
   restoreCenter(w.storage, id, wms, w.link.list(), w.now());
   live.fillRacks();
@@ -183,6 +183,30 @@ describe('live stock', () => {
     expect(state().unconfirmed).toEqual([]);
   });
 
+  it('does not register the same product, kind and destination again before the unknown one was checked', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01', 0);
+    // The ledger books the receipt, but its answer is lost.
+    const api = w.ledger.before;
+    w.ledger.before = (call) => {
+      if (call !== 'change') return;
+      w.ledger.stockOf['DC-01'][SKU] += 200;
+      throw new LedgerError('재고 서버에 연결하지 못했어요.', true);
+    };
+    await c.live.requestInbound(c.ops, { sku: SKU, boxes: 10 });
+    w.ledger.before = api;
+    const next = await open(w, 'DC-01', 0); // another admin takes over in this browser
+    for (const boxes of [10, 3]) {
+      expect(await next.live.requestInbound(next.ops, { sku: SKU, boxes })).toEqual({ refusal: expect.stringContaining('먼저 확인하세요') });
+    }
+    expect([w.ledger.posts, w.ledger.stockOf['DC-01'][SKU]]).toEqual([1, 400]);
+    transferOf(await next.live.requestInbound(next.ops, { sku: '1002', boxes: 1 }));
+    transferOf(await next.live.requestOutbound(next.ops, 'DC-04', { sku: SKU, boxes: 1 }));
+    await next.live.loadMovements();
+    next.live.confirmChecked(next.live.store.getState().unconfirmed[0].id);
+    transferOf(await next.live.requestInbound(next.ops, { sku: SKU, boxes: 1 }));
+  });
+
   it('keeps the warning over a reload, also one while the answer is awaited', async () => {
     const w = world();
     const c = await open(w, 'DC-01', 0);
@@ -276,6 +300,32 @@ describe('live stock', () => {
     expect(w.ledger.posts).toBe(1);
     expect(c.live.store.getState().items[SKU].quantity).toBe(220);
     expect(c.units(SKU)).toBe(200);
+  });
+
+  it('reads nothing while nobody is signed in, and drops answers from before', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01', 0);
+    const reads: string[] = [];
+    const answers: (() => void)[] = [];
+    w.ledger.before = (call) => {
+      if (call === 'change') {
+        w.signedIn = false; // the login was refused right before the change
+        throw new LedgerError('등록하지 않았어요.', false);
+      }
+      reads.push(call);
+      return new Promise<void>((r) => answers.push(r));
+    };
+    w.ledger.stockOf['DC-01'][SKU] = 7;
+    const old = [c.live.sync(), c.live.loadMovements()];
+    expect(await c.live.requestInbound(c.ops, { sku: SKU, boxes: 1 })).toEqual({ refusal: '등록하지 않았어요.' });
+    expect(reads).toEqual(['stock', 'movements']);
+    answers.forEach((r) => r());
+    await Promise.all(old);
+    expect(c.live.store.getState()).toMatchObject({ items: { [SKU]: { quantity: 200 } }, unconfirmed: [], stockError: null });
+    w.signedIn = true;
+    w.ledger.before = () => undefined;
+    await c.live.sync();
+    expect(c.live.store.getState().items[SKU].quantity).toBe(7);
   });
 
   it('keeps the last stock and says so when a refresh fails', async () => {
