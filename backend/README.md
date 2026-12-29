@@ -43,6 +43,25 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 ## 동작 확인
 
+### 관리자 로그인
+
+관리자 계정은 고객 계정과 분리된 `admin_users`에 저장하고, 모든 관리자가 같은 권한을 갖습니다. 가입 화면은 없으며 서버에서 명령으로 만듭니다. 먼저 `sql/modules/admin_users.sql`이 DB에 적용되어 있어야 합니다.
+
+```bash
+# 배포 서버에서는 /home/test/omni_backend/current 에서 ./venv/bin/python 으로 실행
+python -m scripts.manage_admin add admin@example.com --name 홍길동
+python -m scripts.manage_admin password admin@example.com   # 비밀번호 변경, 모든 로그인 해제
+python -m scripts.manage_admin disable admin@example.com    # 사용 중지, 모든 로그인 해제
+python -m scripts.manage_admin enable admin@example.com
+python -m scripts.manage_admin unlock admin@example.com     # 15분 잠금 해제
+python -m scripts.manage_admin list
+```
+
+- 비밀번호는 실행한 사람이 직접 두 번 입력합니다. 12~128자이며 영문과 특수문자를 포함해야 합니다. 계정은 사람마다 하나씩 만듭니다.
+- 로그인 유지 시간은 `.env`의 `ADMIN_SESSION_SECONDS`(초, 기본 3600, 정수 60~86400)입니다. 잘못된 값이면 관리자 로그인만 실패합니다. 재시작하기 전에 `python -m scripts.check_settings`로 확인하며, 배포할 때도 같은 검사를 해서 값이 잘못되면 현재 서비스를 그대로 둡니다. 사용 중이어도 연장되지 않습니다. 바꾼 뒤 로그인을 처리하는 8002와 8000을 재시작하면 새 로그인부터 적용됩니다.
+- 관리자가 보낸 변경 요청은 서버 로그에 `관리자 요청 admin_id=1 POST /api/v1/admin/...`으로 남습니다. 기존 방식으로 보낸 요청은 조회까지 남기며, 관리자 토큰은 `admin_id=token`, 재고 조회 키는 `admin_id=stock_key`입니다. 토큰·키·쿠키 값과 검색어는 남기지 않습니다.
+- `ADMIN_API_TOKEN`과 `WAREHOUSE_ADMIN_KEY`는 화면 전환이 끝날 때까지만 함께 허용합니다. 값을 비우고 재시작하면 로그인만 허용합니다. 비우기 전 확인과 되돌리는 방법은 [관리자 로그인 전환](../infra/jenkins/backend/README.md#관리자-로그인-전환)에 있습니다.
+
 ### 관리자 상품 등록
 
 백엔드 각 인스턴스에 기존 MariaDB 연결 변수(`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`), `ADMIN_API_TOKEN`, `KAFKA_BOOTSTRAP_SERVERS`(브로커의 호스트와 포트, 여러 개는 쉼표로 구분)를 설정합니다. 기존 `add_product` 토픽에 쓰기 권한이 필요합니다.

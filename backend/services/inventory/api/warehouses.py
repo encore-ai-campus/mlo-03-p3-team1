@@ -1,11 +1,9 @@
-import os
-from secrets import compare_digest
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Path, Query, Response
+from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy import Engine
 
-from common.core.exceptions import AppException
+from common.core.permissions import require_stock_reader
 from common.database.dependencies import get_db_engine
 from common.response import ApiResponse, ok
 
@@ -13,20 +11,9 @@ from ..schemas.warehouse import Distribution, Item, Location, Product, Warehouse
 from ..services.warehouse_service import WarehouseService
 
 
-class InventoryAccessError(AppException):
-    status_code = 401
-    code = "INVENTORY_ACCESS_DENIED"
-
-
-def authorize(response: Response, authorization: Annotated[str | None, Header()] = None):
-    key = os.getenv("WAREHOUSE_ADMIN_KEY")
-    if not key or not compare_digest((authorization or "").encode(), f"Bearer {key}".encode()):
-        raise InventoryAccessError("관리자 재고 조회 키를 확인하세요.")
-    response.headers["Cache-Control"] = "private, no-store"
-
-
+# 거점 위치는 관리자 첫 화면이 로그인 없이 부르므로, 화면을 로그인 방식으로 바꾼 뒤에 막는다.
 router = APIRouter()
-private = APIRouter(dependencies=[Depends(authorize)])
+private = APIRouter(dependencies=[Depends(require_stock_reader)])
 
 
 def service(engine: Annotated[Engine, Depends(get_db_engine)]):

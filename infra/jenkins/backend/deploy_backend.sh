@@ -27,9 +27,11 @@ target="$SERVICE_NAME $DEPLOY_ROOT $APP_PORT $APP_MODULE"
 # REQUIRED_PATHS: 배포 후 API 정의에 있어야 하는 주소. 이 서비스의 API가 빠진 채 배포되는 것을 막는다.
 case "$target" in
     "omni_backend /home/test/omni_backend 8000 app.main:app")
-        REQUIRED_PATHS=(/api/v1/user/auth/login /api/v1/user/auth/checkout /api/v1/admin/inventory/receipts) ;;
+        REQUIRED_PATHS=(/api/v1/user/auth/login /api/v1/user/auth/checkout /api/v1/admin/inventory/receipts
+                        /api/v1/admin/auth/login /api/v1/admin/auth/session /api/v1/admin/auth/logout) ;;
     "omni_user /home/test/omni_user 8002 services.user.main:app")
-        REQUIRED_PATHS=(/api/v1/user/auth/login /api/v1/user/auth/session) ;;
+        REQUIRED_PATHS=(/api/v1/user/auth/login /api/v1/user/auth/session
+                        /api/v1/admin/auth/login /api/v1/admin/auth/session /api/v1/admin/auth/logout) ;;
     "omni_product /home/test/omni_product 8003 services.product.main:app")
         REQUIRED_PATHS=(/api/v1/user/products /api/v1/admin/products) ;;
     "omni_order /home/test/omni_order 8004 services.order.main:app")
@@ -96,9 +98,12 @@ check_api() {
     reply="$(curl -sS -m 5 -w '\n%{http_code}' "$HEALTH_URL")" || { log "/health 를 읽지 못했습니다."; return 1; }
     [[ "${reply##*$'\n'}" == 200 ]] || { log "/health 의 HTTP 상태가 200이 아닙니다: ${reply##*$'\n'}"; return 1; }
     spec="$(curl -fsS -m 15 "http://127.0.0.1:${APP_PORT}/openapi.json")" || { log "API 정의(openapi.json)를 읽지 못했습니다."; return 1; }
-    for path in "${REQUIRED_PATHS[@]}"; do
-        [[ "$spec" == *"\"$path\""* ]] || { log "API 정의에 $path 가 없습니다."; return 1; }
-    done
+    # 필요한 주소는 새 릴리스에서만 확인한다. 직전 릴리스는 그 주소가 생기기 전 버전일 수 있어 아래의 목록 비교로 확인한다.
+    if [[ "$release" == "$RELEASE_DIR" ]]; then
+        for path in "${REQUIRED_PATHS[@]}"; do
+            [[ "$spec" == *"\"$path\""* ]] || { log "API 정의에 $path 가 없습니다."; return 1; }
+        done
+    fi
     (cd "$release" && HEALTH="${reply%$'\n'*}" ./venv/bin/python -c '
 import json, os, sys
 from importlib import import_module
@@ -180,6 +185,9 @@ ln -sfn "$venv_dir" "$RELEASE_DIR/venv"
 # 4. 전환 전 앱 import 검사
 (cd "$RELEASE_DIR" && ./venv/bin/python -c "import ${APP_MODULE%%:*}") \
     || fail "$APP_MODULE import 에 실패했습니다. 현재 서비스는 변경하지 않았습니다."
+# 숫자가 아닌 값처럼 잘못된 .env 는 /health 로 드러나지 않으므로 재시작하기 전에 찾는다.
+(cd "$RELEASE_DIR" && ./venv/bin/python -m scripts.check_settings) \
+    || fail ".env 설정이 잘못되었습니다. 현재 서비스는 변경하지 않았습니다."
 
 # 5. 전환 및 재시작
 previous_release=""

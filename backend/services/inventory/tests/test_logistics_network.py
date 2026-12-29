@@ -3,6 +3,7 @@ import pytest
 
 from app.main import app
 from common.core.exceptions import InvalidRequestException, NotFoundException
+from common.core.permissions import require_admin
 from services.inventory.api.logistics_network import get_logistics_network_service
 from services.inventory.repositories import logistics_network_repository as repository
 from services.inventory.services.logistics_network_service import LogisticsNetworkService
@@ -20,6 +21,12 @@ FACILITY_ROW = {
     "address": None,
     "capacity": 100000,
 }
+
+
+@pytest.fixture(autouse=True)
+def logged_in_admin(client):
+    # 로그인 검사는 tests/admin/test_auth.py에서 확인한다.
+    app.dependency_overrides[require_admin] = lambda: None
 
 
 @pytest.fixture

@@ -63,7 +63,7 @@ python -m scripts.rebalance_stock --apply  # 한 트랜잭션으로 재배분
 
 ## 관리자 재고 변경 API
 
-기본 경로는 /api/v1/admin/inventory 이고, 주문 관리와 같이 `X-Admin-Token` 헤더(ADMIN_API_TOKEN)로 보호한다. 재고 변경은 모두 `change_stock`을 거치므로 상품 총재고와 이력이 함께 바뀐다.
+기본 경로는 /api/v1/admin/inventory 이고, 관리자 로그인이 필요하다. 전환이 끝날 때까지는 `X-Admin-Token` 헤더(ADMIN_API_TOKEN)도 허용한다. 재고 변경은 모두 `change_stock`을 거치므로 상품 총재고와 이력이 함께 바뀐다.
 
 | API | 사유 | 규칙 |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ python -m scripts.rebalance_stock --apply  # 한 트랜잭션으로 재배분
 
 각 환경의 backend 디렉터리에서 `python -m scripts.set_warehouse_key`를 실행해 표시되지 않는 프롬프트에 키를 입력한다. 배포 서버에서는 `/home/test/omni_backend/current`에서 `./venv/bin/python -m scripts.set_warehouse_key`를 사용한다. 기존 .env의 다른 설정과 shared/.env 링크는 유지된다. 서버별 설정이므로 Git에 키를 커밋하거나 PR에 기재하지 않는다.
 
-두 FastAPI 서버의 공유 .env 각각에 동일한 무작위 WAREHOUSE_ADMIN_KEY를 설정하고 프로세스를 다시 시작한다. 키는 HTTPS Authorization 헤더의 Bearer 방식으로만 전달한다. 키가 없거나 다르면 401이다. 관리자 계정 체계가 갖춰지기 전 사용하는 공용 조회 키이므로 인원 변경 시 교체한다.
+두 FastAPI 서버의 공유 .env 각각에 동일한 무작위 WAREHOUSE_ADMIN_KEY를 설정하고 프로세스를 다시 시작한다. 키는 HTTPS Authorization 헤더의 Bearer 방식으로만 전달한다. 키가 없거나 다르면 401이다. 관리자 로그인으로 전환하는 동안만 쓰는 공용 조회 키이므로 인원 변경 시 교체하고, 전환이 끝나면 비운다. 관리자로 로그인하면 이 키 없이 조회할 수 있다.
 
 기본 경로는 /api/v1/admin/warehouses 이며 모두 GET 요청이다.
 

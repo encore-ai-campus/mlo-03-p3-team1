@@ -49,8 +49,8 @@ def test_rejects_when_token_not_configured(client, monkeypatch):
         response = client.get(BASE_URL, headers=HEADERS)
     finally:
         get_settings.cache_clear()
-    assert response.status_code == 503
-    assert response.json()["error"]["code"] == "ADMIN_AUTH_DISABLED"
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "ADMIN_UNAUTHORIZED"
 
 
 def test_rejects_wrong_or_missing_token(client, admin_env):

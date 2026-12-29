@@ -188,10 +188,11 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
    - `releases/<릴리스>`에 압축 해제, `shared/.env` 연결
    - `requirements.txt`가 같으면 기존 가상환경 재사용, 다르면 새로 생성
    - `import app.main` 검사 실패 시 현재 서비스를 그대로 두고 종료
+   - `.env`의 숫자 설정이 잘못되었으면 설정 이름을 출력하고 현재 서비스를 그대로 두고 종료 (`python -m scripts.check_settings`)
    - `current` 링크 전환 후 `systemctl restart omni_backend`
    - `GET /health` 응답과 8000번 포트를 연 프로세스가 서비스인지 확인 (최대 30초)
    - `/health`가 HTTP 200이고 `status`가 `ok`, `revision`이 배포한 커밋인지 확인
-   - `/openapi.json`의 HTTP 메서드와 주소가 배포한 앱과 모두 같은지 확인. 통합 앱에는 다른 서비스의 API도 있어, 필요한 주소가 있는지만 보면 어느 앱인지 구분할 수 없기 때문입니다
+   - `/openapi.json`의 HTTP 메서드와 주소가 배포한 앱과 모두 같은지 확인. 통합 앱에는 다른 서비스의 API도 있어, 필요한 주소가 있는지만 보면 어느 앱인지 구분할 수 없기 때문입니다. 꼭 있어야 하는 주소(`REQUIRED_PATHS`)는 새 릴리스에서만 따로 확인합니다
    - 재시작이나 확인에 실패하면 직전 릴리스로 되돌리고 Jenkins 빌드를 실패 처리. 되돌린 앱도 같은 방법으로 확인하고, 통과할 때만 `롤백 완료`로 남깁니다
    - 결과를 `.deploy_result`에 남깁니다. 배포에 실패하면 Jenkins가 이 파일을 읽어 Discord 알림에 `복구 미확인`인지 넣습니다
    - 성공하면 최근 릴리스 5개만 남기고 정리
@@ -385,7 +386,7 @@ grep -nE 'order-server|:8004' /etc/haproxy/haproxy.cfg                      # HA
 | 확인 | 정상 |
 | --- | --- |
 | `GET /health` | 두 서버의 `revision`이 배포한 커밋과 같음 |
-| `GET /api/v1/admin/orders` (토큰 없이) | 401. 503이면 서버에 `ADMIN_API_TOKEN`이 설정되지 않은 것 |
+| `GET /api/v1/admin/orders` (로그인·토큰 없이) | 401 |
 | `GET /api/v1/user/auth/orders/search` (로그인 없이) | 401 |
 | 8000, 8001, 8005의 `GET /health` | 설치 전과 같이 200 |
 | Jenkins 로그 | `HAProxy에 order-server 가 없어 트래픽 전환 없이 배포만 합니다.`가 있고 `트래픽 전환` 단계가 없음 |
@@ -720,14 +721,16 @@ DB에는 반영됐는데 응답만 받지 못했을 수 있습니다. **반영�
 
 3. 되돌릴 조회 주소를 1번에서 찾은 8000 서버에 직접 요청해 정상 응답과 재고 값을 확인합니다. 재고를 바꾸는 요청은 보내지 않습니다.
 
-   관리자 인증도 확인합니다. 요청을 처리하는 8000과 8005가 모두 인증하면 `200`, 인증하지 않으면 `401`이어야 합니다. `503`이면 그 서버에 `ADMIN_API_TOKEN`이 없는 것이고, 인증했는데 `401`이면 토큰이 다른 것입니다. 조회만 하므로 재고는 바뀌지 않습니다.
+   관리자 인증도 확인합니다. 요청을 처리하는 8000과 8005가 모두 인증하면 `200`, 인증하지 않으면 `401`이어야 합니다. 맞는 토큰인데 `401`이면 그 서버의 `ADMIN_API_TOKEN` 설정을 확인합니다. 조회만 하므로 재고는 바뀌지 않습니다.
 
    ```sh
+   # 127에서 터널을 열고 실행 (관리자 로그인 전환의 "다른 서버에 암호화해서 연결하기")
+   # 127이면 8000과 8005, 128이면 18000과 18005. 요청을 처리하는 서버의 포트로 바꾼다
    read -rs ADMIN_TOKEN   # 관리자 토큰 입력. 화면과 명령 기록에 남지 않는다
-   for host in http://<8000 서버 IP>:8000 http://<재고 서버 IP>:8005; do
-     url="$host/api/v1/admin/inventory/movements?limit=1"
-     printf 'X-Admin-Token: %s\n' "$ADMIN_TOKEN" | curl -s -o /dev/null -w "$host 인증 %{http_code}\n" -H @- "$url"
-     curl -s -o /dev/null -w "$host 미인증 %{http_code}\n" "$url"
+   for port in <8000 또는 18000> <8005 또는 18005>; do
+     url="http://127.0.0.1:$port/api/v1/admin/inventory/movements?limit=1"
+     printf 'X-Admin-Token: %s\n' "$ADMIN_TOKEN" | curl -s -o /dev/null -w "$port 인증 %{http_code}\n" -H @- "$url"
+     curl -s -o /dev/null -w "$port 미인증 %{http_code}\n" "$url"
    done
    unset ADMIN_TOKEN
    ```
@@ -740,7 +743,173 @@ DB에는 반영됐는데 응답만 받지 못했을 수 있습니다. **반영�
    | 하나라도 다르거나 확인할 수 없음. 예비 서버에 이전 버전이 있음 | `--service inventory --action switch`로 이전 버전 서버로 전환합니다 ([HAProxy 트래픽 전환](#haproxy-트래픽-전환)) |
    | 위와 같지만 두 서버가 이미 같은 새 버전 | `standby-off`로 예비 서버를 뺀 뒤 그 서버를 직전 릴리스로 되돌리고([수동 롤백](#확인-및-수동-롤백)에서 `omni_backend`는 `omni_inventory`, 8000은 8005로 바꿈), `/health`를 확인한 다음 `switch`로 전환합니다 |
 
-5. 복구한 뒤 운영 주소로 다시 확인합니다. 5분 동안 5xx가 없고 재고 값이 맞아야 합니다. 3번의 관리자 인증 확인도 운영 주소로 다시 합니다. 되돌리는 순간에 보낸 입고·조정·이동은 [재고 변경 결과를 모를 때](#재고-변경-결과를-모를-때)에 따라 확인합니다.
+5. 복구한 뒤 운영 주소로 다시 확인합니다. 5분 동안 5xx가 없고 재고 값이 맞아야 합니다. 3번의 관리자 인증 확인도 운영 주소(HTTPS)로 다시 합니다. 되돌리는 순간에 보낸 입고·조정·이동은 [재고 변경 결과를 모를 때](#재고-변경-결과를-모를-때)에 따라 확인합니다.
+
+### 관리자 로그인 전환
+
+[설계 7장](../../../docs/superpowers/specs/2026-12-29-admin-login-design.md#7-적용-순서)의 순서로 진행하며, 배포·HAProxy·`.env` 변경은 각각 승인을 받습니다.
+
+#### 다른 서버에 암호화해서 연결하기
+
+서버 사이의 `http://192.168.0.x` 요청은 암호화되지 않습니다. **비밀번호, 로그인 쿠키, 토큰, 조회 키를 보내는 점검은 자기 서버(`127.0.0.1`)나 SSH 터널로만 합니다.** `curl -k`처럼 인증서 확인을 끄는 방법도 쓰지 않습니다.
+
+127에서 128로 터널을 엽니다. 127의 18000번대 포트가 128의 8000번대 포트로 연결됩니다.
+
+```sh
+ssh -fN -M -S ~/.omni_tunnel -o ExitOnForwardFailure=yes \
+  -L 127.0.0.1:18000:127.0.0.1:8000 -L 127.0.0.1:18002:127.0.0.1:8002 -L 127.0.0.1:18003:127.0.0.1:8003 \
+  -L 127.0.0.1:18004:127.0.0.1:8004 -L 127.0.0.1:18005:127.0.0.1:8005 test@192.168.0.128
+for port in 8000 18000; do curl -s "http://127.0.0.1:$port/health"; echo; done   # 두 서버 모두 응답하는지 확인
+
+ssh -S ~/.omni_tunnel -O exit test@192.168.0.128   # 점검이 끝나면 닫기
+```
+
+처음 연결할 때 호스트 키 지문이 나오면 128에서 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`로 본 값과 같은지 확인한 뒤 승인합니다. 다르면 연결하지 않습니다.
+
+#### 배포 확인
+
+8002, 8000, 8003, 8004, 8005를 두 서버에 모두 배포한 뒤, 127에서 위 터널을 열고 실행합니다. 비밀번호는 실행한 사람이 직접 입력합니다.
+
+운영자 개인 계정 대신 **점검 전용 계정**을 씁니다. 평소에는 사용 중지해 두고 점검할 때만 켭니다.
+
+```sh
+cd /home/test/omni_backend/current
+./venv/bin/python -m scripts.manage_admin add <점검용 이메일> --name 점검용   # 처음 한 번
+./venv/bin/python -m scripts.manage_admin enable <점검용 이메일>              # 다음 점검부터
+
+./venv/bin/python -m scripts.check_admin_login 0 10000
+
+./venv/bin/python -m scripts.manage_admin disable <점검용 이메일>             # 끝나면 반드시 실행
+./venv/bin/python -m scripts.manage_admin list                              # '사용 중지'인지 확인
+```
+
+- 두 서버의 8000·8002에서 각각 로그인하고, 그 로그인을 두 서버의 모든 서비스가 인식하는지와 로그아웃하면 모두 거절하는지 확인합니다. 포트가 18000번대이면 128입니다. 업무 데이터는 읽거나 바꾸지 않습니다.
+- `모두 정상입니다.`가 나와야 다음 단계로 갑니다.
+- **점검이 중간에 끊기거나 로그아웃에 실패해도 `disable`을 실행합니다.** 그 계정의 남은 로그인이 모두 삭제됩니다. 터널도 닫습니다.
+
+HAProxy의 `is_user` 규칙에 `/api/v1/admin/auth/login`, `/api/v1/admin/auth/session`, `/api/v1/admin/auth/logout`을 추가하기 전과 후에, 운영 주소로 온 요청을 실제로 처리한 서비스를 확인합니다. 추가 전에는 `omni_backend`, 추가 후에는 `omni_user`의 활성 서버에만 나와야 합니다.
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' https://admin.omni.o-r.kr/api/v1/admin/auth/session   # 로그인 없이 401
+# 두 서버에서 각각 실행
+for unit in omni_backend omni_user; do
+  echo "$unit $(journalctl -u $unit --since '-1 min' --no-pager -q | grep -c 'GET /api/v1/admin/auth/session')"
+done
+```
+
+#### 기존 토큰과 조회 키를 비우기 전
+
+**아래 네 가지를 순서대로 모두 확인한 뒤에만 비웁니다.** 사용 0건만으로는 비우지 않습니다. 주간·월간 작업이나 가끔 쓰는 도구는 관찰 기간에 나타나지 않을 수 있기 때문입니다.
+
+**1. 사용처를 모두 전환했는지.** 아래 표에 빠진 것이 없는지 팀원 전체에게 묻고, 담당자가 전환 날짜를 적습니다. 개인 PC의 스크립트, 예약 작업, API 도구에 저장한 요청도 포함합니다.
+
+| 사용처 | 쓰는 값 | 실행 주기 | 담당자 | 전환 날짜 |
+| --- | --- | --- | --- | --- |
+| 관리자 화면 (주문·문의·상품·물류 네트워크) | 토큰, 조회 키 | 수시 | `nomorehuman90` | |
+| 가상 물류센터 센터 운영 | 토큰, 조회 키 | 수시 | `nomorehuman90` | |
+| 이 문서의 토큰 점검 명령 | 토큰, 조회 키 | 되돌릴 때만 | `nomorehuman90` | |
+| 127·128의 `root` 예약 작업 | 확인 전 | 확인 전 | `nomorehuman90` | |
+| 다른 서버의 스크립트·예약 작업 | 확인 전 | 확인 전 | `nomorehuman90` | |
+| 개인 PC의 스크립트와 API 도구 | 확인 전 | 확인 전 | `nomorehuman90` | |
+
+2026-12-29에 127·128의 `test` 계정을 확인했을 때 예약 작업은 없었습니다. `확인 전`인 항목은 확인한 뒤 쓰는 값과 전환 날짜를 적고, 쓰지 않으면 `사용 안 함`과 확인 날짜를 적습니다. 새 사용처를 찾으면 행을 추가합니다.
+
+**2. 인증 로그가 실제로 남는지.** 24시간을 세기 전에 확인합니다. `/health` 기록이 있어도 인증 로그는 빠질 수 있기 때문입니다.
+
+1. [되돌리기](#되돌리기) 3번의 명령을 지금 쓰는 토큰과 조회 키로 실행합니다. 모두 `422`여야 합니다.
+2. 5분 안에 두 서버에서 각각 실행해, 아래 표의 구분이 모두 나오는지 봅니다.
+
+   ```sh
+   for unit in omni_backend omni_product omni_order omni_inventory; do
+     echo "== $unit"
+     journalctl -u $unit --since '-5 min' --no-pager -q -o cat | grep -oE '관리자 요청 admin_id=(token|stock_key) ' | sort | uniq -c
+   done
+   ```
+
+   | 서비스 | 나와야 하는 구분 |
+   | --- | --- |
+   | `omni_backend`(8000), `omni_inventory`(8005) | `token`, `stock_key` |
+   | `omni_product`(8003), `omni_order`(8004) | `token` |
+
+3. 하나라도 없으면 로그 설정을 고치고 1번부터 다시 합니다.
+4. 모두 나오면 **점검 요청이 섞이지 않게** 잠시 기다린 뒤 시작 시각을 정합니다. 두 서버에서 같은 값을 쓰고 기록해 둡니다. 서버 시간은 UTC입니다.
+
+   ```sh
+   sleep 5; date '+%F %T'
+   ```
+
+관찰하는 동안에는 토큰이나 조회 키로 점검하지 않습니다. 점검했거나 위 서비스를 다시 배포했으면 1번부터 다시 하고 24시간을 새로 셉니다.
+
+**3. 관찰하는 동안 로그가 끊기지 않았는지.** 시작 시각부터 업무 시간을 포함해 24시간이 지난 뒤 두 서버에서 각각 확인합니다. HAProxy가 계속 보내는 `/health` 기록으로 빈 시간을 찾습니다.
+
+```sh
+START='<2번에서 정한 시작 시각>'   # 예: 2026-12-30 09:00:00
+for unit in omni_backend omni_product omni_order omni_inventory; do
+  echo "== $unit $(systemctl is-active $unit)"
+  journalctl -u $unit --since "$START" --no-pager -q -o short-iso | grep 'GET /health' | cut -c1-13 | sort | uniq -c
+done
+journalctl -u systemd-journald --since "$START" --no-pager -q | grep -iE 'suppressed|missed'   # 아무것도 나오지 않아야 함
+```
+
+- 8003, 8004, 8005는 두 서버 모두 24시간의 모든 시간대에 기록이 있어야 합니다. 정상이면 시간당 수백 건 이상입니다.
+- 8000은 HAProxy가 `MAINT` 서버를 확인하지 않아 한쪽의 기록이 적은 것이 정상입니다. **두 서버를 합쳐** 빈 시간대가 없어야 합니다.
+- 빈 시간대나 유실 기록이 있으면 0건으로 판단하지 않고, 원인을 해결한 뒤 2번부터 다시 합니다.
+
+**4. 같은 기간에 기존 인증 사용이 0건인지.** 같은 `START`로 두 서버에서 각각 실행합니다. 처리 시각, 구분(`token`은 `ADMIN_API_TOKEN`, `stock_key`는 `WAREHOUSE_ADMIN_KEY`), 요청 주소가 나옵니다.
+
+```sh
+for unit in omni_backend omni_product omni_order omni_inventory; do
+  echo "== $unit"
+  journalctl -u $unit --since "$START" --no-pager -q -o short-iso | grep -E '관리자 요청 admin_id=(token|stock_key) '
+done
+```
+
+남아 있으면 주소로 쓰는 곳을 찾습니다. `/orders`·`/inquiries`·`/products`는 관리자 화면, `/inventory/`는 가상 물류센터, `/warehouses/`는 두 화면 모두 쓸 수 있습니다. 열어 둔 이전 화면이면 새로고침하고, 직접 만든 스크립트면 담당자를 찾아 1번 표에 추가하고 바꾼 뒤 2번부터 다시 합니다.
+
+**비울 때는 같은 값이 남은 파일도 함께 정리합니다.** 2026-12-29 기준으로 두 서버의 `/home/test/omni_backend/shared/.env` 말고도 `/home/test/omni_search/shared/.env`와 `/home/test/omni_backend/shared/.env.es-search-backup-*`에 이 설정이 있습니다. 백업 파일은 내용을 확인하고 담당자 승인을 받은 뒤 정리합니다.
+
+#### 되돌리기
+
+키를 비우기만 한 상태(설계 8번)에서는 새 토큰과 새 조회 키를 두 서버의 `.env`에 같은 값으로 넣고, `python -m scripts.check_settings`를 통과한 뒤 8000, 8003, 8004, 8005를 재시작하면 기존 방식이 다시 동작합니다. 아래 3번부터 6번까지 똑같이 확인합니다. 거점 위치 API를 로그인 없이 부르던 이전 관리자 화면까지 되돌리려면 그 변경도 되돌려 배포해야 합니다.
+
+**기존 인증 코드를 삭제하기 전(설계 9번)에 두 방식을 모두 지원하는 마지막 버전을 기록합니다.** 서버에는 최근 릴리스 5개만 남으므로 폴더 이름이 아니라 커밋을 적습니다.
+
+| 대상 | 마지막 호환 커밋 | 확인 날짜 |
+| --- | --- | --- |
+| 백엔드 (8000, 8002, 8003, 8004, 8005) | 삭제 PR 직전에 기록 | |
+| 관리자 화면 | 삭제 PR 직전에 기록 | |
+| 가상 물류센터 | 삭제 PR 직전에 기록 | |
+
+코드를 삭제한 뒤에는 `.env`만 되돌려서는 이전 화면이 동작하지 않습니다. 다음 순서로 되돌립니다. 화면을 먼저 되돌리면 모든 요청이 401이 되므로 **백엔드가 먼저입니다.**
+
+1. 삭제 PR을 되돌리는 PR을 만들어 위 백엔드 서비스를 모두 배포합니다.
+2. 토큰과 조회 키를 새로 만들어 두 서버의 `.env`에 같은 값으로 넣고, `python -m scripts.check_settings`를 통과한 뒤 재시작합니다.
+3. 두 서버가 같은 인증을 지원하는지 확인합니다. 위 `check_admin_login`이 통과하고, 새 토큰과 조회 키로 보낸 요청이 모두 `422`여야 합니다. 인증을 통과하면 입력 오류가 나는 주소라 업무 데이터를 읽지 않습니다. `401`이면 그 값을 인식하지 못한 것입니다. 127에서 터널을 열고 실행합니다.
+
+   ```sh
+   # 화면과 명령 기록에 남지 않는다. 각각 입력하고 Enter
+   read -rs ADMIN_TOKEN; read -rs STOCK_KEY
+   for offset in 0 10000; do   # 0은 127, 10000은 128
+     for target in 8000/orders 8003/inquiries 8004/orders 8005/inventory/movements; do
+       url="http://127.0.0.1:$((offset + ${target%%/*}))/api/v1/admin/${target#*/}?limit=0"
+       printf 'X-Admin-Token: %s\n' "$ADMIN_TOKEN" | curl -s -o /dev/null -w "토큰 %{http_code} $url\n" -H @- "$url"
+     done
+     for port in 8000 8005; do
+       url="http://127.0.0.1:$((offset + port))/api/v1/admin/warehouses/products/0"
+       printf 'Authorization: Bearer %s\n' "$STOCK_KEY" | curl -s -o /dev/null -w "조회 키 %{http_code} $url\n" -H @- "$url"
+     done
+   done
+   unset ADMIN_TOKEN STOCK_KEY
+   ```
+
+4. 한 서버라도 다르면 `standby-off`로 예비 서버를 뺀 상태를 유지합니다. 활성 서버가 다르면 통과한 서버로 [트래픽을 전환](#haproxy-트래픽-전환)합니다. **두 서버에서 토큰과 조회 키가 모두 통과한 뒤에만** `standby-on`으로 예비 서버를 다시 넣습니다.
+5. 가상 물류센터, 관리자 화면 순서로 되돌리는 PR을 배포합니다.
+6. 운영 주소에서 다음을 모두 확인해야 복구가 끝난 것입니다.
+   - 관리자 화면: 주문·문의 목록이 나오고, 전국 물류 네트워크에서 조회 키로 거점별 재고가 조회됨
+   - 가상 물류센터: 센터 운영 모드에서 조회 키와 토큰으로 상품 재고와 이동 내역이 조회됨
+   - 점검용 계정을 사용 중지했고 터널을 닫음
+
+**HAProxy 설정은 대부분 되돌리지 않습니다.** 두 방식을 모두 지원하는 버전에는 8002에 로그인 API가 있기 때문입니다. 8002를 관리자 로그인 API가 없는 버전까지 되돌릴 때만, 배포하기 전에 `is_user`에서 관리자 주소 세 개를 뺍니다. 뺀 뒤에는 8000이 처리하므로 8000에 로그인 API가 있는지 먼저 확인합니다. 테이블 `admin_users`, `admin_sessions`는 지우지 않습니다.
 
 ## 확인 및 수동 롤백
 
