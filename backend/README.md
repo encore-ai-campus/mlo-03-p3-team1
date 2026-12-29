@@ -198,6 +198,20 @@ python -m scripts.load_product_catalog --categories-only --apply      # 카테�
 - 사이트의 카테고리 경로(대분류 > 하위 품목)를 띄어쓰기를 무시하고 문서의 이름과 맞춥니다. 맞지 않는 경로는 요약에 `미매칭`으로 표시하고 적재하지 않습니다.
 - 같은 상품번호는 한 번만 저장하고, 다시 적재하면 가격·리뷰 수 등을 갱신합니다. 여러 카테고리에 진열된 상품은 `product_category_links`에 카테고리별 순위를 저장합니다.
 
+### 가상 리뷰 추가 적재
+
+리뷰가 한 건도 없는 상품에 가상 리뷰를 20건씩 넣습니다. 회원·배송 완료 주문·주문 상품을 함께 만들며 재고는 바꾸지 않습니다. 설계는 `docs/superpowers/specs/2026-12-29-review-bulk-seed-design.md`에 있습니다.
+
+```sh
+python -m scripts.load_reviews --preview 5           # 리뷰 문장만 출력 (DB 변경 없음)
+python -m scripts.load_reviews --limit 100 --apply   # 상품 100개만 적재
+python -m scripts.load_reviews --all --apply         # 남은 상품 모두 적재, 중단하면 다시 실행해 이어서 적재
+python -m scripts.load_reviews --remove --apply      # 이 스크립트로 넣은 데이터만 삭제
+```
+
+- 가상 회원은 이메일 도메인 `bulk-reviews.omni.invalid`로 구분하며 로그인할 수 없습니다.
+- 회원을 직접 지우지 말고 `--remove`를 사용합니다. 외래 키로 함께 지워진 리뷰는 CDC에 전달되지 않아 MongoDB에 남습니다.
+
 ## 테스트
 
 ```sh
