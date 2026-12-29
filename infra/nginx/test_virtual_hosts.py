@@ -16,6 +16,13 @@ ADMIN = "admin.omni.o-r.kr"
 
 
 class VirtualHosts(unittest.TestCase):
+    def test_product_images_follow_deployment_color(self):
+        for color, host in (("blue", "192.168.0.125"), ("green", "192.168.0.126")):
+            with self.subTest(color=color):
+                user, admin = render("/test/admin", "keep", color).split("\nserver {", 2)[1:]
+                self.assertIn(f"proxy_pass http://{host}:9000/product-detail-images/;", user)
+                self.assertNotIn("/product-detail-images/", admin)
+
     def test_separate_roots(self):
         for root in ("", "/", "/var/www", "/var/www/html", "/var/www/html/sub",
                      "/var/../tmp", "/site/admin;return"):

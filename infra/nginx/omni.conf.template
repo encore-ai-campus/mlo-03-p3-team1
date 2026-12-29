@@ -13,6 +13,7 @@ server {
     location ^~ /api/ { return 404; }
     location ^~ /omni-admin- { return 404; }
     location ^~ /omni-stage- { return 404; }
+    @PRODUCT_DETAIL_IMAGES@
     location ~ ^/(assets|shop|images)/ { try_files $uri =404; }
     location = /server_number.txt { try_files $uri =404; }
     location = /index.html { try_files $uri =404; }

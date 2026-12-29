@@ -101,6 +101,13 @@ async function refreshStock(ids){
 const disclosure = ref(null)
 const detailStock = ref(null)
 const disclosureState = ref('loading')
+const detailImages = computed(() => {
+  const id = Number(current.value.id)
+  if (!Number.isInteger(id) || id < 1 || id > 100) return []
+
+  const prefix = `/product-detail-images/product_${String(id).padStart(3, '0')}_detail`
+  return id === 1 ? [`${prefix}_1.png`, `${prefix}_2.png`] : [`${prefix}.png`]
+})
 let detailRequest = 0
 async function detailStats(id){
   const request = ++detailRequest
@@ -895,6 +902,11 @@ watch(stockView,view=>{
             <BuyChoice :sold-out="!stockLimit(current)" @cart="add(current,1,true)" @buy="buy(current,qty)" />
           </div>
         </div>
+        <section v-if="disclosureState === 'ready' && detailImages.length" class="productDetailImages">
+          <h3>상품 상세 이미지</h3>
+          <img v-for="(src, index) in detailImages" :key="src" :src="src" style="display: block; width: 100%; height: auto"
+            :alt="`${current.name} 상세 이미지 ${index + 1}`" loading="lazy" decoding="async" />
+        </section>
         <ProductDisclosure :info="disclosure" :state="disclosureState" @retry="detailStats(current.id)" />
         <template v-if="disclosureState === 'ready'">
           <ProductReviews :key="'reviews-'+current.id" :product="current" :summary="stats[current.id]||current" :notice="reviewNotice" @write="writeReview(current)" />
