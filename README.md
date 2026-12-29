@@ -258,7 +258,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 공통 (찜·장바구니 변경) | - | `BeautyShop` | 로그인 시 `POST /auth/preferences`, 비로그인 시 브라우저에 저장 |
 | 홈 | `/` | `BeautyShop` | 공통 API만 사용 |
 | 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 메인 상품 검색어 입력 시 `GET /search/storefront/products` |
-| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | 직접 진입 시 `GET /products?detail=true`, `GET /products/{pid}/stats`로 상품·고시·평점·찜·재고 표시. 리뷰와 공개 Q&A는 각각 `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`로 조회하고 Q&A 예시는 화면에 표시한다. 기존 모드에서는 `GET /store-stock/stores/{store_code}` 추가 호출. 리뷰 작성 권한은 주문 내역과 `GET /auth/session`으로 확인하며 구매 이력이 없으면 리뷰 버튼 위에 안내 표시 |
+| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | 직접 진입 시 `GET /products?detail=true`, `GET /products/{pid}/stats`로 상품·고시·평점·찜·재고 표시. 상품 1~100번 상세 이미지는 `/product-detail-images/`를 통해 Blue·Green의 MinIO에서 조회한다. 리뷰와 공개 Q&A는 각각 `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`로 조회하고 Q&A 예시는 화면에 표시한다. 기존 모드에서는 `GET /store-stock/stores/{store_code}` 추가 호출. 리뷰 작성 권한은 주문 내역과 `GET /auth/session`으로 확인하며 구매 이력이 없으면 리뷰 버튼 위에 안내 표시 |
 | 브랜드관, 최근 본 상품 | `/?page={화면명}` | `BeautyShop` | 공통 API만 사용 |
 | 랭킹, 신상품, 세일, 뷰티 추천 | - | `BeautyShop` | 임시 비활성화 (`catalog.js`의 `pausedMenus`) |
 | 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products` |
