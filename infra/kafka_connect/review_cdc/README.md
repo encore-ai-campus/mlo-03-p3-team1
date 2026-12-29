@@ -1,6 +1,12 @@
 # 리뷰 CDC 운영 및 검증
 
-MariaDB의 `umni.reviews` 변경은 기존 `product-connector`가 읽는다. Kafka 토픽 `reviews_cdc`를 구독하는 `reviews_cdc_mongodb_sink`가 MongoDB의 `umni.reviews_cdc`에 리뷰별 최신 상태를 저장한다. Worker 운영 정보는 [8083 운영 문서](../README.md)에 있다.
+## 리뷰 변경이 전달되는 경로
+
+| MariaDB 테이블 | 8083의 공유 Source | Kafka 토픽 | 리뷰 전용 Sink | MongoDB 컬렉션 |
+| --- | --- | --- | --- | --- |
+| `umni.reviews` | `product-connector` | `reviews_cdc` | `reviews_cdc_mongodb_sink` | `umni.reviews_cdc` |
+
+[8083으로 통합한 Worker](../README.md)에서 상품과 리뷰가 같은 Source를 사용한다. Source의 `routeReview` 변환은 `shop.umni.reviews`를 `reviews_cdc`로 보낸다. 리뷰 Sink는 이 토픽을 구독해 MongoDB에 리뷰당 문서 하나를 유지한다.
 
 ## 설정 파일 사용
 
