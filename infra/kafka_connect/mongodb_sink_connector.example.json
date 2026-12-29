@@ -8,6 +8,10 @@
     "mongodb.connection.string": "mongodb://<user>:<password>@192.168.0.132:27017/?authSource=admin",
     "sink.database": "umni",
     "collection.name.format": "product_cdc",
-    "delete.enabled": "true"
+    "delete.enabled": "true",
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "true",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "true"
   }
 }

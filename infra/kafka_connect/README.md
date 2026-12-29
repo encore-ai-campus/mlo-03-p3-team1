@@ -1,36 +1,27 @@
-# MariaDB 상품 CDC → MongoDB
+# Kafka Connect 8083 통합 운영
 
-`192.168.0.131`의 기존 Kafka Connect `:8083`은 MariaDB Source를 실행합니다. 이 디렉터리의 설치 스크립트는 같은 서버에 MongoDB 플러그인 3.7.1.Final과 별도 Sink worker `127.0.0.1:8084`를 설치합니다. Source 프로세스를 재시작하지 않습니다.
+Kafka-01의 `omni_kafka_connect.service`가 `/opt/kafka/config/connect-distributed.properties`로 단일 Worker를 실행한다. REST 주소는 `http://192.168.0.131:8083`, Worker 그룹은 `cdc-connect-cluster`다. 설정·Source 오프셋·상태는 각각 `connect-configs`, `connect-offsets`, `connect-status`에 저장한다.
 
-## 운영 대상
+| MariaDB Source | Kafka 토픽 | 같은 Worker에서 실행되는 Sink | MongoDB |
+| --- | --- | --- | --- |
+| `product-connector` · `umni.products` | `product_cdc` | `product_cdc_mongodb_sink` | `umni.product_cdc` |
+| `product-connector` · `umni.reviews` | `reviews_cdc` | `reviews_cdc_mongodb_sink` | `umni.reviews_cdc` |
 
-| 항목 | 값 |
-| --- | --- |
-| Source | `product-connector`, MariaDB `umni.products` |
-| Kafka 토픽 | `product_cdc` |
-| Sink 이름 | `product_cdc_mongodb_sink` |
-| MongoDB | `192.168.0.132:27017`, DB `umni`, 컬렉션 `product_cdc` |
-| 기존 상품 이벤트 | `add_product` → 기존 Python 컨슈머 → `umni.umni` |
+상품 Source와 Sink의 키·값 변환기는 Connector별로 `JsonConverter`, `schemas.enable=true`를 지정한다. Worker 공통값은 그대로 둔다. 상품 Sink의 소비자 그룹은 `connect-product_cdc_mongodb_sink`다. 이 그룹의 파티션별 커밋 위치는 Source의 MariaDB binlog 위치와 별도로 관리한다.
 
-기존 상품 API는 `umni.umni`의 `add_product` 이벤트와 상세 스냅샷을 읽습니다. CDC Sink의 문서 구조가 다르므로 이 설정만으로 API 조회 대상이 전환되지 않습니다. 두 적재 경로는 서로 다른 컬렉션을 사용합니다.
-
-## 설치와 등록
-
-1. Kafka-01의 여유 디스크를 확인하고 `setup_mongodb_sink_worker.sh`를 root로 실행합니다. 스크립트는 Maven Central의 플러그인 압축 파일을 SHA-1 체크섬과 비교하고, 독립적인 Connect 내부 토픽과 systemd 서비스를 만듭니다.
-2. `curl -s http://127.0.0.1:8084/connector-plugins`에서 3.7.1.Final의 실제 클래스 `io.debezium.connector.mongodb.MongoDbSinkConnector`가 표시되는지 확인합니다.
-3. `mongodb_sink_connector.example.json`을 기준으로 연결 URI의 계정과 비밀번호를 **실행 시에만** 넣고 `PUT /connector-plugins/io.debezium.connector.mongodb.MongoDbSinkConnector/config/validate`로 검사합니다. 비밀값이 들어간 JSON 파일을 저장소에 추가하지 않습니다.
-4. `POST http://127.0.0.1:8084/connectors`로 등록합니다. `GET /connectors/product_cdc_mongodb_sink/status`에서 커넥터와 태스크가 `RUNNING`인지 확인합니다.
-5. MongoDB의 `umni.product_cdc`에 상품 ID별 문서가 적재되는지 확인합니다. 기존 `umni.umni`로 지정하지 않습니다. 3.7.1.Final은 CDC 메시지의 `product_id` 키를 MongoDB `_id.product_id`로 매핑하고 같은 ID를 갱신합니다. 이 버전은 `primary.key.mode` 설정을 사용하지 않으므로 예시에 넣지 않았습니다.
-
-`product_cdc`는 Debezium의 schemaful JSON 메시지이므로 worker는 기존 Source와 동일한 `JsonConverter` 및 `schemas.enable=true`를 사용합니다. 이 설정은 `add_product` 토픽을 읽지 않습니다.
-
-3.7.1.Final의 설정 검사 API에는 `delete.enabled`가 표시되지 않습니다. 예시 설정에는 이 값을 명시했지만 운영 상품 삭제 이벤트로 동작을 검증하지 않았으므로, 삭제 반영은 별도로 확인해야 합니다.
-
-## 확인과 복구
+## 읽기 전용 점검
 
 ```bash
-curl -s http://127.0.0.1:8084/connectors/product_cdc_mongodb_sink/status
-systemctl status omni_mongodb_sink_connect.service
+curl -fsS 'http://192.168.0.131:8083/connectors?expand=status'
+systemctl is-active omni_kafka_connect.service
+systemctl is-enabled omni_mongodb_sink_connect.service
+/etc/kafka/bin/kafka-consumer-groups.sh --bootstrap-server 192.168.0.131:9092 --describe --group connect-product_cdc_mongodb_sink
 ```
 
-문제가 있으면 `PUT /connectors/product_cdc_mongodb_sink/pause`로 소비를 멈추고 원인을 확인합니다. Source worker `:8083`과 기존 `omni_mongo_consumer`는 별도 프로세스입니다.
+각 Connector와 Task 0의 상태는 `RUNNING`, Worker ID는 `192.168.0.131:8083`이다. 이전 8084 서비스는 `disabled`다. PR #175의 독립 Worker 설치 스크립트는 이전 구성 복원 참고용이다. 운영 점검 시 실행하면 별도 Worker를 만들 수 있다.
+
+## 전환 검증 기록
+
+8084 Source 정지 요청 후 상품 Sink 세 파티션의 지연 0을 확인하고 기존 Worker를 정지했다. 기존 8083 Source의 binlog 위치에서 재개했고, 상품 Sink 이름과 소비자 그룹을 유지했다. 상품 1번의 판매가 변경과 복원을 MongoDB의 동일한 `_id.product_id` 문서에서 확인했다. 8083 서비스 재시작 후에도 상품 Source와 Sink의 Task 0가 복구됐다. 상품 삭제는 이 검증 범위에 포함되지 않았다.
+
+전환 전 서비스 파일과 설정은 Kafka-01에 보존했다. 복구할 때는 먼저 활성 Source를 확인한다. 같은 MariaDB 복제 서버 ID를 사용하는 두 Source가 동시에 실행되면 안 된다.
