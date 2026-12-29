@@ -196,8 +196,13 @@
     grid-row:1 / span 2;
     position:sticky;
     top:16px;
-    max-height:calc(100dvh - 32px);
+    max-height:calc(100dvh - 44px);
     overflow:auto;
   }
   .shop .productDetailContent{grid-column:1}
+}
+
+@media (min-width:851px) and (prefers-reduced-motion:no-preference){
+  .shop .productDetailLayout>.info{transition:top 180ms ease-out}
+  .shop .productDetailLayout.purchaseScrolling>.info{top:28px}
 }
