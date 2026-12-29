@@ -36,8 +36,7 @@ def simulate(Map input) {
     vars.withCredentials = { list, Closure body -> body() }
     vars.withEnv = { list, Closure body ->
         host = list.find { it.startsWith('DEPLOY_HOST=') }?.toString()?.minus('DEPLOY_HOST=')
-        body()
-        host = null
+        try { body() } finally { host = null }
     }
     vars.timeout = { Map args, Closure body -> body() }
     vars.readFile = { arg -> arg instanceof Map ? input.labels : 'SWITCH_SCRIPT' }
