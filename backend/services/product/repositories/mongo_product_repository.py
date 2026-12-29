@@ -70,7 +70,7 @@ def read_cdc_reviews(pid, limit, offset):
     try:
         events = product_collection()
         if events is None:
-            if snapshot_enabled() or os.getenv("MONGO_HOST"):
+            if snapshot_enabled() or any(os.getenv(k) for k in ("MONGO_HOST", "MONGO_DB", "MONGO_USER", "MONGO_PASSWORD", "MONGO_COLLECTION")):
                 raise SnapshotUnavailable("MongoDB 연결 설정을 확인해 주세요.")
             return None
         reviews = events.database["reviews_cdc"]

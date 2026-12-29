@@ -25,7 +25,9 @@ def test_products_include_rating_as_integer_percent(client, catalog_engine):
     assert (products[1]["rating"], products[2]["rating"], products[3]["rating"]) == (92, None, 80)
 
 
-def test_product_reviews_are_newest_first_with_masked_author(client, catalog_engine):
+def test_sql_only_reviews_are_newest_first_with_masked_author(client, catalog_engine, monkeypatch):
+    for key in ("MONGO_HOST", "MONGO_DB", "MONGO_USER", "MONGO_PASSWORD", "MONGO_COLLECTION", "MONGO_DETAIL_COLLECTION"):
+        monkeypatch.delenv(key, raising=False)
     response = client.get("/api/v1/user/products/1/reviews")
     assert response.status_code == 200
     data = response.json()["data"]
@@ -38,6 +40,25 @@ def test_product_reviews_are_newest_first_with_masked_author(client, catalog_eng
     assert [r["body"] for r in page["items"]] == ["촉촉해요"] and page["total"] == 2
     empty = client.get("/api/v1/user/products/2/reviews").json()["data"]
     assert empty == {"total": 0, "average": None, "items": []}
+
+
+@pytest.mark.parametrize("mode", ["snapshot", "cdc", "incomplete"])
+def test_review_store_failure_returns_503_without_sql(client, monkeypatch, mode):
+    from unittest.mock import Mock
+    from pymongo.errors import ServerSelectionTimeoutError
+    from services.product.repositories import mongo_product_repository as mongo
+
+    app.dependency_overrides[get_db_engine] = lambda: object()  # SQL fallback would fail.
+    monkeypatch.setenv("MONGO_DETAIL_COLLECTION", "details" if mode == "snapshot" else "")
+    if mode == "incomplete":
+        monkeypatch.delenv("MONGO_HOST", raising=False)
+        monkeypatch.setenv("MONGO_DB", "umni")
+        monkeypatch.setattr(mongo, "product_collection", lambda: None)
+    else:
+        reviews = Mock()
+        reviews.aggregate.side_effect = ServerSelectionTimeoutError("offline")
+        monkeypatch.setattr(mongo, "product_collection", lambda: Mock(database={"reviews_cdc": reviews}))
+    assert client.get("/api/v1/user/products/1/reviews").status_code == 503
 
 
 def test_product_questions_show_only_public_ones(client, catalog_engine):
