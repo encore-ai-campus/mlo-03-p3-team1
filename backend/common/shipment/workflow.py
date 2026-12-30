@@ -1,0 +1,160 @@
+# 출고 작업의 생성, 상태 변경, 취소입니다. 상태, 고객에게 보이는 주문 단계, 이벤트를 한 트랜잭션에서 함께 바꿉니다.
+# 호출하는 쪽의 트랜잭션(engine.begin()) 안에서 불러야 합니다. 재고는 결제할 때 이미 차감했으므로 건드리지 않습니다.
+# 교착을 피하려고 주문 → 출고 작업 → 재고 순서로 잠급니다.
+import json
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+from sqlalchemy import text
+
+from ..core.exceptions import ConflictException, NotFoundException
+from . import settings
+
+# 상태는 이 순서로만 진행한다. 건너뛰거나 되돌릴 수 없다.
+FLOW = ("REQUESTED", "PICKING", "PICKED", "PACKING", "PACKED", "SHIPPED", "DELIVERED")
+CANCELED = "CANCELED"
+CREATED_EVENT, CANCELED_EVENT = "ORDER_CREATED", "ORDER_CANCELED"
+# 이벤트 → (바뀐 뒤 상태, 고객에게 보이는 주문 단계)
+STEPS = {
+    "PICKING_STARTED": ("PICKING", 1),
+    "PICKING_COMPLETED": ("PICKED", 1),
+    "PACKING_STARTED": ("PACKING", 1),
+    "PACKING_COMPLETED": ("PACKED", 1),
+    "SHIPPING_COMPLETED": ("SHIPPED", 2),
+    "DELIVERY_COMPLETED": ("DELIVERED", 3),
+}
+LOT_EVENTS = (CREATED_EVENT, "PICKING_COMPLETED")
+
+
+def create(connection, order_id, warehouse_id, need):
+    """결제한 주문의 출고 작업을 만든다. need는 상품 ID → 수량이고, 재고 차감 뒤에 불러야 배정된 LOT를 찾는다."""
+    now = _now()
+    lines = _item_lines(connection, order_id, need)
+    shipment = {
+        "order_id": order_id, "warehouse_id": warehouse_id, "status": FLOW[0], "now": now,
+        "item_count": len(need), "total_quantity": sum(need.values()),
+        "promised_ship_at": now + timedelta(hours=settings.promised_hours(connection)),
+    }
+    shipment["shipment_id"] = connection.execute(text("""
+        INSERT INTO shipments (order_id, warehouse_id, status, status_changed_at, item_count, total_quantity,
+                               promised_ship_at, created_at)
+        VALUES (:order_id, :warehouse_id, :status, :now, :item_count, :total_quantity, :promised_ship_at, :now)
+    """), shipment).lastrowid
+    connection.execute(text("""
+        INSERT INTO shipment_items (shipment_id, line_no, product_id, lot_id, quantity)
+        VALUES (:shipment_id, :line_no, :product_id, :lot_id, :quantity)
+    """), [{"shipment_id": shipment["shipment_id"], "line_no": number, **line}
+           for number, line in enumerate(lines, start=1)])
+    _record(connection, shipment, CREATED_EVENT, now, lines=lines)
+    return shipment["shipment_id"]
+
+
+def advance(connection, shipment_id, event_type, worker_id, available_workers=None):
+    """다음 작업으로 넘긴다. 이미 처리된 작업을 다시 보내면 아무것도 바꾸지 않고 False를 돌려준다."""
+    if event_type not in STEPS:
+        raise ConflictException("알 수 없는 출고 작업입니다.", "SHIPMENT_STEP_INVALID")
+    order_id = connection.execute(text("SELECT order_id FROM shipments WHERE shipment_id=:sid"),
+                                  {"sid": shipment_id}).scalar()
+    if order_id is None:
+        raise NotFoundException("출고 작업을 찾을 수 없습니다.", "SHIPMENT_NOT_FOUND")
+    # 주문 취소와 같은 순서로 잠가 둘 중 하나만 성공하게 한다. 탈퇴로 주문이 지워졌으면 출고 작업만 잠근다.
+    connection.execute(text("SELECT stage FROM orders WHERE order_id=:oid FOR UPDATE"), {"oid": order_id}).scalar()
+    shipment = _lock(connection, shipment_id)
+    if shipment["status"] == CANCELED:
+        raise ConflictException("취소된 출고 작업입니다.", "SHIPMENT_CANCELED")
+    status, stage = STEPS[event_type]
+    current, target = FLOW.index(shipment["status"]), FLOW.index(status)
+    if current >= target:
+        return False
+    if current != target - 1:
+        raise ConflictException("앞 단계의 작업을 먼저 끝내야 합니다.", "SHIPMENT_STEP_INVALID")
+    now = _now()
+    _change_status(connection, shipment_id, status, now)
+    connection.execute(text("UPDATE orders SET stage=:stage WHERE order_id=:oid AND stage<:stage"),
+                       {"stage": stage, "oid": order_id})
+    _record(connection, shipment, event_type, now, worker_id=worker_id, available_workers=available_workers)
+    return True
+
+
+def cancel(connection, order_id):
+    """주문 취소와 함께 출고 작업을 취소한다. 주문 행을 먼저 잠근 뒤 부른다. 출고 작업이 없는 주문이면 False."""
+    # 없는 행을 잠그면 빈 구간이 잠겨 다른 결제를 막을 수 있으므로, 번호를 먼저 찾고 기본 키로 잠근다.
+    shipment_id = connection.execute(text("SELECT shipment_id FROM shipments WHERE order_id=:oid"),
+                                     {"oid": order_id}).scalar()
+    if shipment_id is None:
+        return False
+    shipment = _lock(connection, shipment_id)
+    if shipment["status"] == CANCELED:
+        return False
+    if FLOW.index(shipment["status"]) >= FLOW.index("SHIPPED"):
+        raise ConflictException("이미 출고된 주문은 취소할 수 없습니다.", "SHIPMENT_SHIPPED")
+    now = _now()
+    _change_status(connection, shipment_id, CANCELED, now)
+    _record(connection, shipment, CANCELED_EVENT, now)
+    return True
+
+
+def _now():
+    # MariaDB DATETIME에는 시간대가 없어 UTC 값을 시간대 없이 저장한다.
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _lock(connection, shipment_id):
+    return dict(connection.execute(text("""
+        SELECT shipment_id, order_id, warehouse_id, status, item_count, total_quantity, promised_ship_at
+        FROM shipments WHERE shipment_id=:sid FOR UPDATE
+    """), {"sid": shipment_id}).mappings().one())
+
+
+def _change_status(connection, shipment_id, status, now):
+    connection.execute(text("""
+        UPDATE shipments SET status=:status, status_changed_at=:now WHERE shipment_id=:sid
+    """), {"status": status, "now": now, "sid": shipment_id})
+
+
+def _item_lines(connection, order_id, need):
+    # 재고 코드가 이 주문에 배정한 LOT를 읽는다. LOT 추적이 꺼져 있으면 이력이 없으므로 LOT 없이 한 줄로 만든다.
+    lots = defaultdict(list)
+    for product_id, lot_id, quantity in connection.execute(text("""
+        SELECT l.product_id, l.lot_id, -SUM(l.quantity) FROM stock_movements m
+        JOIN stock_lot_movements l ON l.movement_id=m.movement_id
+        WHERE m.order_id=:oid AND m.reason='주문 출고'
+        GROUP BY l.product_id, l.lot_id ORDER BY l.product_id, l.lot_id
+    """), {"oid": order_id}):
+        lots[product_id].append((lot_id, int(quantity)))
+    return [{"product_id": product_id, "lot_id": lot_id, "quantity": quantity}
+            for product_id, total in sorted(need.items())
+            for lot_id, quantity in lots.get(product_id) or [(None, total)]]
+
+
+def _saved_lines(connection, shipment_id):
+    return connection.execute(text("""
+        SELECT product_id, lot_id, quantity FROM shipment_items WHERE shipment_id=:sid ORDER BY line_no
+    """), {"sid": shipment_id}).mappings().all()
+
+
+def _utc_text(value):
+    # SQLite(테스트)는 시각을 문자열로 돌려준다.
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
+    return value.replace(tzinfo=timezone.utc).isoformat(timespec="microseconds")
+
+
+def _record(connection, shipment, event_type, now, *, worker_id=None, available_workers=None, lines=None):
+    event_id = str(uuid4())
+    body = {
+        "schema_version": 1, "event_id": event_id, "event_type": event_type, "event_time": _utc_text(now),
+        "order_id": shipment["order_id"], "shipment_id": shipment["shipment_id"],
+        "warehouse_id": shipment["warehouse_id"], "worker_id": worker_id,
+        "item_count": shipment["item_count"], "total_quantity": shipment["total_quantity"],
+        "available_workers": available_workers, "promised_ship_at": _utc_text(shipment["promised_ship_at"]),
+    }
+    if event_type in LOT_EVENTS:
+        lines = lines if lines is not None else _saved_lines(connection, shipment["shipment_id"])
+        body["lots"] = [dict(line) for line in lines if line["lot_id"] is not None]
+    connection.execute(text("""
+        INSERT INTO logistics_outbox (id, aggregatetype, aggregateid, type, payload, created_at)
+        VALUES (:id, 'shipment', :shipment_id, :type, :payload, :now)
+    """), {"id": event_id, "shipment_id": str(shipment["shipment_id"]), "type": event_type,
+           "payload": json.dumps(body, ensure_ascii=False), "now": now})

@@ -397,7 +397,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |
 | GET | `(기본 경로)` | 전체 주문 목록 (출고 센터 ID·이름 포함) | `stage`(0~3), `claim_status`, `limit`, `offset` (모두 선택) |
-| POST | `/{order_id}/stage` | 주문을 다음 단계로 변경 (단계가 이미 바뀌었으면 409) | `expected_stage` |
+| POST | `/{order_id}/stage` | 주문을 다음 단계로 변경 (단계가 이미 바뀌었거나 출고 작업이 있는 주문이면 409) | `expected_stage` |
 | POST | `/{order_id}/claim` | 반품·교환 신청 처리 (반품 완료 시 출고한 물류센터로 재고 복구) | `decision`(`완료`, `거절`) |
 
 **관리자 · 문의 관리 — `/api/v1/admin/inquiries`**

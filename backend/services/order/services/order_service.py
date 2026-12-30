@@ -30,6 +30,9 @@ class AdminOrderService:
                 raise NotFoundException("주문을 찾을 수 없습니다.", "ORDER_NOT_FOUND")
             if state["claimed"]:
                 raise ConflictException("취소·반품·교환 신청된 주문은 단계를 바꿀 수 없습니다.", "ORDER_CLAIMED")
+            if state["has_shipment"]:
+                raise ConflictException("출고 작업이 있는 주문은 피킹·포장·출고 작업으로만 단계가 바뀝니다.",
+                                        "ORDER_HAS_SHIPMENT")
             if state["stage"] >= order_progress.FINAL_STAGE:
                 raise ConflictException("이미 배송 완료된 주문입니다.", "ORDER_COMPLETED")
             if state["stage"] != expected_stage or not repository.advance_one_stage(conn, order_id, expected_stage):

@@ -89,6 +89,22 @@ python -m scripts.manage_admin list
 
 `backend/`에서 `python -m scripts.backfill_cdc_detail_image_urls`로 대상 건수를 확인합니다. 기존 MongoDB 컬렉션 `product_cdc` 쓰기 권한으로 `--apply`를 붙이면 상품별로 고정 무작위 배정한 이미지 묶음의 URL을 저장하고 전수 대조합니다. 이 필드는 MariaDB와 Kafka에 없으므로 CDC 문서를 다시 적재하면 사라질 수 있습니다. 상품을 새로 적재하거나 CDC 문서를 재생성한 뒤에는 이 명령을 다시 실행해 URL을 확인합니다. API 응답에 들어 있는 URL로 Blue·Green에서 MinIO 이미지가 열리는지 확인합니다.
 
+### 출고 작업 (피킹·포장·출고)
+
+온라인 결제가 끝나면 주문마다 출고 작업을 만들고 피킹 → 포장 → 출고 → 배송 완료를 기록합니다. 상태, 고객에게 보이는 주문 단계, 이벤트(`logistics_outbox`)를 `common/shipment/workflow.py`에서 한 트랜잭션으로 바꿉니다. 재고는 결제할 때 이미 차감하므로 다시 바꾸지 않습니다. 주문에 배정된 LOT 이력이 있으면 피킹 상품에 연결하고, 없으면 비워 둡니다.
+
+**배포 전에 DB에 `sql/modules/shipment.sql`이 적용되어 있어야 합니다.** 스위치가 꺼져 있어도 로그인한 회원 요청과 주문 요청이 이 테이블을 조회하므로, 테이블이 없으면 요청이 실패합니다. 통합 앱(8000), 사용자(8002), 상품(8003), 주문(8004)을 모두 배포한 뒤에 스위치를 켭니다. 이전 코드가 남아 있으면 그 서비스가 출고 작업이 있는 주문의 단계를 시간 경과로 올립니다.
+
+스위치는 DB에 저장되어 재시작 없이 다음 결제부터 적용됩니다. 기본은 꺼짐입니다.
+
+```bash
+python -m scripts.manage_shipment_flow status
+python -m scripts.manage_shipment_flow off --admin admin@example.com
+python -m scripts.manage_shipment_flow on --admin admin@example.com --without-worker   # 시험용
+```
+
+자동 작업자는 아직 없습니다. 지금 켜면 새 주문이 피킹 대기에서 멈추므로 시험할 때만 켭니다. 끄면 새 주문은 기존 방식으로 돌아가고, 이미 만든 출고 작업은 그대로 남습니다.
+
 ### 사용자 매장 재고 조회
 
 MariaDB의 `warehouse`와 `warehouse_stock`이 준비된 환경에서 백엔드의 `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`를 설정합니다. 기존 DB 연결을 재사용하며 두 테이블에 대한 읽기 권한이 필요합니다.
@@ -165,7 +181,7 @@ HAProxy에서도 각 서버의 8000번 포트로 `GET /health`를 요청합니�
 | `services/inventory/` | 온라인·매장 재고, 관리자 재고·거점, 물류 네트워크 |
 | `services/analytics/` | 데이터 분석 |
 | `sql/`, `scripts/`, `tests/` | 스키마와 초기 데이터, 더미 데이터 생성, 테스트 |
-| `sql/modules/` | 기능 모듈별 테이블 정의 (물류 네트워크, 데이터 분석, 모의 결제, 클레임 처리 상태) |
+| `sql/modules/` | 기능 모듈별 테이블 정의 (물류 네트워크, 데이터 분석, 모의 결제, 클레임 처리 상태, 출고 작업) |
 
 각 서비스 폴더는 `router.py`(API 등록), `main.py`(그 서비스만 실행하는 앱), `api/`, `schemas/`, `services/`, `repositories/`, `tests/`로 이루어집니다.
 

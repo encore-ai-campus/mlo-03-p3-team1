@@ -1,0 +1,220 @@
+# 출고 작업의 생성, 상태 변경, 취소와 이벤트 저장을 SQLite에서 실제 SQL로 검사합니다.
+# 잠금과 동시 요청은 SQLite로 검사할 수 없어 MariaDB에서 따로 확인합니다.
+import json
+from datetime import datetime, timedelta
+
+import pytest
+from sqlalchemy import create_engine, event, text
+
+from common.core.exceptions import ConflictException, NotFoundException
+from common.shipment import settings, workflow
+
+# Python 3.12부터 SQLite의 기본 시각 변환이 지원 중단 예정이다. MariaDB에서는 쓰지 않는다.
+pytestmark = pytest.mark.filterwarnings("ignore:The default datetime adapter")
+
+STEPS = ["PICKING_STARTED", "PICKING_COMPLETED", "PACKING_STARTED", "PACKING_COMPLETED",
+         "SHIPPING_COMPLETED", "DELIVERY_COMPLETED"]
+
+
+@pytest.fixture
+def db(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'shipment.db'}")
+
+    @event.listens_for(engine, "before_cursor_execute", retval=True)
+    def adapt_lock_syntax(conn, cursor, statement, parameters, context, executemany):
+        return statement.replace(" FOR UPDATE", ""), parameters
+
+    with engine.begin() as c:
+        for sql in (
+            "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, stage)",
+            "INSERT INTO orders VALUES (7,0),(8,0)",
+            "CREATE TABLE stock_movements (movement_id INTEGER PRIMARY KEY, warehouse_id, product_id, quantity, reason, order_id)",
+            "CREATE TABLE stock_lot_movements (movement_id, product_id, lot_id, quantity)",
+            """CREATE TABLE shipments (shipment_id INTEGER PRIMARY KEY, order_id UNIQUE, warehouse_id, status,
+                   status_changed_at, item_count, total_quantity, promised_ship_at, claimed_by, claimed_until, created_at)""",
+            "CREATE TABLE shipment_items (shipment_id, line_no, product_id, lot_id, quantity, PRIMARY KEY (shipment_id, line_no))",
+            """CREATE TABLE logistics_outbox (id PRIMARY KEY, aggregatetype, aggregateid, type, payload, created_at,
+                   UNIQUE (aggregateid, type))""",
+            "CREATE TABLE logistics_settings (setting_key PRIMARY KEY, setting_value, updated_at, updated_by)",
+        ):
+            c.execute(text(sql))
+    yield engine
+    engine.dispose()
+
+
+def rows(engine, sql):
+    with engine.connect() as c:
+        return [tuple(row) for row in c.execute(text(sql))]
+
+
+def events(engine):
+    return [json.loads(payload) for (payload,) in rows(engine, "SELECT payload FROM logistics_outbox ORDER BY rowid")]
+
+
+def create(engine, order_id=7, need=None):
+    with engine.begin() as c:
+        return workflow.create(c, order_id, "DC-1", need or {906: 5, 12: 1})
+
+
+def advance(engine, shipment_id, event_type, **values):
+    with engine.begin() as c:
+        return workflow.advance(c, shipment_id, event_type, worker_id="AUTO-DC-1-01", **values)
+
+
+def run_until(engine, shipment_id, last):
+    for step in STEPS[:STEPS.index(last) + 1]:
+        advance(engine, shipment_id, step)
+
+
+def test_create_saves_shipment_items_and_first_event(db):
+    shipment_id = create(db)
+    assert rows(db, "SELECT order_id, warehouse_id, status, item_count, total_quantity FROM shipments") == [
+        (7, "DC-1", "REQUESTED", 2, 6)]
+    assert rows(db, "SELECT product_id, lot_id, quantity FROM shipment_items ORDER BY line_no") == [
+        (12, None, 1), (906, None, 5)]
+    [first] = events(db)
+    assert first["event_type"] == "ORDER_CREATED"
+    assert (first["order_id"], first["shipment_id"], first["warehouse_id"]) == (7, shipment_id, "DC-1")
+    assert (first["schema_version"], first["item_count"], first["total_quantity"]) == (1, 2, 6)
+    assert first["lots"] == []
+
+
+def test_create_splits_lines_by_lot_that_stock_code_allocated(db):
+    with db.begin() as c:
+        c.execute(text("""INSERT INTO stock_movements VALUES
+            (1,'DC-1',906,-5,'주문 출고',7), (2,'DC-1',906,-9,'주문 출고',8)"""))
+        c.execute(text("INSERT INTO stock_lot_movements VALUES (1,906,4377,-2),(1,906,4012,-3),(2,906,4012,-9)"))
+    create(db)
+    assert rows(db, "SELECT product_id, lot_id, quantity FROM shipment_items ORDER BY line_no") == [
+        (12, None, 1), (906, 4012, 3), (906, 4377, 2)]
+    assert events(db)[0]["lots"] == [{"product_id": 906, "lot_id": 4012, "quantity": 3},
+                                     {"product_id": 906, "lot_id": 4377, "quantity": 2}]
+
+
+@pytest.mark.parametrize("saved, hours", [(None, 24), ("6", 6), ("잘못된 값", 24), ("0", 24)])
+def test_promised_time_uses_setting_or_default(db, saved, hours):
+    if saved is not None:
+        with db.begin() as c:
+            settings.save(c, settings.PROMISED_HOURS, saved, admin_id=1)
+    create(db)
+    [event_body] = events(db)
+    gap = datetime.fromisoformat(event_body["promised_ship_at"]) - datetime.fromisoformat(event_body["event_time"])
+    assert gap == timedelta(hours=hours)
+    assert datetime.fromisoformat(event_body["event_time"]).utcoffset() == timedelta(0)
+
+
+def test_full_flow_moves_customer_stage_and_records_seven_events(db):
+    shipment_id = create(db)
+    seen = []
+    for step in STEPS:
+        assert advance(db, shipment_id, step) is True
+        seen.append((rows(db, "SELECT status FROM shipments")[0][0],
+                     rows(db, "SELECT stage FROM orders WHERE order_id=7")[0][0]))
+    assert seen == [("PICKING", 1), ("PICKED", 1), ("PACKING", 1), ("PACKED", 1), ("SHIPPED", 2), ("DELIVERED", 3)]
+    recorded = events(db)
+    assert [e["event_type"] for e in recorded] == ["ORDER_CREATED", *STEPS]
+    assert len({e["event_id"] for e in recorded}) == 7
+    assert recorded[1]["worker_id"] == "AUTO-DC-1-01"
+    assert rows(db, "SELECT DISTINCT aggregatetype, aggregateid FROM logistics_outbox") == [
+        ("shipment", str(shipment_id))]
+
+
+def test_only_created_and_picking_completed_events_carry_lots(db):
+    shipment_id = create(db)
+    run_until(db, shipment_id, "DELIVERY_COMPLETED")
+    assert {e["event_type"] for e in events(db) if "lots" in e} == {"ORDER_CREATED", "PICKING_COMPLETED"}
+
+
+def test_repeated_step_changes_nothing(db):
+    shipment_id = create(db)
+    run_until(db, shipment_id, "PICKING_COMPLETED")
+    assert advance(db, shipment_id, "PICKING_STARTED") is False
+    assert advance(db, shipment_id, "PICKING_COMPLETED") is False
+    assert rows(db, "SELECT status FROM shipments") == [("PICKED",)]
+    assert len(events(db)) == 3
+
+
+def test_step_cannot_be_skipped(db):
+    shipment_id = create(db)
+    with pytest.raises(ConflictException) as error:
+        advance(db, shipment_id, "PACKING_STARTED")
+    assert error.value.code == "SHIPMENT_STEP_INVALID"
+    assert rows(db, "SELECT status FROM shipments") == [("REQUESTED",)] and len(events(db)) == 1
+
+
+def test_unknown_shipment_and_unknown_step_are_rejected(db):
+    with pytest.raises(NotFoundException):
+        advance(db, 999, "PICKING_STARTED")
+    shipment_id = create(db)
+    for name in ("ORDER_CANCELED", "ORDER_CREATED", "없는 작업"):
+        with pytest.raises(ConflictException):
+            advance(db, shipment_id, name)
+
+
+def test_cancel_stops_later_steps_and_is_recorded_once(db):
+    shipment_id = create(db)
+    run_until(db, shipment_id, "PACKING_COMPLETED")
+    with db.begin() as c:
+        assert workflow.cancel(c, 7) is True
+        assert workflow.cancel(c, 7) is False
+    assert rows(db, "SELECT status FROM shipments") == [("CANCELED",)]
+    with pytest.raises(ConflictException) as error:
+        advance(db, shipment_id, "SHIPPING_COMPLETED")
+    assert error.value.code == "SHIPMENT_CANCELED"
+    assert [e["event_type"] for e in events(db)].count("ORDER_CANCELED") == 1
+
+
+def test_cancel_ignores_orders_without_shipment(db):
+    with db.begin() as c:
+        assert workflow.cancel(c, 8) is False
+    assert events(db) == []
+
+
+def test_cancel_after_shipping_is_rejected(db):
+    shipment_id = create(db)
+    run_until(db, shipment_id, "SHIPPING_COMPLETED")
+    with db.begin() as c, pytest.raises(ConflictException):
+        workflow.cancel(c, 7)
+    assert rows(db, "SELECT status FROM shipments") == [("SHIPPED",)]
+
+
+def test_work_continues_after_order_was_deleted_by_withdrawal(db):
+    shipment_id = create(db)
+    with db.begin() as c:
+        c.execute(text("DELETE FROM orders WHERE order_id=7"))
+    run_until(db, shipment_id, "DELIVERY_COMPLETED")
+    assert rows(db, "SELECT status FROM shipments") == [("DELIVERED",)]
+
+
+def test_failed_event_rolls_back_status_and_stage(db):
+    shipment_id = create(db)
+    with db.begin() as c:
+        c.execute(text("""CREATE TRIGGER fail_event BEFORE INSERT ON logistics_outbox
+                          BEGIN SELECT RAISE(ABORT, 'test failure'); END"""))
+    with pytest.raises(Exception, match="test failure"):
+        advance(db, shipment_id, "PICKING_STARTED")
+    assert rows(db, "SELECT status FROM shipments") == [("REQUESTED",)]
+    assert rows(db, "SELECT stage FROM orders WHERE order_id=7") == [(0,)]
+
+
+def test_events_have_no_personal_data(db):
+    create(db)
+    assert set(events(db)[0]) == {
+        "schema_version", "event_id", "event_type", "event_time", "order_id", "shipment_id", "warehouse_id",
+        "worker_id", "item_count", "total_quantity", "available_workers", "promised_ship_at", "lots"}
+
+
+@pytest.mark.parametrize("saved, enabled", [(None, False), ("true", True), ("false", False), ("켜짐", False)])
+def test_flow_switch_is_off_unless_saved_as_true(db, saved, enabled):
+    with db.begin() as c:
+        if saved is not None:
+            settings.save(c, settings.FLOW_ENABLED, saved, admin_id=3)
+        assert settings.flow_enabled(c) is enabled
+
+
+def test_switch_can_be_changed_again_and_keeps_who_changed_it(db):
+    with db.begin() as c:
+        settings.save(c, settings.FLOW_ENABLED, "true", admin_id=3)
+        settings.save(c, settings.FLOW_ENABLED, "false", admin_id=4)
+        assert settings.flow_enabled(c) is False
+    assert rows(db, "SELECT setting_value, updated_by FROM logistics_settings") == [("false", 4)]

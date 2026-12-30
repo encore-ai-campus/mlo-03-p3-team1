@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from common.core.exceptions import ConflictException
 from common.member.repository import Members
 from common.member.schemas import Address
+from common.shipment import settings, workflow
 from common.stock import ledger
 from services.order.repositories import checkout_repository
 from services.order.schemas.user import Checkout, Claim
@@ -35,6 +36,8 @@ class CheckoutConnection:
             result.all.return_value = self.items
         elif sql.startswith("SELECT stage"):
             result.scalar.return_value = self.stage
+        elif sql.startswith(("SELECT shipment_id", "SELECT setting_value")):
+            result.scalar.return_value = None  # 출고 작업이 없는 주문, 저장된 설정 없음
         elif sql.startswith("INSERT INTO orders"):
             result.lastrowid = 55
         return result
@@ -114,3 +117,47 @@ def test_cancel_restores_stock_and_refunds_but_return_does_not(monkeypatch):
     assert [sql.split()[0] for sql, _ in db.calls] == ["SELECT", "INSERT"] and restored == [(7, "취소 복구")]
     # 반품·교환은 관리자 처리를 기다리는 신청 상태로 남고 재고·결제는 그대로다.
     assert (db.calls[1][1]["kind"], db.calls[1][1]["status"]) == ("반품", "신청")
+
+
+def record_shipment(monkeypatch, calls, enabled):
+    # 출고 작업의 저장 내용은 tests/test_shipment_workflow.py에서 SQLite로 검사하고, 여기서는 호출 시점과 인수만 본다.
+    monkeypatch.setattr(settings, "flow_enabled", lambda connection: enabled)
+    monkeypatch.setattr(workflow, "create", lambda connection, *args: calls.append(("shipment", args)))
+
+
+def test_checkout_creates_shipment_after_stock_is_allocated(monkeypatch):
+    db = CheckoutConnection(items=[(97, 2, 15000)])
+    record_shipping(monkeypatch, db.calls)
+    record_shipment(monkeypatch, db.calls, enabled=True)
+    repo = Members(db)
+    repo.uid = 1
+    checkout_repository.checkout(repo, checkout_body(amount=30000))
+    assert db.find("shipment") == [("shipment", (55, "DC-1", {97: 2}))]
+    kinds = [sql for sql, _ in db.calls]
+    assert kinds.index("ship") < kinds.index("shipment")
+
+
+def test_checkout_without_switch_creates_no_shipment(monkeypatch):
+    db = CheckoutConnection(items=[(97, 2, 15000)])
+    record_shipping(monkeypatch, db.calls)
+    record_shipment(monkeypatch, db.calls, enabled=False)
+    repo = Members(db)
+    repo.uid = 1
+    checkout_repository.checkout(repo, checkout_body(amount=30000))
+    assert not db.find("shipment") and db.find("INSERT INTO order_payments")
+
+
+def test_cancel_stops_shipment_before_restoring_stock(monkeypatch):
+    db = CheckoutConnection(stage=1)
+    calls = []
+    monkeypatch.setattr(workflow, "cancel", lambda connection, order_id: calls.append(("shipment", order_id)))
+    monkeypatch.setattr(ledger, "restore_order",
+                        lambda connection, order_id, reason: calls.append(("stock", order_id)))
+    repo = Members(db)
+    repo.uid = 1
+    checkout_repository.claim(repo, Claim(user_id=1, revision=0, order=7, action="주문 취소"))
+    assert calls == [("shipment", 7), ("stock", 7)]
+    calls.clear()
+    db.stage = 3
+    checkout_repository.claim(repo, Claim(user_id=1, revision=0, order=7, action="반품"))
+    assert calls == []

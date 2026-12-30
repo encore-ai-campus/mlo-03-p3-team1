@@ -21,6 +21,7 @@ TABLES = """
     user_sessions(user_id, token_hash, expires_at)
     user_privacy_events(event_id INTEGER PRIMARY KEY, user_id, event_name, created_at)
     orders(user_id, order_id, created_at, stage, amount)
+    shipments(shipment_id INTEGER PRIMARY KEY, order_id, status)
     order_claims(user_id, order_id, claim_type, status)
     order_payments(user_id, order_id, method, approval_no, created_at, refunded_at)
     order_items(user_id, order_id, product_id, quantity, unit_price)
@@ -180,3 +181,15 @@ def test_login_shows_the_same_order_stage_as_the_session(engine, monkeypatch):
     session = client.get(AUTH + "session").json()["data"]
     assert login_stages == {1: 3, 2: 0}
     assert {order["id"]: order["stage"] for order in session["orders"]} == login_stages
+
+
+def test_elapsed_time_does_not_move_orders_that_have_shipment(engine, monkeypatch):
+    # 출고 작업이 있는 주문은 실제 작업으로만 단계가 바뀐다. 취소된 출고 작업도 마찬가지다.
+    monkeypatch.setenv("ORDER_STAGE_INTERVAL_SECONDS", "1800")
+    get_settings.cache_clear()
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO orders VALUES (5, 1, :old, 0, 1000), (5, 2, :old, 1, 1000), (5, 3, :old, 0, 1000)"),
+                     {"old": str(NOW - timedelta(hours=2))})
+        conn.execute(text("INSERT INTO shipments(order_id, status) VALUES (2, 'PICKING'), (3, 'CANCELED')"))
+    orders = login().get(AUTH + "session").json()["data"]["orders"]
+    assert {order["id"]: order["stage"] for order in orders} == {1: 3, 2: 1, 3: 0}
