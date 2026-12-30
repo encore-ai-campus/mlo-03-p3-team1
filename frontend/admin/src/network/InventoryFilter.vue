@@ -45,12 +45,12 @@ watch([query, chosen], ([value, id], _, cleanup) => {
     </template>
     <template v-else>
       <input type="search" v-model="query" maxlength="100" placeholder="상품명 · 브랜드 · 상품 ID" aria-label="상품별 재고 검색"
-        @input="chosen=null" @keydown.esc="query=''" @keydown.enter="options.length && (chosen=options[0].id)">
+        @input="chosen=null" @keydown.esc="query=''" @keydown.enter.prevent="options.length && (chosen=options[0].id)">
       <div v-if="query.trim()" class="results">
         <p v-if="error" role="alert">{{error}}</p>
         <p v-else-if="loading">상품 조회 중…</p>
         <p v-else-if="!options.length">일치하는 상품이 없습니다.</p>
-        <button v-for="p in options" :key="p.id" @click="chosen=p.id">{{p.name}} <small>{{format(p.total)}}개</small></button>
+        <button type="button" v-for="p in options" :key="p.id" @click="chosen=p.id">{{p.name}} <small>{{format(p.total)}}개</small></button>
       </div>
     </template>
   </div>

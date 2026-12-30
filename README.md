@@ -288,7 +288,8 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 로그인 | `/admin/login` | `LoginPage`, `LoginForm` (작업 중 만료되면 화면을 가리고 `LoginDialog`) | `POST /auth/login` |
 | 관리자 공통 | `/admin/*` | `AdminLayout` (로그인하지 않으면 `/admin/login`으로 이동, 탭으로 돌아올 때와 저장 직전에 계정 재확인, 확인하지 못하면 `VerifyDialog`) | `GET /auth/session`, `POST /auth/logout` |
 | 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(전국 3D·2D 보기, 휠 확대·축소로 거점 상세 진입·복귀, 거점 상태 비율·적재율 도넛), `InventoryFilter`, `FacilityDialog` | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock` |
-| 입출고 내역 / 재고 현황 | `/admin/network/movements`, `/admin/network/stock` | `NetworkPage`, `StockOverview` | 전국 물류 네트워크와 동일 (입출고 내역은 모의 데이터) |
+| 입출고 내역 | `/admin/network/movements` | `NetworkPage`, `InventoryMovements` | `GET /inventory/movements`로 실이력과 신규 이동 ID 조회 |
+| 재고 현황·관리 | `/admin/network/stock` | `NetworkPage`, `FacilityDialog`, `StockOperation` | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `POST /inventory/lot-operations` |
 | 주문 관리 | `/admin/orders` | `OrdersPage` | `GET /orders`, `POST /orders/{order_id}/stage`, `POST /orders/{order_id}/claim` |
 | 문의 관리 | `/admin/inquiries` | `InquiriesPage` | `GET /inquiries`, `GET /inquiries/{inquiry_id}`, `POST /inquiries/{inquiry_id}/answer` |
 | 상품 등록 | `/admin/products` | `ProductRegistration` | `GET /products/options`, 상품정보제공고시 13개 항목을 포함해 `POST /products`(입력 오류는 항목별로 표시), 발행 미확인 시 `POST /products/{product_id}/publish` |
@@ -412,10 +413,11 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |
+| POST | `/lot-operations` | 관리자 LOT 입고·출고·이동. 입출고는 중앙 물류센터만 가능, 중복 요청 방지와 LOT 이력 반환 | `request_id`, `action`, `warehouse_id`, `to_warehouse_id`(이동), `product_id`, `quantity` |
 | POST | `/receipts` | 물류센터 입고 (매장·허브 400, 없는 거점 404) | `warehouse_id`, `items`(`product_id`, `quantity` 1~1,000,000) |
 | POST | `/adjustments` | 거점 재고 조정, 증감 수량 (0 미만이 되면 409, 전체 롤백) | `warehouse_id`, `items`(`product_id`, `quantity` ±) |
 | POST | `/transfers` | 물류센터 → 다른 거점 이동 (상품 총재고 유지, 재고 부족 409) | `from_warehouse_id`, `to_warehouse_id`, `items` |
-| GET | `/movements` | 재고 이동 이력, 최근순 | `warehouse_id`, `product_id`, `reason`, `order_id`, `limit`, `offset` (모두 선택) |
+| GET | `/movements` | 재고 이동 이력, 최근순 (`transfer_id` 포함) | `warehouse_id`, `product_id`, `reason`, `order_id`, `limit`, `offset` (모두 선택) |
 
 **관리자 · 물류 네트워크 — `/api/v1/admin/logistics-network`**
 

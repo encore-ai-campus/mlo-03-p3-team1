@@ -30,7 +30,7 @@ def movements(connection, warehouse_id=None, product_id=None, reason=None, order
             params[column] = value
     return connection.execute(text(f"""
         SELECT m.movement_id, m.created_at, m.warehouse_id, w.name AS warehouse_name,
-               m.product_id, p.product_name, m.quantity, m.reason, m.order_id
+               m.product_id, p.product_name, m.quantity, m.reason, m.order_id, m.transfer_id
         FROM stock_movements m
         LEFT JOIN warehouse w ON w.warehouse_id = m.warehouse_id
         LEFT JOIN products p ON p.product_id = m.product_id

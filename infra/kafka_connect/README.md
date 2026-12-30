@@ -51,3 +51,5 @@ systemctl is-enabled omni_mongodb_sink_connect.service
 8084 Source 정지 요청 후 상품 Sink 세 파티션의 지연 0을 확인하고 기존 Worker를 정지했다. 기존 8083 Source의 binlog 위치에서 재개했고, 상품 Sink 이름과 소비자 그룹을 유지했다. 상품 1번의 판매가 변경과 복원을 MongoDB의 동일한 `_id.product_id` 문서에서 확인했다. 8083 서비스 재시작 후에도 상품 Source와 Sink의 Task 0가 복구됐다. 상품 삭제는 이 검증 범위에 포함되지 않았다.
 
 전환 전 서비스 파일과 설정은 Kafka-01에 보존했다. 복구할 때는 먼저 활성 Source를 확인한다. 같은 MariaDB 복제 서버 ID를 사용하는 두 Source가 동시에 실행되면 안 된다.
+
+관리자 LOT 재고의 MongoDB 및 MinIO 연동은 [LOT CDC 운영 구성](admin_lot_cdc/README.md)을 참고합니다.

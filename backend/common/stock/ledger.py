@@ -6,7 +6,7 @@ from sqlalchemy import bindparam, text
 from ..core.exceptions import ConflictException, InvalidRequestException
 
 # 원장은 거점 재고(warehouse_stock)이고, 상품 총재고(product_stock)는 상품별 거점 재고 합계와 항상 같다.
-REASONS = ("입고", "주문 출고", "취소 복구", "반품 복구", "이동", "조정")
+REASONS = ("입고", "주문 출고", "취소 복구", "반품 복구", "이동", "조정", "출고")
 # 온라인 주문은 이 유형의 거점(물류센터)에서만 출고한다. 같은 권역이면 앞 유형(중앙 물류센터)부터 고른다.
 CENTERS = ("중앙 물류센터", "지역 물류센터")
 # 온라인 재고: 상품별 물류센터 재고 합계. 쇼핑몰 화면의 재고 표시와 주문 가능 수량이 이 값을 쓴다.
@@ -103,7 +103,7 @@ def _home_center(connection, region):
     return min(centers, key=lambda c: _center_rank(region, c[1], c[2], c[0]))[0]
 
 
-def change_stock(connection, changes, reason, order_id=None):
+def change_stock(connection, changes, reason, order_id=None, *, operation_id=None):
     """재고를 바꾸는 유일한 함수. changes는 (거점 ID, 상품 ID, 증감 수량) 목록이다.
 
     거점 재고, 상품 총재고, 이동 이력을 같은 연결에서 함께 바꾼다. 호출하는 쪽의 트랜잭션(engine.begin()) 안에서
@@ -140,6 +140,20 @@ def change_stock(connection, changes, reason, order_id=None):
         connection.execute(text("""
             INSERT INTO warehouse_stock (warehouse_id, product_id, quantity) VALUES (:wid, :pid, :qty)
         """), {**keys, "qty": qty})
+
+    if operation_id is not None:
+        statement = text("""
+            INSERT INTO stock_movements (warehouse_id, product_id, quantity, reason, order_id, transfer_id)
+            VALUES (:wid, :pid, :qty, :reason, :oid, :transfer)
+        """)
+        movement_ids = {}
+        for (pid, wid), qty in deltas.items():
+            result = connection.execute(statement, {
+                "wid": wid, "pid": pid, "qty": qty, "reason": reason, "oid": order_id,
+                "transfer": operation_id if reason == "이동" else None,
+            })
+            movement_ids[(wid, pid)] = result.lastrowid
+        return movement_ids
 
     connection.execute(text("""
         INSERT INTO stock_movements (warehouse_id, product_id, quantity, reason, order_id)

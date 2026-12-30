@@ -3,11 +3,13 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { renewals } from '../shared/admin_api'
 import { format, getFacility } from '../shared/simulation'
 import StockOverview from './StockOverview.vue'
+import InventoryMovements from './InventoryMovements.vue'
+import StockOperation from './StockOperation.vue'
 import { request } from './warehouse'
-import { filterMovements, koreaDate, matchesProduct, movements, summarizeMovements } from './movements'
+import { koreaDate, matchesProduct, movements, summarizeMovements } from './movements'
 
-const props = defineProps(['site','product','ledger'])
-const emit = defineEmits(['close', 'overview'])
+const props = defineProps(['site','product','ledger','facilities'])
+const emit = defineEmits(['close', 'overview', 'stock-changed'])
 const dialog = ref()
 const tab = computed(() => props.ledger)
 const now = Date.now()
@@ -16,26 +18,21 @@ const expectedDate = computed(() => {
   if (props.site.expected === 0) return '없음'
   return props.site.days == null ? '미집계' : koreaDate(now,-props.site.days)
 })
-const first = koreaDate(now,29)
-const start = ref(koreaDate(now,6))
-const end = ref(today)
 const search = ref(props.product ? String(props.product.id) : '')
-const kind = ref('')
 const page = ref(1)
 const size = 12
 const rows = ref([])
+const revision = ref(0)
+function stockChanged() {
+  revision.value += 1
+  emit('stock-changed')
+}
 const failure = ref('')
 const pending = ref(false)
 const history = computed(() => movements(props.site.id,rows.value,now))
 const todayStats = computed(() => summarizeMovements(history.value.filter(r => r.date === today)))
 const isHistory = computed(() => tab.value === 'movements')
-const invalid = computed(() => isHistory.value && (!start.value || !end.value || start.value>end.value || start.value<first || end.value>today))
-const results = computed(() => {
-  if (invalid.value) return []
-  if (isHistory.value) return filterMovements(history.value,start.value,end.value,kind.value,search.value)
-  return rows.value.filter(item => matchesProduct(item,search.value))
-})
-const stats = computed(() => summarizeMovements(isHistory.value ? results.value : []))
+const results = computed(() => rows.value.filter(item => matchesProduct(item,search.value)))
 const pages = computed(() => Math.ceil(results.value.length/size))
 const current = computed(() => results.value.slice((page.value-1)*size,page.value*size))
 const metrics = computed(() => [
@@ -44,25 +41,22 @@ const metrics = computed(() => [
   ['금일 모의 출고',todayStats.value.outbound],
   ['모의 입고 예정',props.site.expected ?? '미집계'],['모의 출고 대기',props.site.pending ?? '미집계'],
 ])
-function period(days) {
-  start.value = koreaDate(now,days-1)
-  end.value = today
-}
 function zoomOut(event) {
   if (props.ledger || event.deltaY <= 0 || event.ctrlKey) return
   event.preventDefault()
   emit('overview')
 }
 onMounted(() => dialog.value.showModal?.())
-watch([tab,search,start,end,kind], () => { page.value = 1 })
-watch([page,tab,search,start,end,kind], () => dialog.value?.querySelector('.ledger')?.scrollTo(0,0))
-watch(() => [props.site.id,renewals.value], async ([id], _, cleanup) => {
+watch([tab,search], () => { page.value = 1 })
+watch([page,tab,search], () => dialog.value?.querySelector('.ledger')?.scrollTo(0,0))
+watch(() => [props.site.id,renewals.value,isHistory.value,revision.value], async ([id, , activeHistory], _, cleanup) => {
   const controller = new AbortController()
   cleanup(() => controller.abort())
   rows.value = []
   page.value = 1
   failure.value = ''
-  pending.value = true
+  pending.value = !activeHistory
+  if (activeHistory) return
   try {
     const data = await request('/'+encodeURIComponent(id)+'/stock', controller.signal)
     if (!controller.signal.aborted) rows.value = data
@@ -108,47 +102,22 @@ watch(() => [props.site.id,renewals.value], async ([id], _, cleanup) => {
           :to="{name:'network',params:{ledger:id},query:{facility:site.id}}" :aria-current="ledger===id ? 'page' : null">
           {{label}}{{ledger ? '' : ' ↗'}}
         </RouterLink>
-        <small>시뮬레이션 · 단위 개</small>
+        <small v-if="!isHistory">단위 개</small>
       </div>
-      <p v-if="pending" role="status">상품 재고를 불러오는 중입니다.</p>
+      <StockOperation v-if="ledger === 'stock' && facilities?.length" :site="site" :facilities="facilities"
+        :initial-product="product" @changed="stockChanged"/>
+      <InventoryMovements v-if="isHistory" :warehouse-id="site.id" :product-id="product?.id"/>
+      <p v-else-if="pending" role="status">상품 재고를 불러오는 중입니다.</p>
       <p v-else-if="failure" role="alert">{{failure}}</p>
       <StockOverview v-else-if="!ledger" :site="site" :items="rows" :history="history" :now="now" :product="product"/>
       <template v-else>
         <div class="criteria">
-          <template v-if="isHistory">
-            <input type="date" aria-label="시작일" :min="first" :max="today" v-model="start">
-            <span>–</span>
-            <input type="date" aria-label="종료일" :min="first" :max="today" v-model="end">
-            <button v-for="days in [1,7,30]" :key="days" @click="period(days)"
-              :aria-pressed="start===koreaDate(now,days-1) && end===today">{{days===1?'오늘':days+'일'}}</button>
-            <select v-model="kind" aria-label="입출고 구분">
-              <option value="">전체 유형</option><option>입고</option><option>출고</option>
-            </select>
-          </template>
           <input type="search" v-model="search" placeholder="상품명 · 브랜드 · 상품 ID" aria-label="거점 상품 검색">
         </div>
-        <p v-if="invalid" role="alert">최근 30일 이내에서 시작일과 종료일을 순서대로 선택하세요.</p>
-        <template v-else>
-          <div class="totals">
-            <b>{{format(results.length)}}{{isHistory?'건':'종'}}</b>
-            <template v-if="isHistory">
-              <strong>입고 +{{format(stats.inbound)}}</strong>
-              <strong class="out">출고 {{stats.outbound?'−':''}}{{format(stats.outbound)}}</strong>
-              <span>순증감 {{stats.net>0?'+':''}}{{format(stats.net)}}</span>
-            </template>
-          </div>
-          <p v-if="isHistory" class="notice">현재 배분 재고를 기준으로 생성한 최근 30일 모의 이력입니다.</p>
-          <p v-if="!results.length" role="status">조건에 맞는 내역이 없습니다.</p>
-          <div v-else class="ledger">
-            <table v-if="isHistory" aria-label="모의 입출고 내역">
-              <thead><tr><th>처리 일시 (KST)</th><th>구분</th><th class="name">상품명</th><th>수량</th><th>처리 후 재고</th></tr></thead>
-              <tbody><tr v-for="row in current" :key="row.date+'-'+row.item.id">
-                <td>{{row.date}} {{row.time}}</td><td><b :class="{out:row.qty<0}">{{row.kind}}</b></td>
-                <td class="name">{{row.item.name}} <small>#{{row.item.id}}</small></td>
-                <td><b :class="{out:row.qty<0}">{{row.qty>0?'+':''}}{{format(row.qty)}}</b></td><td>{{format(row.balance)}}</td>
-              </tr></tbody>
-            </table>
-            <table v-else aria-label="상품별 재고">
+        <div class="totals"><b>{{format(results.length)}}종</b></div>
+        <p v-if="!results.length" role="status">조건에 맞는 내역이 없습니다.</p>
+        <div v-else class="ledger">
+            <table aria-label="상품별 재고">
               <thead><tr><th>상품 ID</th><th class="name">상품명</th><th>거점 재고</th><th>전체 재고</th></tr></thead>
               <tbody><tr v-for="item in current" :key="item.id">
                 <td>{{item.id}}</td><td class="name">{{item.name}}</td><td><b>{{format(item.quantity)}}</b></td><td>{{format(item.total)}}</td>
@@ -159,7 +128,6 @@ watch(() => [props.site.id,renewals.value], async ([id], _, cleanup) => {
             <button :disabled="page===1" @click="page--">이전</button>{{page}} / {{pages}}
             <button :disabled="page===pages" @click="page++">다음</button>
           </div>
-        </template>
       </template>
     </div>
   </component>

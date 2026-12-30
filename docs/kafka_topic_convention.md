@@ -149,8 +149,8 @@ kafka-topics.sh --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" --describe \
 | `event_shop_customer_behavior` | 사용자 FastAPI(8002), shop 고객 행동 | `session_id` (UTF-8 문자열) | 분석 consumer 후속, 독립 확인 그룹 `shop_behavior_verify` | 7일 | 생성·설정 확인 완료, producer 배포 진행, 고은빈 |
 | `event_shop_customer_behavior_sim` | 같은 수집 API의 명시적 simulation 이벤트 | `session_id` (UTF-8 문자열) | 확인 그룹 `shop_behavior_verify_sim_<실행 식별자>` | 7일 | 생성 완료, 로컬 FastAPI→운영 broker→consumer 10건 대조 완료, 고은빈 |
 | `cdc_logistics_inventory_lot` | `inventory_lots` | `lot_id` | Spark | 7일 | 예정 |
-| `cdc_logistics_warehouse_lot_stock` | `warehouse_lot_stock` | `warehouse_id`, `product_id`, `lot_id` | Spark | 7일 | 예정 |
-| `cdc_logistics_stock_lot_movement` | `stock_lot_movements` | `movement_id`, `lot_id` | Spark | 7일 | 예정 |
+| `cdc_logistics_warehouse_lot_stock` | `warehouse_lot_stock` | `warehouse_id`, `product_id`, `lot_id` | MongoDB Sink, S3 Sink | 7일 | Debezium 연결, 상시 Sink 배포 예정 |
+| `cdc_logistics_stock_lot_movement` | `stock_lot_movements` | `movement_id`, `lot_id` | MongoDB Sink, S3 Sink | 7일 | Debezium 연결, 상시 Sink 배포 예정 |
 
 LOT 테이블에는 이미 데이터가 있다. CDC를 연결하면 이후 변경만 오므로 기존 행은 증분 스냅샷으로 따로 보낸다.
 

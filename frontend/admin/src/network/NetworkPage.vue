@@ -158,7 +158,7 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
 <template>
   <template v-if="ledger">
     <FacilityDialog v-if="selected" :key="selected.id" :site="selected"
-      :product="product" :ledger="ledger"/>
+      :product="product" :ledger="ledger" :facilities="connected ? network.all : []" @stock-changed="loadNetwork"/>
     <div v-else>
       <p role="status">{{loading ? '거점 불러오는 중…' : error || '거점을 찾을 수 없습니다.'}}</p>
       <RouterLink to="/admin/network">← 전국 물류 네트워크</RouterLink>

@@ -28,7 +28,7 @@ def ledger(tmp_path, monkeypatch):
             "CREATE TABLE warehouse_stock (warehouse_id, product_id, quantity, PRIMARY KEY (warehouse_id, product_id))",
             "INSERT INTO warehouse_stock VALUES ('DC-1',1,6),('ST-1',1,4),('DC-1',2,5)",
             """CREATE TABLE stock_movements (movement_id INTEGER PRIMARY KEY, created_at DEFAULT CURRENT_TIMESTAMP,
-                   warehouse_id, product_id, quantity, reason, order_id)""",
+                   warehouse_id, product_id, quantity, reason, order_id, transfer_id TEXT)""",
         ]:
             c.execute(text(sql))
     monkeypatch.setenv("ADMIN_API_TOKEN", TOKEN)
