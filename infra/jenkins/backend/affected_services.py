@@ -25,6 +25,7 @@ SERVICES = {
     "order": ("services/order/main.py", "주문 8004"),
     "inventory": ("services/inventory/main.py", "재고 8005"),
     "analytics": ("services/analytics/main.py", "분석 (포트 미정)"),
+    "shipment_worker": ("services/inventory/shipment_worker.py", "출고 자동 작업자 (재고 서비스 배포 후 직접 재시작)"),
     "consumer": ("app/consumers/kafka_to_mongo.py", "Kafka 컨슈머 (배포 후 직접 재시작)"),
 }
 # 배포 파일에 없거나 실행 중인 서비스가 쓰지 않는 파일

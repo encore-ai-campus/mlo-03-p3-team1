@@ -28,12 +28,14 @@ STEPS = {
     "SHIPPING_COMPLETED": ("SHIPPED", 2),
     "DELIVERY_COMPLETED": ("DELIVERED", 3),
 }
+# 관리자가 3D 창고에서 작업을 맡는 시간. 작업할 때마다 다시 늘어난다.
+CLAIM_TIME = timedelta(minutes=2)
 LOT_EVENTS = (CREATED_EVENT, "PICKING_COMPLETED")
 
 
 def create(connection, order_id, warehouse_id, need):
     """결제한 주문의 출고 작업을 만든다. need는 상품 ID → 수량이고, 재고 차감 뒤에 불러야 배정된 LOT를 찾는다."""
-    now = _now()
+    now = utc_now()
     lines = _item_lines(connection, order_id, need)
     shipment = {
         "order_id": order_id, "warehouse_id": warehouse_id, "status": FLOW[0], "now": now,
@@ -58,8 +60,11 @@ def create(connection, order_id, warehouse_id, need):
     return shipment["shipment_id"]
 
 
-def advance(connection, shipment_id, event_type, worker_id, available_workers=None):
-    """다음 작업으로 넘긴다. 이미 처리된 작업을 다시 보내면 아무것도 바꾸지 않고 False를 돌려준다."""
+def advance(connection, shipment_id, event_type, worker_id, available_workers=None, admin_id=None):
+    """다음 작업으로 넘긴다. 이미 처리된 작업을 다시 보내면 아무것도 바꾸지 않고 False를 돌려준다.
+
+    admin_id가 있으면 그 관리자가 맡은 작업만, 없으면(자동 작업자) 아무도 맡지 않은 작업만 처리한다.
+    """
     if event_type not in STEPS:
         raise ConflictException("알 수 없는 출고 작업입니다.", "SHIPMENT_STEP_INVALID")
     order_id = connection.execute(text("SELECT order_id FROM shipments WHERE shipment_id=:sid"),
@@ -77,12 +82,54 @@ def advance(connection, shipment_id, event_type, worker_id, available_workers=No
         return False
     if current != target - 1:
         raise ConflictException("앞 단계의 작업을 먼저 끝내야 합니다.", "SHIPMENT_STEP_INVALID")
-    now = _now()
+    now = utc_now()
+    holder = shipment["claimed_by"] if shipment["claimed_until"] and as_datetime(shipment["claimed_until"]) > now else None
+    if admin_id is None and holder is not None:
+        raise ConflictException("관리자가 처리 중인 출고 작업입니다.", "SHIPMENT_CLAIMED")
+    if admin_id is not None and holder != admin_id:
+        raise ConflictException("맡은 시간이 지났거나 맡지 않은 출고 작업입니다. 다시 맡아 주세요.", "SHIPMENT_NOT_CLAIMED")
     _change_status(connection, shipment_id, status, now)
     connection.execute(text("UPDATE orders SET stage=:stage WHERE order_id=:oid AND stage<:stage"),
                        {"stage": stage, "oid": order_id})
+    if admin_id is not None:
+        # 출고까지 끝나면 놓아 주고, 그전에는 맡은 시간을 늘린다.
+        done = status == "SHIPPED"
+        connection.execute(text("UPDATE shipments SET claimed_by=:admin, claimed_until=:until WHERE shipment_id=:sid"),
+                           {"admin": None if done else admin_id, "until": None if done else now + CLAIM_TIME,
+                            "sid": shipment_id})
     _record(connection, shipment, event_type, now, worker_id=worker_id, available_workers=available_workers)
     return True
+
+
+def claim(connection, warehouse_id, admin_id):
+    """관리자가 이 센터에서 처리할 작업 하나를 맡는다. 이미 맡은 작업이 있으면 시간을 늘린다. 없으면 None."""
+    now = utc_now()
+    values = {"warehouse": warehouse_id, "admin": admin_id, "now": now, "until": now + CLAIM_TIME}
+    own = connection.execute(text("""
+        SELECT shipment_id FROM shipments
+        WHERE status IN ('REQUESTED','PICKING','PICKED','PACKING','PACKED') AND warehouse_id=:warehouse
+          AND claimed_by=:admin AND claimed_until>:now ORDER BY shipment_id LIMIT 1
+    """), values).scalar()
+    if own is not None:
+        extended = connection.execute(text("""
+            UPDATE shipments SET claimed_until=:until
+            WHERE shipment_id=:sid AND claimed_by=:admin AND claimed_until>:now AND status NOT IN ('SHIPPED','DELIVERED','CANCELED')
+        """), {**values, "sid": own}).rowcount
+        if extended:
+            return own
+    # 자동 작업자가 하는 중인 작업은 뺏지 않는다. 피킹 전 대기 시간은 고객의 취소 시간이므로 관리자도 지킨다.
+    values["ready"] = now - timedelta(minutes=settings.minutes(connection)["wait"])
+    free = """status IN ('REQUESTED','PICKED','PACKED') AND (claimed_until IS NULL OR claimed_until<=:now)
+              AND (status<>'REQUESTED' OR status_changed_at<=:ready)"""
+    candidates = connection.execute(text(f"""
+        SELECT shipment_id FROM shipments WHERE warehouse_id=:warehouse AND {free} ORDER BY shipment_id LIMIT 10
+    """), values).scalars().all()
+    for shipment_id in candidates:
+        # 고른 뒤 다른 관리자나 자동 작업자가 먼저 가져갔으면 조건이 맞지 않아 다음 작업으로 넘어간다.
+        if connection.execute(text(f"UPDATE shipments SET claimed_by=:admin, claimed_until=:until WHERE shipment_id=:sid AND {free}"),
+                              {**values, "sid": shipment_id}).rowcount:
+            return shipment_id
+    return None
 
 
 def cancel(connection, order_id):
@@ -100,20 +147,21 @@ def cancel(connection, order_id):
         return False
     if shipment["status"] != FLOW[0]:
         raise ConflictException("상품 준비를 시작해 직접 취소할 수 없어요. 1:1 문의로 알려 주세요.", "SHIPMENT_STARTED")
-    now = _now()
+    now = utc_now()
     _change_status(connection, shipment_id, CANCELED, now)
     _record(connection, shipment, CANCELED_EVENT, now)
     return True
 
 
-def _now():
+def utc_now():
     # MariaDB DATETIME에는 시간대가 없어 UTC 값을 시간대 없이 저장한다.
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def _lock(connection, shipment_id):
     return dict(connection.execute(text("""
-        SELECT shipment_id, order_id, warehouse_id, status, item_count, total_quantity, promised_ship_at
+        SELECT shipment_id, order_id, warehouse_id, status, item_count, total_quantity, promised_ship_at,
+               claimed_by, claimed_until
         FROM shipments WHERE shipment_id=:sid FOR UPDATE
     """), {"sid": shipment_id}).mappings().one())
 
@@ -165,11 +213,13 @@ def _saved_lines(connection, shipment_id):
     """), {"sid": shipment_id}).mappings().all()
 
 
-def _utc_text(value):
+def as_datetime(value):
     # SQLite(테스트)는 시각을 문자열로 돌려준다.
-    if isinstance(value, str):
-        value = datetime.fromisoformat(value)
-    return value.replace(tzinfo=timezone.utc).isoformat(timespec="microseconds")
+    return datetime.fromisoformat(value) if isinstance(value, str) else value
+
+
+def _utc_text(value):
+    return as_datetime(value).replace(tzinfo=timezone.utc).isoformat(timespec="microseconds")
 
 
 def _record(connection, shipment, event_type, now, *, worker_id=None, available_workers=None, lines=None):

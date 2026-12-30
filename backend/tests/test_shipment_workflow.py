@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import text
 
 from common.core.exceptions import ConflictException, NotFoundException
 from common.shipment import settings, workflow
@@ -17,29 +17,8 @@ STEPS = ["PICKING_STARTED", "PICKING_COMPLETED", "PACKING_STARTED", "PACKING_COM
 
 
 @pytest.fixture
-def db(tmp_path):
-    engine = create_engine(f"sqlite:///{tmp_path / 'shipment.db'}")
-
-    @event.listens_for(engine, "before_cursor_execute", retval=True)
-    def adapt_lock_syntax(conn, cursor, statement, parameters, context, executemany):
-        return statement.replace(" FOR UPDATE", ""), parameters
-
-    with engine.begin() as c:
-        for sql in (
-            "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, stage)",
-            "INSERT INTO orders VALUES (7,0),(8,0)",
-            "CREATE TABLE stock_movements (movement_id INTEGER PRIMARY KEY, warehouse_id, product_id, quantity, reason, order_id)",
-            "CREATE TABLE stock_lot_movements (movement_id, product_id, lot_id, quantity)",
-            """CREATE TABLE shipments (shipment_id INTEGER PRIMARY KEY, order_id UNIQUE, warehouse_id, status,
-                   status_changed_at, item_count, total_quantity, promised_ship_at, claimed_by, claimed_until, created_at)""",
-            "CREATE TABLE shipment_items (shipment_id, line_no, product_id, lot_id, quantity, PRIMARY KEY (shipment_id, line_no))",
-            """CREATE TABLE logistics_outbox (id PRIMARY KEY, aggregatetype, aggregateid, type, payload, created_at,
-                   UNIQUE (aggregateid, type))""",
-            "CREATE TABLE logistics_settings (setting_key PRIMARY KEY, setting_value, updated_at, updated_by)",
-        ):
-            c.execute(text(sql))
-    yield engine
-    engine.dispose()
+def db(shipment_db):
+    return shipment_db
 
 
 def rows(engine, sql):
@@ -262,3 +241,88 @@ def test_switch_can_be_changed_again_and_keeps_who_changed_it(db):
         settings.save(c, settings.FLOW_ENABLED, "false", admin_id=4)
         assert settings.flow_enabled(c) is False
     assert rows(db, "SELECT setting_value, updated_by FROM logistics_settings") == [("false", 4)]
+
+
+def claim(engine, admin_id=3, warehouse_id="DC-1"):
+    with engine.begin() as c:
+        return workflow.claim(c, warehouse_id, admin_id)
+
+
+def at(monkeypatch, minutes):
+    """만든 시각부터 minutes분이 지난 것으로 본다."""
+    monkeypatch.setattr(workflow, "utc_now", lambda: START + timedelta(minutes=minutes))
+
+
+START = datetime(2026, 12, 30, 3, 0, 0, 1)
+
+
+def test_claim_waits_until_customer_cancel_time_is_over(db, monkeypatch):
+    at(monkeypatch, 0)
+    shipment_id = create(db)
+    at(monkeypatch, 9)
+    assert claim(db) is None
+    at(monkeypatch, 10)
+    assert claim(db) == shipment_id
+
+
+def test_claimed_shipment_is_handled_only_by_that_admin(db, monkeypatch):
+    at(monkeypatch, 0)
+    shipment_id = create(db)
+    at(monkeypatch, 10)
+    assert claim(db, admin_id=3) == shipment_id
+    assert claim(db, admin_id=4) is None
+    for values in ({}, {"admin_id": 4}):
+        with pytest.raises(ConflictException) as error:
+            advance(db, shipment_id, "PICKING_STARTED", **values)
+        assert error.value.code == ("SHIPMENT_NOT_CLAIMED" if values else "SHIPMENT_CLAIMED")
+    assert advance(db, shipment_id, "PICKING_STARTED", admin_id=3) is True
+
+
+def test_claim_is_extended_by_work_and_by_claiming_again(db, monkeypatch):
+    at(monkeypatch, 0)
+    shipment_id = create(db)
+    at(monkeypatch, 10)
+    claim(db)
+    at(monkeypatch, 11)
+    advance(db, shipment_id, "PICKING_STARTED", admin_id=3)      # 13분까지
+    at(monkeypatch, 12.5)
+    assert claim(db) == shipment_id                              # 14.5분까지
+    at(monkeypatch, 14)
+    assert advance(db, shipment_id, "PICKING_COMPLETED", admin_id=3) is True
+
+
+def test_expired_claim_goes_back_to_auto_worker(db, monkeypatch):
+    at(monkeypatch, 0)
+    shipment_id = create(db)
+    at(monkeypatch, 10)
+    claim(db)
+    advance(db, shipment_id, "PICKING_STARTED", admin_id=3)
+    at(monkeypatch, 12.1)
+    with pytest.raises(ConflictException) as error:
+        advance(db, shipment_id, "PICKING_COMPLETED", admin_id=3)
+    assert error.value.code == "SHIPMENT_NOT_CLAIMED"
+    assert advance(db, shipment_id, "PICKING_COMPLETED") is True
+
+
+def test_repeated_admin_request_succeeds_even_after_claim_ended(db, monkeypatch):
+    at(monkeypatch, 0)
+    shipment_id = create(db)
+    at(monkeypatch, 10)
+    claim(db)
+    for step in STEPS[:5]:
+        assert advance(db, shipment_id, step, admin_id=3) is True
+    assert rows(db, "SELECT status, claimed_by, claimed_until FROM shipments") == [("SHIPPED", None, None)]
+    assert advance(db, shipment_id, "SHIPPING_COMPLETED", admin_id=3) is False
+
+
+def test_customer_can_cancel_claimed_shipment_before_picking(db, monkeypatch):
+    at(monkeypatch, 0)
+    shipment_id = create(db)
+    at(monkeypatch, 10)
+    claim(db)
+    with db.begin() as c:
+        assert workflow.cancel(c, 7) is True
+    with pytest.raises(ConflictException) as error:
+        advance(db, shipment_id, "PICKING_STARTED", admin_id=3)
+    assert error.value.code == "SHIPMENT_CANCELED"
+    assert claim(db) is None

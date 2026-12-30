@@ -428,6 +428,18 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | POST | `/transfers` | 물류센터 → 다른 거점 이동 (상품 총재고 유지, 재고 부족 409) | `from_warehouse_id`, `to_warehouse_id`, `items` |
 | GET | `/movements` | 재고 이동 이력, 최근순 (`transfer_id` 포함) | `warehouse_id`, `product_id`, `reason`, `order_id`, `limit`, `offset` (모두 선택) |
 
+**관리자 · 출고 작업 — `/api/v1/admin/shipments`**
+
+변경 API는 작업한 관리자를 남기므로 관리자 로그인이 필요합니다(공용 토큰은 401). 아직 연결된 화면은 없습니다. [작업 규칙과 스위치](backend/README.md#출고-작업-피킹포장출고)를 참고하세요.
+
+| 메서드 | 경로 | 설명 | 주요 요청 |
+| --- | --- | --- | --- |
+| GET | `(기본 경로)` | 출고 작업 목록, 상품별 LOT 포함 (상태를 지정하지 않으면 출고 전 작업) | `warehouse_id`, `status`, `limit`, `offset` (모두 선택) |
+| POST | `/claim` | 이 센터에서 처리할 작업 하나를 2분 동안 맡기. 다시 호출하면 연장, 없으면 `null` | `warehouse_id` |
+| POST | `/{shipment_id}/events` | 맡은 작업의 다음 단계 기록 (같은 요청 반복은 `changed: false`, 순서가 틀리거나 맡지 않았으면 409) | `event_type`(`PICKING_STARTED`~`SHIPPING_COMPLETED`) |
+| GET | `/settings` | 스위치, 마지막 변경, 자동 작업자 동작 여부, 단계별 작업 시간 | - |
+| PUT | `/settings` | 스위치 켜기·끄기 (자동 작업자가 멈춰 있으면 켜기 409) | `enabled` |
+
 **관리자 · 물류 네트워크 — `/api/v1/admin/logistics-network`**
 
 | 메서드 | 경로 | 설명 | 주요 요청 |
