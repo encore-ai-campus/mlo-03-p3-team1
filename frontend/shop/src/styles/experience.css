@@ -176,3 +176,8 @@
 }
 .shop .productAccordion[open]>summary::after{transform:rotate(225deg)}
 .shop .productAccordion>.boardHead{justify-content:flex-end;margin-bottom:8px}
+.shop .deliveryChoices{margin:20px 0;padding:18px;background:#f4f8f5;border:1px solid #d6e4db;border-radius:14px}
+.shop .deliveryChoices h3{margin:0 0 8px}.shop .deliveryChoices h4{margin:18px 0 8px;font-size:14px}.shop .deliveryChoices p{font-size:13px;color:#52685a;line-height:1.6}
+.shop .deliveryCard{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-top:1px solid #dae5dd}.shop .deliveryCard strong{font-size:14px}.shop .deliveryCard small{display:block;color:#52685a;font-size:12px;line-height:1.6;margin-top:4px}.shop .deliveryCard button{flex-shrink:0;font-size:12px}
+.shop .saveDelivery{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:14px 0 20px}.shop .saveDelivery label{display:flex;align-items:center;gap:8px;font-size:13px}.shop .saveDelivery input{width:17px;height:17px;accent-color:#146946}
+@media(max-width:620px){.shop .saveDelivery{align-items:flex-start;flex-direction:column}.shop .deliveryCard{align-items:flex-start}}

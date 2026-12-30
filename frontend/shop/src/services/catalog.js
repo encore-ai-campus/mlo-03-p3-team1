@@ -1,5 +1,6 @@
 import { reactive, ref } from 'vue'
 import { storeDisplayName, storeLocation } from './store_stock.js'
+import { shopBanners } from './banner_catalog.js'
 
 export const storeRegions = ['서울', '인천', '경기', '강원', '충청', '전라', '경상', '제주']
 
@@ -143,11 +144,8 @@ export function closestStores({lat, lon}, branches, getStock = () => null) {
 export const pausedMenus = new Set(['랭킹', '신상품', '세일', '뷰티 추천'])
 
 // 홈 배너. 마지막 값이 닫힌 메뉴(세일)인 배너는 그 메뉴를 다시 열 때까지 보이지 않는다.
-export const campaigns = [
-  ['pink','엄니도영 PICK','뷰티 베스트전','오늘의 세일','할인 중인 상품을 한눈에','세일'],
-  ['water','SKIN CARE','피부에 차오르는','깊은 수분감','나에게 맞는 보습 아이템 찾기','보습'],
-  ['gloss','MAKE UP','입술 위에 더하는','맑은 빛','촉촉하게 빛나는 립 컬러','립'],
-].filter(campaign => !pausedMenus.has(campaign[5]))
+export const campaigns = shopBanners.map(banner => [banner.style, banner.kicker, banner.heading,
+  banner.name, banner.description, banner.id])
 export const products = []
 export const categories = []
 export const byId = Object.create(null)
@@ -161,6 +159,8 @@ const productImageUrl = /^https:\/\/(www\.omni\.o-r\.kr\/product-images|image\.o
 export function productDisplay(p) {
   const backgroundImage = p.image && productImageUrl.test(p.image) ? 'url("' + encodeURI(p.image) + '")' : 'none'
   return {
+    name: p.name?.replaceAll('올리브영', '엄니도영'),
+    brand: p.brand?.replaceAll('올리브영', '엄니도영'),
     sale: p.list ? Math.max(0, Math.round(100*(1-p.price/p.list))) : 0,
     photo:{backgroundImage,backgroundSize:'contain',backgroundPosition:'center',backgroundRepeat:'no-repeat'},
   }

@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 
 // transform: 응답 항목을 화면에서 쓸 값으로 바꾼다(예: 상품 정보 → 화면용 상품 객체).
-export function useSearch(path, criteria, delay = 0, transform = items => items) {
+export function useSearch(path, criteria, delay = 0, transform = items => items, onSuccess = () => {}) {
   const results = shallowRef([])
   const pending = ref(false)
   const failed = ref(false)
@@ -20,7 +20,7 @@ export function useSearch(path, criteria, delay = 0, transform = items => items)
     const controller = new AbortController()
     let page = 1
     let running = false
-    fetchPage = async () => {
+    fetchPage = async (action = 'initial') => {
       if (running) return
       running = true
       pending.value = true
@@ -39,6 +39,8 @@ export function useSearch(path, criteria, delay = 0, transform = items => items)
         if (!controller.signal.aborted) {
           results.value = [...results.value, ...transform(items)]
           total.value = Array.isArray(data) ? data.length : data.total
+          // The response was applied; aborted and failed searches produce no success event.
+          try { onSuccess({ params, page, total: total.value, action }) } catch {}
           page++
         }
       } catch {
@@ -58,7 +60,7 @@ export function useSearch(path, criteria, delay = 0, transform = items => items)
 
   return {
     results, total, pending, failed, hasMore,
-    loadMore: () => !pending.value && hasMore.value && fetchPage?.(),
-    retry: () => failed.value && fetchPage?.(),
+    loadMore: () => !pending.value && hasMore.value && fetchPage?.('load_more'),
+    retry: () => failed.value && fetchPage?.('retry'),
   }
 }

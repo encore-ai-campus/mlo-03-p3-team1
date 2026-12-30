@@ -470,6 +470,7 @@ HAProxy에 연결하기 전에 문제가 있으면 `sudo systemctl disable --now
 | 주소 (`/api/v1/user/auth/` 생략) | 처리 |
 | --- | --- |
 | `signup`, `login`, `session`, `logout`, `withdraw`, `preferences`, `profile`, `password` | `user-server` (8002) |
+| `behavior` (회원·비회원 고객 행동 수집) | `user-server` (8002). 사용자 두 서버 배포·API 확인 후 Jenkins가 정확한 경로만 추가 |
 | `/api/v1/admin/auth/`의 `login`, `session`, `logout` | `user-server` (8002) |
 | `review`, `inquiry` | `product-server` (8003) |
 | `checkout`, `direct-checkout`, `claim`, `orders/search` | `order-server` (8004) |
@@ -479,6 +480,7 @@ HAProxy에 연결하기 전에 문제가 있으면 `sudo systemctl disable --now
 ```haproxy
     acl is_user path /api/v1/user/auth/signup /api/v1/user/auth/login /api/v1/user/auth/session /api/v1/user/auth/logout /api/v1/user/auth/withdraw /api/v1/user/auth/preferences /api/v1/user/auth/profile /api/v1/user/auth/password
     acl is_user path /api/v1/admin/auth/login /api/v1/admin/auth/session /api/v1/admin/auth/logout
+    acl is_user path /api/v1/user/auth/behavior /api/v1/user/auth/delivery-addresses
     use_backend user-server if is_user
 
 backend user-server

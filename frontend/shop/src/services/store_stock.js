@@ -2,10 +2,18 @@ import { ref, watch } from 'vue'
 
 const regions = {2: '강원', 3: '전라', 4: '경상', 5: '충청', 6: '제주'}
 
+export function locationErrorMessage(error) {
+  if (error?.code === 1) return '위치 권한이 꺼져 있어요. 주소창의 사이트 설정에서 위치를 허용하거나 지역과 매장을 직접 선택해 주세요.'
+  if (error?.code === 2) return '기기에서 현재 위치를 받지 못했어요. 네트워크와 기기의 위치 설정을 확인하거나 지역과 매장을 직접 선택해 주세요.'
+  if (error?.code === 3) return '위치 확인 시간이 초과됐어요. 위치 권한을 확인한 뒤 다시 시도하거나 지역과 매장을 직접 선택해 주세요.'
+  return '현재 위치를 확인하지 못했어요. 지역과 매장을 직접 선택해 주세요.'
+}
+
 export function storeDisplayName({name, address}) {
   const suffix = name.match(/ · (\d+(?:-\d+)?)$/)
   const buildingNumber = address?.trim().split(/\s+/).at(-1)
-  return suffix && suffix[1] === buildingNumber ? name.slice(0, suffix.index) : name
+  const display = suffix && suffix[1] === buildingNumber ? name.slice(0, suffix.index) : name
+  return display.replaceAll('올리브영', '엄니도영').replace(/(엄니도영\s*){2,}/g, '엄니도영 ')
 }
 
 export function storeLocation({region_id, address}) {

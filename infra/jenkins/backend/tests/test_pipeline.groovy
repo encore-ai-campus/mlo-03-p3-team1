@@ -129,9 +129,11 @@ assert result.trace == ["deploy blue omni_inventory/incoming/${release}", "deplo
     assert result.commands[0].contains("SERVICE_NAME='omni_${job}' APP_PORT='${port}' APP_MODULE='services.${job}.main:app' bash")
     result = simulate(job: job, labels: labels, haproxy: 'green backup')
     assert result.failure == null
-    assert result.trace == ["standby-off ${job} ${job}-server ${port}", "deploy blue omni_${job}/incoming/${release}",
+    def expectedTrace = ["standby-off ${job} ${job}-server ${port}", "deploy blue omni_${job}/incoming/${release}",
                             "switch 192.168.0.127 ${job} ${job}-server ${port}", "deploy green omni_${job}/incoming/${release}",
                             "standby-on ${job} ${job}-server ${port}"]*.toString()
+    if (job == 'user') expectedTrace += ['ensure-behavior-route user user-server 8002']
+    assert result.trace == expectedTrace
     result = simulate(job: job, labels: both, haproxy: 'none none')
     assert result.failure == null && result.trace.isEmpty()
 }

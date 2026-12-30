@@ -256,14 +256,16 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 공통 (최초 진입) | `/` | `StoreFront`, `BeautyShop` | `GET /products`, `GET /auth/session` |
 | 공통 (헤더 로그아웃) | - | `BeautyShop` | `POST /auth/logout` |
 | 공통 (찜·장바구니 변경) | - | `BeautyShop` | 로그인 시 `POST /auth/preferences`, 비로그인 시 브라우저에 저장 |
-| 홈 | `/` | `BeautyShop` | 공통 API만 사용 |
+| 공통 (고객 행동 수집) | - | `BeautyShop` | 검색·카테고리·상세 표시, 장바구니 저장·주문 성공 후 `POST /auth/behavior`; 배너 ID·실제 이름과 유입 경로 기록. Kafka 발행은 후속 작업 |
+| 홈 | `/` | `BeautyShop`, `StorePrompt` | 현재 관심 매장 확인·변경·가까운 매장 찾기 강조. 회원 확인은 `POST /auth/profile`, 비회원은 브라우저 저장. 확인 전 기본 매장은 고객 지역으로 기록하지 않음 |
+| 홈 기획전 배너·선정 상품 | `/?banner={배너 ID}` | `BeautyShop` | 배너 클릭 후 `POST /auth/behavior`; 실제 상품명·카테고리·재고로 자동 선정, `GET /products/stock`으로 재고 갱신. 별도 테마 메뉴·버튼 없음 |
 | 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 메인 상품 검색어 입력 시 `GET /search/storefront/products` |
 | 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products`로 카탈로그를 조회하고 `GET /products/{pid}/stats`의 `detail_image_urls`와 `disclosure`로 상세 이미지와 등록된 고시를 표시한다. 리뷰·공개 Q&A는 각각 `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`로, 매장 재고는 `GET /store-stock/stores/{store_code}`로 조회한다. 고시·리뷰·공개 Q&A 목록 위 안내 문구와 예시 질문의 제목 접두어·작성자 표시는 생략한다. 리뷰 작성 권한은 주문 내역과 `GET /auth/session`으로 확인한다. |
 | 브랜드관, 최근 본 상품 | `/?page={화면명}` | `BeautyShop` | 공통 API만 사용 |
 | 랭킹, 신상품, 세일, 뷰티 추천 | - | `BeautyShop` | 임시 비활성화 (`catalog.js`의 `pausedMenus`) |
 | 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products` |
 | 장바구니 | `/?page=장바구니` | `BeautyShop` | `GET /products/stock`, 로그인 후 수량 변경 시 `POST /auth/preferences` |
-| 주문서 | `/?page=주문서` | `BeautyShop` | `GET /products/stock`, 장바구니 주문 `POST /auth/checkout`, 바로 구매 `POST /auth/direct-checkout` |
+| 주문서 | `/?page=주문서` | `BeautyShop` | `GET /products/stock`, `GET /auth/delivery-addresses`로 최근 본인 주문 배송지 사용하기, 저장된 배송지 선택·추가와 다음에도 사용하기는 `POST /auth/preferences`; 장바구니 주문 `POST /auth/checkout`, 바로 구매 `POST /auth/direct-checkout` |
 | 주문 완료 | `/?page=주문 완료` | `BeautyShop` | 공통 API만 사용 |
 | 회원가입 | `/?page=회원가입` | `SignupForm` | 영문·특수문자 포함 8~128자 비밀번호 확인 후 `POST /auth/signup` |
 | 로그인 | `/?page=로그인` | `MyPage` | `POST /auth/login`, 비회원 찜·장바구니가 있으면 `POST /auth/preferences`; 신규 비밀번호 규칙 안내, 기존 계정 로그인 허용 |
@@ -339,10 +341,12 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | POST | `/auth/signup` | | 회원가입 (201) | `email`, `password`(영문·특수문자 포함 8~128자) | `null` |
 | POST | `/auth/login` | | 로그인, 세션 쿠키 발급 (8시간) | `email`, `password` | 회원 정보 |
 | GET | `/auth/session` | | 현재 로그인 회원 조회 | - | 회원 정보 (비로그인은 `null`) |
+| GET | `/auth/delivery-addresses` | 🔒 | 본인의 최근 주문 배송지 조회 (8002, 8000 통합 앱에도 포함) | 세션 쿠키 | 최근 주문 20건에서 중복을 제외한 주소 최대 3건; 비로그인 401, private/no-store |
 | GET | `/auth/orders/search` | 🔒 | 내 주문 검색 | `start`, `end`, `keyword`, `status`, `claims`, `page`, `page_size` | `items`, `total`, `page`, `page_size` |
 | POST | `/auth/logout` | | 로그아웃, 쿠키 삭제 | - | `null` |
 | POST | `/auth/withdraw` | 🔒 | 회원탈퇴 | `password` | `null` |
 | POST | `/auth/preferences` | 🔒 | 이름·찜·장바구니·배송지·관심 매장·재입고 알림 저장 (매장 ID는 DB 매장 `ST-…`, 없는 매장은 400, 기본 매장은 빠져 있어도 관심 매장에 유지) | `name`, `cart`, `likes`, `favorites`, `alerts`, `addresses` | `revision` |
+| POST | `/auth/behavior` | | 회원·비회원 행동 수집 (8002, 통합 앱 8000에도 포함). `X-Omni-Request: 1` 필수 | `events`(1~20건): 이벤트·익명/세션 ID, UTC 시각, 유입 경로, 배너 ID·이름 또는 행동별 필드 | 202, `accepted_event_ids`, `stage: application_log`, `kafka_published: false`; 원본 DB·LOT 변경 없음 |
 | POST | `/auth/profile` | 🔒 | 회원정보 수정 (`preferred_store_id`는 DB 매장 `ST-…`) | `name`, `age`, `gender`, `preferred_store_id` | 회원 정보 |
 | POST | `/auth/password` | 🔒 | 비밀번호 변경 후 전체 로그아웃 | `current`, `new_password`(영문·특수문자 포함 8~128자) | `null` |
 | POST | `/auth/checkout` | 🔒 | 장바구니 주문 (배송지 권역 물류센터 한 곳에서 출고, 보낼 센터가 없으면 409) | `address`, `amount`, `method` | 회원 정보 |
