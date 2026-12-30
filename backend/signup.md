@@ -17,6 +17,8 @@ DB 담당자 검토 후 신규 테이블이 필요할 때만 sql/modules/users.s
 GET session은 로그인 정보와 회원 데이터를 반환합니다. 비회원이면 data가 null입니다.
 signup 이외의 POST에는 X-Omni-Request 헤더에 1을 넣습니다. 쿠키는 HTTPS 전용이고 8시간 유효합니다.
 logout은 현재 세션을 끝냅니다. withdraw는 현재 비밀번호를 확인하고 계정과 연결된 내역을 모두 삭제합니다.
+배송이 끝나지 않은 주문이나 처리 중(신청)인 반품·교환이 있으면 409(ORDER_IN_PROGRESS)로 거절하고 아무것도 지우지 않습니다.
+취소가 완료된 주문은 배송 단계가 낮아도 끝난 주문으로 봅니다.
 결제 연동 전 주문 접수용입니다. 실거래 도입 전에 거래 기록 보존과 회원탈퇴 정책을 별도 검토합니다.
 
 preferences, checkout, inquiry, claim, review는 세션 회원만 처리합니다. user_id와 revision은
