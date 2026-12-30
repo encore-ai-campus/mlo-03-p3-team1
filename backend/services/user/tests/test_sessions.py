@@ -1,5 +1,5 @@
 # 로그인 쿠키와 저장된 세션 해시가 맞는지, 로그아웃과 비밀번호 변경이 알맞은 세션만 끝내는지,
-# 로그인 응답과 세션 조회의 주문 단계가 같은지 검사합니다.
+# 로그인 응답과 세션 조회의 주문 단계가 같은지, 끝나지 않은 주문이 있으면 탈퇴를 거절하는지 검사합니다.
 from datetime import datetime, timedelta
 from hashlib import sha256
 
@@ -54,7 +54,8 @@ def engine(monkeypatch):
     @event.listens_for(engine, "before_cursor_execute", retval=True)
     def translate_mariadb_syntax(conn, cursor, statement, parameters, context, executemany):
         return (statement.replace("UPDATE orders o SET o.stage", "UPDATE orders AS o SET stage")
-                .replace("TIMESTAMPDIFF(SECOND, ", "SECONDS_BETWEEN("), parameters)
+                .replace("TIMESTAMPDIFF(SECOND, ", "SECONDS_BETWEEN(")
+                .replace(" FOR UPDATE", ""), parameters)  # SQLite에는 행 잠금이 없다.
 
     with engine.begin() as conn:
         for table in TABLES.strip().splitlines():
@@ -202,3 +203,38 @@ def test_session_orders_can_be_cancelled_only_before_picking(engine):
         conn.execute(text("INSERT INTO shipments(order_id, status) VALUES (2, 'REQUESTED'), (3, 'PICKING')"))
     orders = login().get(AUTH + "session").json()["data"]["orders"]
     assert {order["id"]: order["cancellable"] for order in orders} == {1: True, 2: True, 3: False}
+
+
+@pytest.mark.parametrize("stage, claim, allowed", [
+    (0, None, False), (1, None, False), (2, None, False), (3, None, True),
+    (0, ("취소", "완료"), True), (1, ("취소", "완료"), True),
+    (3, ("반품", "신청"), False), (3, ("교환", "신청"), False),
+    (3, ("반품", "완료"), True), (3, ("교환", "거절"), True),
+])
+def test_withdraw_is_refused_while_an_order_is_unfinished(engine, stage, claim, allowed):
+    # 끝난 주문(1)이 함께 있어도 끝나지 않은 주문(2)을 찾아야 한다.
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO orders VALUES (5, 1, :now, 3, 1000), (5, 2, :now, :stage, 1000)"),
+                     {"now": str(NOW), "stage": stage})
+        if claim:
+            conn.execute(text("INSERT INTO order_claims VALUES (5, 2, :kind, :status)"),
+                         {"kind": claim[0], "status": claim[1]})
+    client = login()
+    response = client.post(AUTH + "withdraw", json={"password": PASSWORD})
+    with engine.connect() as conn:
+        users = conn.execute(text("SELECT COUNT(*) FROM users")).scalar()
+    if allowed:
+        assert (response.status_code, users) == (200, 0)
+        return
+    error = response.json()["error"]
+    assert (response.status_code, error["code"], users) == (409, "ORDER_IN_PROGRESS", 1)
+    assert "탈퇴할 수 없어요" in error["message"]
+    # 거절하면 로그인 상태도 그대로다.
+    assert "set-cookie" not in response.headers
+    assert client.get(AUTH + "session").json()["data"]["user_id"] == 5
+
+
+def test_other_members_orders_do_not_block_withdrawal(engine):
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO orders VALUES (6, 1, :now, 0, 1000)"), {"now": str(NOW)})
+    assert login().post(AUTH + "withdraw", json={"password": PASSWORD}).status_code == 200

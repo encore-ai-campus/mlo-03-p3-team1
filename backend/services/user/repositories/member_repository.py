@@ -1,7 +1,8 @@
 # 회원 계정과 저장 정보를 바꾸는 SQL입니다. 첫 인자는 common.member.repository.Members입니다.
 from sqlalchemy import bindparam, text
 
-from common.core.exceptions import InvalidRequestException
+from common.core.exceptions import ConflictException, InvalidRequestException
+from common.order_progress import FINAL_STAGE
 from common.stock.queries import STORE_TYPE
 
 
@@ -27,6 +28,16 @@ def end(member, token):
 
 
 def withdraw(member):
+    # 회원을 지우면 주문·결제·클레임도 함께 지워지므로, 끝나지 않은 주문이 있으면 거절한다.
+    # 결제도 회원 행을 먼저 잠근다. 같은 행을 잠근 뒤 주문을 잠금 읽기로 확인해야 동시에 들어온 주문을 놓치지 않는다.
+    member.run("SELECT user_id FROM users WHERE user_id=:uid FOR UPDATE")
+    if member.run("""
+        SELECT o.order_id FROM orders o LEFT JOIN order_claims c USING(user_id,order_id)
+        WHERE o.user_id=:uid AND (c.status='신청' OR (c.claim_type IS NULL AND o.stage<:final))
+        LIMIT 1 FOR UPDATE
+    """, final=FINAL_STAGE).first():
+        raise ConflictException("배송이 끝나지 않았거나 반품·교환을 처리 중인 주문이 있어 탈퇴할 수 없어요. "
+                                "처리가 끝난 뒤 다시 시도해 주세요.", "ORDER_IN_PROGRESS")
     member.run("DELETE FROM users WHERE user_id=:uid")
 
 

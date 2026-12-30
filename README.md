@@ -283,7 +283,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 회원정보 수정 | `/?page=회원정보 수정` | `ProfileEditor` | `POST /auth/profile`, `POST /auth/password` |
 | 1:1 문의내역, 상품 Q&A 내역 | `/?page={화면명}` | `MyPage` | `POST /auth/inquiry`, 상품 Q&A의 상품 검색 시 `GET /search/products` |
 | 개인정보 이용·제공 내역 | `/?page=개인정보 이용·제공 내역` | `MyPage` | `GET /auth/session` |
-| 회원탈퇴 | `/?page=회원탈퇴` | `MyPage` | `POST /auth/withdraw` |
+| 회원탈퇴 | `/?page=회원탈퇴` | `MyPage` | `POST /auth/withdraw`; 끝나지 않은 주문이 있으면 탈퇴하지 않고 이유 표시 |
 | 고객센터 | `/?page=고객센터` | `MyPage` | `GET /search/faq` |
 
 **관리자·기타** — 독립 진입점 `frontend/admin/src/main.js`, 라우터 `frontend/admin/src/router/index.js`. 분석 화면은 아직 시뮬레이션 데이터를 사용합니다. (`frontend/admin/src/`)
@@ -356,7 +356,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | GET | `/auth/delivery-addresses` | 🔒 | 본인의 최근 주문 배송지 조회 (8002, 8000 통합 앱에도 포함) | 세션 쿠키 | 최근 주문 20건에서 중복을 제외한 주소 최대 3건; 비로그인 401, private/no-store |
 | GET | `/auth/orders/search` | 🔒 | 내 주문 검색 | `start`, `end`, `keyword`, `status`, `claims`, `page`, `page_size` | `items`(직접 취소 가능 여부 `cancellable` 포함), `total`, `page`, `page_size` |
 | POST | `/auth/logout` | | 로그아웃, 쿠키 삭제 | - | `null` |
-| POST | `/auth/withdraw` | 🔒 | 회원탈퇴 | `password` | `null` |
+| POST | `/auth/withdraw` | 🔒 | 회원탈퇴 (배송이 끝나지 않았거나 반품·교환을 처리 중인 주문이 있으면 409 `ORDER_IN_PROGRESS`) | `password` | `null` |
 | POST | `/auth/preferences` | 🔒 | 이름·찜·장바구니·배송지·관심 매장·재입고 알림 저장 (매장 ID는 DB 매장 `ST-…`, 없는 매장은 400, 기본 매장은 빠져 있어도 관심 매장에 유지) | `name`, `cart`, `likes`, `favorites`, `alerts`, `addresses` | `revision` |
 | POST | `/auth/behavior` | | 회원·비회원 행동 수집 (8002, 통합 앱 8000에도 포함). `X-Omni-Request: 1` 필수 | `events`(1~20건): 이벤트·익명/세션 ID, UTC 시각, 유입 경로, 배너 ID·이름 또는 행동별 필드 | Kafka ack 후 202, `accepted_event_ids`, `stage: kafka`, `kafka_published: true`, `records`(topic/key/partition/offset); 장애 시 503, DB·LOT 변경 없음 |
 | POST | `/auth/profile` | 🔒 | 회원정보 수정 (`preferred_store_id`는 DB 매장 `ST-…`) | `name`, `age`, `gender`, `preferred_store_id` | 회원 정보 |

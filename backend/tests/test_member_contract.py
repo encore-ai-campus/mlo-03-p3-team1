@@ -122,6 +122,16 @@ def test_withdraw_does_not_need_revision():
     assert "Max-Age=0" in response.headers["set-cookie"]
 
 
+def test_withdraw_locks_member_before_checking_orders():
+    # 결제는 회원 행을 먼저 잠근다. 같은 행을 잠근 뒤 주문을 최신 값으로 읽어야 동시에 들어온 주문이 지워지지 않는다.
+    _, connection = post("withdraw", {"password": PASSWORD})
+    member, order, delete = (next(i for i, sql in enumerate(connection.calls) if part(sql)) for part in (
+        lambda sql: "FROM users" in sql and sql.endswith("FOR UPDATE"),
+        lambda sql: "FROM orders o LEFT JOIN order_claims" in sql and sql.endswith("FOR UPDATE"),
+        lambda sql: sql.startswith("DELETE FROM users")))
+    assert member < order < delete
+
+
 def test_wrong_password_keeps_account_and_cookie():
     response, connection = post("withdraw", {"password": "wrong password 1234"})
     assert response.status_code == 401

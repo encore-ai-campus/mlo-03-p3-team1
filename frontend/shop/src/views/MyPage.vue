@@ -252,6 +252,7 @@ function favorite(i) {
       </template>
       <form v-else-if="page==='회원탈퇴'" @submit.prevent="$emit('withdraw',password);password=''">
         <p>탈퇴하면 계정과 회원 데이터가 삭제되며 복구할 수 없습니다.</p>
+        <p>배송이 끝나지 않았거나 반품·교환을 처리 중인 주문이 있으면 탈퇴할 수 없습니다.</p>
         <label>현재 비밀번호<input type="password" autocomplete="current-password" required v-model="password"></label>
         <label><input type="checkbox" v-model="confirmed" required> 데이터 삭제에 동의합니다.</label>
         <button class="primary" :disabled="!confirmed||busy">회원탈퇴</button>

@@ -193,6 +193,7 @@ LOT 추적이 켜져 있거나 주문에 LOT 이력이 있으면 상품별 주�
 
 - 시간 경과와 관리자의 수동 변경으로 출고 작업이 있는 주문의 단계가 올라갑니다.
 - 피킹·포장 중인 주문도 고객이 취소할 수 있습니다. 환불과 재고 복구는 되지만 출고 작업은 남아 **물건이 나갈 수 있습니다.**
+- 배송이 끝나지 않은 주문이 있어도 회원이 탈퇴할 수 있습니다. 주문과 결제 기록은 지워지고 **원래 주문이 없는 출고 작업만 남습니다.**
 
 먼저 스위치를 끄고 [끄기와 장애 복구](#끄기와-장애-복구)의 미완료 작업 조회가 0행이 된 뒤에 되돌립니다. 기다릴 수 없을 때만 아래 긴급 절차를 따릅니다.
 
@@ -204,15 +205,15 @@ LOT 추적이 켜져 있거나 주문에 LOT 이력이 있으면 상품별 주�
 
 1. 스위치를 꺼 새 출고 작업이 생기지 않게 합니다.
 2. 두 서버의 [자동 작업자를 멈추고](../infra/shipment_worker/README.md#운영) 센터에 출고 작업 중지를 알립니다.
-3. HAProxy에서 고객의 취소·반품·교환 신청과 관리자의 단계 변경을 점검 상태로 바꿉니다. 이전 버전은 출고 작업이 있는 주문만 골라 막을 수 없으므로 **모든 주문에 적용됩니다.** 아래 규칙을 API를 받는 `frontend`의 `use_backend`보다 위에 넣습니다.
+3. HAProxy에서 고객의 취소·반품·교환 신청, 회원 탈퇴, 관리자의 단계 변경을 점검 상태로 바꿉니다. 이전 버전은 출고 작업이 있는 주문만 골라 막을 수 없으므로 **모든 주문과 회원에 적용됩니다.** 아래 규칙을 API를 받는 `frontend`의 `use_backend`보다 위에 넣습니다.
 
    ```haproxy
-       acl is_order_change path /api/v1/user/auth/claim
+       acl is_order_change path /api/v1/user/auth/claim /api/v1/user/auth/withdraw
        acl is_order_change path_reg ^/api/v1/admin/orders/[0-9]+/stage$
-       http-request deny deny_status 503 content-type application/json string '{"error":{"code":"MAINTENANCE","message":"점검 중이라 주문을 변경할 수 없어요. 잠시 후 다시 시도해 주세요."}}' if is_order_change
+       http-request deny deny_status 503 content-type application/json string '{"error":{"code":"MAINTENANCE","message":"점검 중이라 처리할 수 없어요. 잠시 후 다시 시도해 주세요."}}' if is_order_change
    ```
 
-   `haproxy.cfg`를 백업한 뒤 `sudo haproxy -c -f /etc/haproxy/haproxy.cfg`를 통과하면 `sudo systemctl reload haproxy`를 실행합니다. 두 주소가 모두 503인지 확인하고, 하나라도 아니면 되돌리지 않습니다.
+   `haproxy.cfg`를 백업한 뒤 `sudo haproxy -c -f /etc/haproxy/haproxy.cfg`를 통과하면 `sudo systemctl reload haproxy`를 실행합니다. 세 주소(`claim`, `withdraw`, `stage`)가 모두 503인지 확인하고, 하나라도 아니면 되돌리지 않습니다.
 4. 이미 처리 중이던 요청이 끝난 뒤 미완료 작업 조회로 남은 작업을 저장해 둡니다. 센터에서 작업마다 실제로 어디까지 진행했는지 확인합니다. 이벤트 누락 조회와 주문·출고 불일치 조회도 실행해 되돌리기 전부터 있던 불일치를 구분합니다.
 5. 되돌릴 버전의 8000·8002·8003·8004에 `ORDER_STAGE_INTERVAL_SECONDS=0`을 설정해 자동 진행을 멈춥니다. 이 동안에는 출고 작업이 없는 주문의 단계도 멈춥니다.
 
@@ -235,8 +236,17 @@ LOT 추적이 켜져 있거나 주문에 LOT 이력이 있으면 상품별 주�
                  GROUP BY m.warehouse_id, m.product_id HAVING SUM(m.quantity)<>0);
    ```
 
-9. 불일치는 실제 물류 상태를 확인해 담당자가 승인한 값으로 고칩니다. 취소됐는데 출고 작업이 남은 주문은 물건이 나가지 않게 먼저 분리합니다. 고친 주문과 이유를 기록합니다. 피킹 이후에 취소로 고친 작업은 이벤트 수가 달라 이벤트 누락 조회에 계속 나오므로 기록과 대조합니다.
-10. 기록으로 설명되지 않는 불일치가 없으면 3번의 HAProxy 규칙을 빼고, 자동 진행 간격을 되돌리고, 자동 작업자와 센터 작업을 다시 시작합니다. 스위치는 [켜기 전 확인](#켜기-전-확인)을 다시 거쳐 마지막에 켭니다.
+   탈퇴로 원래 주문이 지워진 작업은 위 조회에 나오지 않으므로 따로 확인합니다.
+
+   ```sql
+   -- 원래 주문이 없는 미완료 출고 작업
+   SELECT s.shipment_id, s.order_id, s.warehouse_id, s.status
+   FROM shipments s LEFT JOIN orders o ON o.order_id=s.order_id
+   WHERE o.order_id IS NULL AND s.status NOT IN ('DELIVERED', 'CANCELED');
+   ```
+
+9. 불일치는 실제 물류 상태를 확인해 담당자가 승인한 값으로 고칩니다. 취소됐는데 출고 작업이 남은 주문과 원래 주문이 없는 작업은 물건이 나가지 않게 먼저 분리합니다. 고친 주문과 이유를 기록합니다. 피킹 이후에 취소로 고친 작업은 이벤트 수가 달라 이벤트 누락 조회에 계속 나오므로 기록과 대조합니다.
+10. 기록으로 설명되지 않는 불일치가 없으면 3번의 HAProxy 규칙을 빼 취소와 탈퇴를 다시 열고, 자동 진행 간격을 되돌리고, 자동 작업자와 센터 작업을 다시 시작합니다. 스위치는 [켜기 전 확인](#켜기-전-확인)을 다시 거쳐 마지막에 켭니다.
 
 ### 사용자 매장 재고 조회
 
