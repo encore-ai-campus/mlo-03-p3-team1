@@ -265,7 +265,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 랭킹, 신상품, 세일, 뷰티 추천 | - | `BeautyShop` | 임시 비활성화 (`catalog.js`의 `pausedMenus`) |
 | 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop`, `StoreLocationMap` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products`. OpenStreetMap 기반 단일 지도에 매장·허용된 GPS 위치 핀을 표시하고 핀 선택 시 이름·주소를 팝업으로 표시. 가까운 매장 행에서 지도 위치 확인 또는 관심 매장 등록 |
 | 장바구니 | `/?page=장바구니` | `BeautyShop` | `GET /products/stock`, 로그인 후 수량 변경 시 `POST /auth/preferences` |
-| 주문서 | `/?page=주문서` | `BeautyShop` | `GET /products/stock`, `GET /auth/delivery-addresses`로 최근 본인 주문 배송지 사용하기, 저장된 배송지 선택·추가와 다음에도 사용하기는 `POST /auth/preferences`; 장바구니 주문 `POST /auth/checkout`, 바로 구매 `POST /auth/direct-checkout` |
+| 주문서 | `/?page=주문서` | `BeautyShop` | `GET /products/stock`, `GET /auth/delivery-addresses`로 최근 본인 주문 배송지 사용하기, 저장된 배송지 선택·추가와 다음에도 사용하기는 `POST /auth/preferences`; 최근·저장 배송지 선택 문구를 통일하고 새 배송지 입력·미입력 사유 안내를 표시. 장바구니 주문 `POST /auth/checkout`, 바로 구매 `POST /auth/direct-checkout` |
 | 주문 완료 | `/?page=주문 완료` | `BeautyShop` | 공통 API만 사용 |
 | 회원가입 | `/?page=회원가입` | `SignupForm` | 영문·특수문자 포함 8~128자 비밀번호 확인 후 `POST /auth/signup` |
 | 로그인 | `/?page=로그인` | `MyPage` | `POST /auth/login`, 비회원 찜·장바구니가 있으면 `POST /auth/preferences`; 신규 비밀번호 규칙 안내, 기존 계정 로그인 허용 |

@@ -213,9 +213,21 @@
 .shop .buyMenu button:hover{color:#075c46;background:#edf8f3}
 .shop .deliveryChoices h4>span{display:inline-flex;padding:5px 9px;border-radius:6px;background:#fff0df;color:#a84f12;font-weight:750}
 .shop .deliveryCardWhite{margin:8px 0;padding:12px;background:#fff;border:1px solid #e4e9e5;border-radius:10px}
-.shop .newDeliveryInput{margin-top:18px;padding:14px;background:#fff9f2;border:1px solid #f0d2b3;border-radius:12px}
+.shop .newDeliveryInput{margin-top:18px;padding:14px;background:#f3fbf7;border:1px solid #d6e9df;border-radius:12px}
 .shop .newDeliveryInput h4{margin:0 0 10px}
 .shop .newDeliveryInput>.saveDelivery{margin-bottom:0}
+.shop .deliveryCard>span{flex:1;min-width:0}
+.shop .deliveryCard strong{display:block;overflow-wrap:anywhere}
+.shop .deliveryCard small{overflow-wrap:anywhere;word-break:normal}
+.shop .deliveryCard button{white-space:nowrap;background:#087957;color:#fff;border:1px solid #087957;border-radius:8px;padding:10px 14px;font-weight:750}
+.shop .deliveryCard button:hover{background:#075c46;border-color:#075c46}
+.shop .deliveryCard button:focus-visible{outline:3px solid #ffb36d;outline-offset:2px}
+.shop .deliveryAddWrap{position:relative;display:inline-flex}
+.shop .deliveryAddTooltip{position:absolute;left:50%;bottom:calc(100% + 9px);z-index:15;max-width:240px;padding:8px 11px;border-radius:8px;background:#243b32;color:#fff;box-shadow:0 4px 14px #102a2433;font-size:12px;font-weight:700;white-space:nowrap;opacity:0;visibility:hidden;transform:translate(-50%,4px);transition:opacity .15s ease,transform .15s ease}
+.shop .deliveryAddTooltip::after{content:"";position:absolute;left:50%;bottom:-5px;width:10px;height:10px;background:#243b32;transform:translateX(-50%) rotate(45deg)}
+.shop .deliveryAddWrap:hover .deliveryAddTooltip,.shop .deliveryAddWrap:focus .deliveryAddTooltip{opacity:1;visibility:visible;transform:translate(-50%,0)}
+.shop .deliveryAddWrap:focus-visible{outline:3px solid #ffb36d;outline-offset:3px;border-radius:9px}
+@media(max-width:620px){.shop .deliveryCard{flex-wrap:wrap}.shop .deliveryCard>span{flex-basis:100%}.shop .deliveryCard button{margin-left:auto}}
 .shop .mega section button:not(:first-child):is(:hover,:focus-visible){font-weight:700;text-decoration:none}
 
 .shop .info .brandLink{color:#686d72;font-weight:600;gap:3px}
