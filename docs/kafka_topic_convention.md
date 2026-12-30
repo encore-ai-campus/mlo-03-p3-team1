@@ -146,8 +146,8 @@ kafka-topics.sh --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" --describe \
 |---|---|---|---|---|---|
 | `event_logistics_shipment` | 출고 작업 Outbox | `shipment_id` | Spark | 7일 | 예정 |
 | `event_logistics_shipment_sim` | 출고 작업 시뮬레이터 | `shipment_id` | Spark (시뮬레이션) | 7일 | 예정 |
-| `cdc_logistics_warehouse_stock` | `warehouse_stock` / Debezium | `warehouse_id`, `product_id` | `warehouse_bronze_archive` | 7일 | 예정 |
-| `cdc_logistics_stock_movement` | `stock_movements` / Debezium | `movement_id` | `warehouse_bronze_archive` | 7일 | 예정 |
+| `cdc_logistics_warehouse_stock` | `warehouse_stock` / Debezium | `warehouse_id`, `product_id` | `spark_logistics_bronze` | 7일 | 생성됨, Debezium 연결, Bronze 대기 |
+| `cdc_logistics_stock_movement` | `stock_movements` / Debezium | `movement_id` | `spark_logistics_bronze` | 7일 | 생성됨, Debezium 연결, Bronze 대기 |
 | `cdc_logistics_inventory_lot` | `inventory_lots` | `lot_id` | Spark | 7일 | 예정 |
 | `cdc_logistics_warehouse_lot_stock` | `warehouse_lot_stock` | `warehouse_id`, `product_id`, `lot_id` | Spark | 7일 | 예정 |
 | `cdc_logistics_stock_lot_movement` | `stock_lot_movements` | `movement_id`, `lot_id` | Spark | 7일 | 예정 |
@@ -216,4 +216,4 @@ Kafka는 토픽 이름을 바꿀 수 없다. 새 토픽을 만들고 생산자�
 | 소비 지연 경보와 보관 기간 초과 시 복구 절차 | 등록 예정 |
 | 개인정보가 있는 테이블의 CDC 칼럼·접근 권한 기준 | 등록 예정 |
 | 고객 행동 이벤트의 토픽·키·필수 필드·발생 기준과 수집 API | 등록 예정 |
-| 재고 이력(`stock_movements`)의 CDC 수집 여부와 집계 기준 | 등록 예정 |
+| 재고 이력(`stock_movements`)의 집계 기준 | 등록 예정 |

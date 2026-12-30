@@ -1,75 +1,88 @@
-"""Archive committed Kafka records to MinIO before committing consumer offsets."""
+"""Archive the original warehouse CDC records in partitioned Parquet files."""
 
-import base64
-import json
-import logging
+import argparse
 import os
+from urllib.parse import urlsplit
 
-import boto3
-from confluent_kafka import Consumer, KafkaException
+from pyspark.sql import SparkSession, functions as F
 
 TOPICS = ("cdc_logistics_warehouse_stock", "cdc_logistics_stock_movement")
-LOGGER = logging.getLogger(__name__)
+QUERY_NAME = "spark_logistics_bronze"
+OUTPUT = "s3a://omni-lake/bronze/logistics/warehouse_cdc"
+CHECKPOINT = "s3a://omni-lake/checkpoints/spark_logistics_bronze"
+FILE_MANAGER = "org.apache.spark.internal.io.cloud.AbortableStreamBasedCheckpointFileManager"
 
 
-def encoded(value):
-    return base64.b64encode(value).decode("ascii") if value is not None else None
+def kafka_records(spark, bootstrap_servers):
+    return (
+        spark.readStream.format("kafka")
+        .option("kafka.bootstrap.servers", bootstrap_servers)
+        .option("subscribe", ",".join(TOPICS))
+        .option("groupIdPrefix", QUERY_NAME)
+        .option("startingOffsets", "earliest")
+        .option("failOnDataLoss", "true")
+        .option("maxOffsetsPerTrigger", "250000")
+        .option("kafka.isolation.level", "read_committed")
+        .option("includeHeaders", "true")
+        .load()
+    )
 
 
-def archive_record(client, bucket, message):
-    topic = message.topic()
-    partition = message.partition()
-    offset = message.offset()
-    timestamp_type, timestamp_ms = message.timestamp()
-    key = f"raw_events/topic={topic}/partition={partition}/offset={offset:020d}.json"
-    body = {
-        "topic": topic,
-        "partition": partition,
-        "offset": offset,
-        "timestamp_type": timestamp_type,
-        "timestamp_ms": timestamp_ms,
-        "key_base64": encoded(message.key()),
-        "value_base64": encoded(message.value()),
-        "headers_base64": [[name, encoded(value)] for name, value in message.headers() or []],
-    }
-    client.put_object(Bucket=bucket, Key=key, Body=json.dumps(body).encode("utf-8"),
-                      ContentType="application/json")
+def bronze_columns(records):
+    return records.select(
+        "topic", "partition", "offset", "timestamp", "timestampType", "key", "value", "headers",
+        F.to_date("timestamp").alias("kafka_date"),
+    )
 
 
-def run(consumer, client, bucket):
-    consumer.subscribe(list(TOPICS))
-    while True:
-        message = consumer.poll(1)
-        if message is None:
-            continue
-        if message.error():
-            raise KafkaException(message.error())
-        archive_record(client, bucket, message)
-        committed = consumer.commit(message=message, asynchronous=False)
-        for partition in committed:
-            if partition.error:
-                raise KafkaException(partition.error)
+def write_bronze(records, output, checkpoint, *, available_now=False):
+    writer = (
+        bronze_columns(records).repartition(8, "topic", "kafka_date")
+        .writeStream.format("parquet")
+        .queryName(QUERY_NAME)
+        .outputMode("append")
+        .partitionBy("topic", "kafka_date")
+        .option("compression", "snappy")
+        .option("maxRecordsPerFile", 100000)
+        .option("checkpointLocation", checkpoint)
+    )
+    if available_now:
+        writer = writer.trigger(availableNow=True)
+    else:
+        writer = writer.trigger(processingTime="60 seconds")
+    return writer.start(output)
 
 
 def main():
-    logging.basicConfig(level=logging.INFO)
-    client = boto3.client("s3", endpoint_url=os.environ["MINIO_ENDPOINT_URL"])
-    bucket = os.environ.get("BRONZE_BUCKET", "inventory-bronze")
-    client.head_bucket(Bucket=bucket)
-    consumer = Consumer({
-        "bootstrap.servers": os.environ["KAFKA_BOOTSTRAP_SERVERS"],
-        "group.id": os.environ.get("KAFKA_CONSUMER_GROUP", "warehouse_bronze_archive"),
-        "enable.auto.commit": False,
-        "auto.offset.reset": "earliest",
-        "isolation.level": "read_committed",
-    })
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--available-now", action="store_true")
+    args = parser.parse_args()
+    endpoint = urlsplit(os.environ["MINIO_ENDPOINT_URL"])
+    if (
+        endpoint.scheme not in {"https", "http"} or not endpoint.hostname
+        or endpoint.username is not None or endpoint.path not in {"", "/"}
+        or endpoint.query or endpoint.fragment
+    ):
+        raise ValueError("MINIO_ENDPOINT_URL must be an HTTP(S) endpoint without credentials")
+    spark = (
+        SparkSession.builder.appName(QUERY_NAME)
+        .config("spark.sql.session.timeZone", "UTC")
+        .config("spark.hadoop.fs.s3a.endpoint", endpoint.netloc)
+        .config("spark.hadoop.fs.s3a.path.style.access", "true")
+        .config("spark.hadoop.fs.s3a.connection.ssl.enabled", str(endpoint.scheme == "https").lower())
+        .config("spark.sql.streaming.checkpointFileManagerClass", FILE_MANAGER)
+        .getOrCreate()
+    )
     try:
-        LOGGER.info("Archiving warehouse CDC to %s", bucket)
-        run(consumer, client, bucket)
-    except KeyboardInterrupt:
-        LOGGER.info("Stopping warehouse Bronze consumer")
+        query = write_bronze(
+            kafka_records(spark, os.environ["KAFKA_BOOTSTRAP_SERVERS"]),
+            os.environ.get("BRONZE_OUTPUT", OUTPUT),
+            os.environ.get("BRONZE_CHECKPOINT", CHECKPOINT),
+            available_now=args.available_now,
+        )
+        query.awaitTermination()
     finally:
-        consumer.close()
+        spark.stop()
 
 
 if __name__ == "__main__":

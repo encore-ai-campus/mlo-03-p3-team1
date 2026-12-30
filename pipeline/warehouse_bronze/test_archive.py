@@ -1,51 +1,57 @@
-import json
-from unittest.mock import Mock
-
 import pytest
 
-from pipeline.warehouse_bronze.archive import TOPICS, archive_record, run
+pytest.importorskip("pyspark")
+from pyspark.sql import SparkSession
+
+from pipeline.warehouse_bronze.archive import TOPICS, bronze_columns, write_bronze
 
 
-def record(value=b'{"op":"c"}'):
-    return Mock(
-        topic=lambda: TOPICS[0], partition=lambda: 2, offset=lambda: 8,
-        timestamp=lambda: (1, 1234), key=lambda: b"\x00",
-        value=lambda: value, headers=lambda: [("source", b"\xff"), ("source", None)],
-        error=lambda: None,
+@pytest.fixture(scope="module")
+def spark():
+    spark = (
+        SparkSession.builder.master("local[2]").appName("warehouse_bronze_test")
+        .config("spark.sql.session.timeZone", "UTC")
+        .config("spark.ui.enabled", "false")
+        .getOrCreate()
+    )
+    yield spark
+    spark.stop()
+
+
+def records(spark):
+    return spark.range(32).selectExpr(
+        f"if(id < 16, '{TOPICS[0]}', '{TOPICS[1]}') AS topic",
+        "0 AS partition", "id AS offset",
+        "timestamp'2026-12-30 12:00:00' AS timestamp", "0 AS timestampType",
+        "unhex('00FF') AS key",
+        "if(id % 2 = 0, unhex('FF00'), cast(null AS binary)) AS value",
+        "array(named_struct('key', 'source', 'value', unhex('AABB'))) AS headers",
     )
 
 
-def test_replay_uses_same_object_and_preserves_tombstone():
-    client = Mock()
-    message = record(None)
-    archive_record(client, "bronze", message)
-    archive_record(client, "bronze", message)
-    first, second = [call.kwargs for call in client.put_object.call_args_list]
-    assert first == second
-    assert first["Key"].endswith("partition=2/offset=00000000000000000008.json")
-    stored = json.loads(first["Body"])
-    assert stored["key_base64"] == "AA=="
-    assert stored["value_base64"] is None
-    assert stored["headers_base64"] == [["source", "/w=="], ["source", None]]
+def test_preserves_raw_columns_and_tombstones(spark):
+    sample = bronze_columns(records(spark)).where("offset = 1").first()
+    assert sample.value is None
+    assert sample.key == bytearray.fromhex("00FF")
+    assert sample.headers[0].value == bytearray.fromhex("AABB")
+    assert str(sample.kafka_date) == "2026-12-30"
 
 
-def test_sink_failure_does_not_commit():
-    client = Mock()
-    client.put_object.side_effect = OSError
-    consumer = Mock()
-    consumer.poll.return_value = record()
-    with pytest.raises(OSError):
-        run(consumer, client, "bronze")
-    consumer.commit.assert_not_called()
-
-
-def test_commit_follows_successful_put():
-    calls = Mock()
-    message = record()
-    calls.consumer.poll.side_effect = [message, KeyboardInterrupt]
-    calls.consumer.commit.return_value = []
-    with pytest.raises(KeyboardInterrupt):
-        run(calls.consumer, calls.client, "bronze")
-    methods = [call[0] for call in calls.mock_calls]
-    assert methods.index("client.put_object") < methods.index("consumer.commit")
-    calls.consumer.commit.assert_called_once_with(message=message, asynchronous=False)
+def test_restarts_without_duplicating_raw_records(spark, tmp_path):
+    source = str(tmp_path / "source")
+    output = str(tmp_path / "bronze")
+    checkpoint = str(tmp_path / "checkpoint")
+    events = records(spark)
+    events.write.parquet(source)
+    for _ in range(2):
+        incoming = spark.readStream.schema(events.schema).parquet(source)
+        query = write_bronze(incoming, output, checkpoint, available_now=True)
+        assert query.awaitTermination(60)
+    saved = spark.read.parquet(output)
+    assert saved.count() == 32
+    assert set(saved.inputFiles()) and len(saved.inputFiles()) < 32
+    sample = saved.where("offset = 1").first()
+    assert sample.value is None
+    assert sample.key == bytearray.fromhex("00FF")
+    assert sample.headers[0].value == bytearray.fromhex("AABB")
+    assert str(sample.kafka_date) == "2026-12-30"
