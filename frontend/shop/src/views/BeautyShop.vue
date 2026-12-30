@@ -646,6 +646,13 @@ async function add(p,n=1,openCart=false){
   }finally{adding=false}
 }
 const validDelivery = computed(() => recipient.value.trim() && /^\d{5}$/.test(postcode.value) && address.value.trim())
+const deliveryAddReason = computed(() => {
+  if (!recipient.value.trim()) return '이름을 입력해주세요.'
+  if (!/^\d{5}$/.test(postcode.value)) return '우편번호를 입력해주세요.'
+  if (!address.value.trim()) return '주소를 입력해주세요.'
+  if (busy.value || savingAddress.value) return '잠시만 기다려 주세요.'
+  return ''
+})
 const recentAddresses = ref([]), recentAddressError = ref(''), saveForLater = ref(false), savingAddress = ref(false)
 const placing = ref(false)
 const deliveryInput = () => cleanAddress({ recipient: recipient.value, zip: postcode.value, street: address.value, detail: detail.value })
@@ -1296,7 +1303,10 @@ watch(stockView,view=>{
                   <input aria-label="상세주소" ref="detailField" v-model="detail" maxlength="100" placeholder="상세주소 (동·호수 등, 선택)"/>
                   <div class="saveDelivery">
                     <label><input type="checkbox" v-model="saveForLater" />이 배송지를 다음에도 사용하기</label>
-                    <button type="button" class="acBtn" :disabled="!validDelivery||busy||savingAddress" @click="saveDeliveryAddress()">배송지에 추가</button>
+                    <span class="deliveryAddWrap" :tabindex="deliveryAddReason ? 0 : -1" :aria-describedby="deliveryAddReason ? 'delivery-add-hint' : undefined">
+                      <span v-if="deliveryAddReason" id="delivery-add-hint" class="deliveryAddTooltip" role="status">{{ deliveryAddReason }}</span>
+                      <button type="button" class="acBtn" :disabled="!validDelivery||busy||savingAddress" @click="saveDeliveryAddress()">배송지에 추가</button>
+                    </span>
                   </div>
                 </div>
               </section>

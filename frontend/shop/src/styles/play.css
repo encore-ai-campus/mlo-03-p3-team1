@@ -222,6 +222,11 @@
 .shop .deliveryCard button{white-space:nowrap;background:#087957;color:#fff;border:1px solid #087957;border-radius:8px;padding:10px 14px;font-weight:750}
 .shop .deliveryCard button:hover{background:#075c46;border-color:#075c46}
 .shop .deliveryCard button:focus-visible{outline:3px solid #ffb36d;outline-offset:2px}
+.shop .deliveryAddWrap{position:relative;display:inline-flex}
+.shop .deliveryAddTooltip{position:absolute;left:50%;bottom:calc(100% + 9px);z-index:15;max-width:240px;padding:8px 11px;border-radius:8px;background:#243b32;color:#fff;box-shadow:0 4px 14px #102a2433;font-size:12px;font-weight:700;white-space:nowrap;opacity:0;visibility:hidden;transform:translate(-50%,4px);transition:opacity .15s ease,transform .15s ease}
+.shop .deliveryAddTooltip::after{content:"";position:absolute;left:50%;bottom:-5px;width:10px;height:10px;background:#243b32;transform:translateX(-50%) rotate(45deg)}
+.shop .deliveryAddWrap:hover .deliveryAddTooltip,.shop .deliveryAddWrap:focus .deliveryAddTooltip{opacity:1;visibility:visible;transform:translate(-50%,0)}
+.shop .deliveryAddWrap:focus-visible{outline:3px solid #ffb36d;outline-offset:3px;border-radius:9px}
 @media(max-width:620px){.shop .deliveryCard{flex-wrap:wrap}.shop .deliveryCard>span{flex-basis:100%}.shop .deliveryCard button{margin-left:auto}}
 .shop .mega section button:not(:first-child):is(:hover,:focus-visible){font-weight:700;text-decoration:none}
 
