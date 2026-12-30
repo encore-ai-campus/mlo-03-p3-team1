@@ -75,7 +75,16 @@ spark-submit --master "$SPARK_MASTER_URL" --deploy-mode client \
 mc ls --recursive "$MINIO_ALIAS/omni-lake/bronze/logistics/warehouse_cdc/"
 ```
 
-첫 실행 후 Parquet에서 토픽별 건수와 `(topic, partition, offset)` 고유 건수가 일치하는지 대조합니다. 체크포인트를 유지한 채 재실행해서 저장 행이 중복되지 않는지 확인합니다. 운영 서비스는 예제 systemd 유닛에서 해당 서버의 Spark 설치 경로, 전용 계정 및 환경 파일을 적용해 시작합니다.
+### 첫 적재 대조
+
+첫 스냅샷 완료 후 작업을 시작하기 전에 두 토픽의 파티션별 earliest/end 오프셋을 기록합니다. 신규 체크포인트는 `earliest`(그 시점에 남아 있는 최초 오프셋)부터 읽습니다. 시작 오프셋이 최초 스냅샷 범위 이후라면 이미 삭제된 데이터를 읽을 수 없으므로, 증분 스냅샷을 다시 요청하고 그 범위를 기록합니다. 기존 체크포인트가 있으면 설정한 `earliest`보다 체크포인트의 위치가 우선합니다.
+
+```bash
+spark-submit --master "$SPARK_MASTER_URL" --deploy-mode client \
+  --packages "$SPARK_BRONZE_PACKAGES" pipeline/warehouse_bronze/archive.py --audit
+```
+
+`--audit`는 토픽별 전체 행, 고유 Kafka 위치, 스냅샷 행, 스냅샷 고유 키와 파티션별 첫·마지막 위치를 출력합니다. 두 재고 토픽 중 하나가 없거나 동일한 Kafka 위치가 저장소에 중복되면 실패합니다. 출력 범위는 적재 전후 기록한 Kafka 위치와 대조합니다. MariaDB에서 두 테이블의 `COUNT(*)`를 기록하고 스냅샷 고유 키와 비교합니다. 스냅샷 수집 중 발생한 추가·삭제나 재스냅샷은 건수 차이를 만들 수 있으므로, 차이가 있으면 CDC 변경분과 수집 구간을 확인합니다. 체크포인트를 유지한 채 재실행해서 이미 저장한 Kafka 위치가 중복되지 않는지도 확인합니다. 운영 서비스는 예제 systemd 유닛에서 해당 서버의 Spark 설치 경로, 전용 계정 및 환경 파일을 적용해 시작합니다.
 
 복구가 필요하면 Spark 작업을 중지하고 기존 체크포인트와 Parquet를 보존합니다. Source 변경을 되돌려야 하면 백업한 Connect 설정으로 복원합니다. Kafka 토픽을 재생성할 때는 새 출력·체크포인트 경로를 지정해 이전 오프셋과 구분합니다.
 

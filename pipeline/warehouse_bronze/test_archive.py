@@ -1,9 +1,11 @@
+from unittest.mock import Mock
+
 import pytest
 
 pytest.importorskip("pyspark")
 from pyspark.sql import SparkSession
 
-from pipeline.warehouse_bronze.archive import TOPICS, bronze_columns, write_bronze
+from pipeline.warehouse_bronze.archive import TOPICS, audit_bronze, bronze_columns, write_bronze
 
 
 @pytest.fixture(scope="module")
@@ -35,6 +37,21 @@ def test_preserves_raw_columns_and_tombstones(spark):
     assert sample.key == bytearray.fromhex("00FF")
     assert sample.headers[0].value == bytearray.fromhex("AABB")
     assert str(sample.kafka_date) == "2026-12-30"
+
+
+def test_audit_counts_snapshot_keys_and_rejects_duplicate_offsets(spark, capsys):
+    source = records(spark).selectExpr(
+        "topic", "partition", "offset", "key",
+        """cast('{"payload":{"op":"r"}}' as binary) AS value""",
+    )
+    reader = Mock()
+    reader.read.parquet.return_value = source
+    audit_bronze(reader, "unused")
+    assert "'snapshot_rows': 16, 'snapshot_keys': 1" in capsys.readouterr().out
+
+    reader.read.parquet.return_value = source.union(source)
+    with pytest.raises(RuntimeError, match="duplicate Kafka coordinates"):
+        audit_bronze(reader, "unused")
 
 
 def test_restarts_without_duplicating_raw_records(spark, tmp_path):

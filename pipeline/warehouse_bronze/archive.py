@@ -53,9 +53,33 @@ def write_bronze(records, output, checkpoint, *, available_now=False):
     return writer.start(output)
 
 
+def audit_bronze(spark, output):
+    records = spark.read.parquet(output).where(F.col("topic").isin(*TOPICS))
+    payload = F.col("value").cast("string")
+    operation = F.coalesce(F.get_json_object(payload, "$.payload.op"), F.get_json_object(payload, "$.op"))
+    counts = records.groupBy("topic").agg(
+        F.count("*").alias("rows"),
+        F.count_distinct("partition", "offset").alias("distinct_offsets"),
+        F.count_if(operation == "r").alias("snapshot_rows"),
+        F.count_distinct(F.when(operation == "r", F.col("key"))).alias("snapshot_keys"),
+    )
+    summary = counts.orderBy("topic").collect()
+    for row in summary:
+        print(row.asDict(), flush=True)
+    records.groupBy("topic", "partition").agg(
+        F.min("offset").alias("first_offset"), F.max("offset").alias("last_offset"),
+    ).orderBy("topic", "partition").show(truncate=False)
+    if {row.topic for row in summary} != set(TOPICS):
+        raise RuntimeError("Bronze output is missing a warehouse CDC topic")
+    if any(row.rows != row.distinct_offsets for row in summary):
+        raise RuntimeError("Bronze output contains duplicate Kafka coordinates")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--available-now", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--available-now", action="store_true")
+    mode.add_argument("--audit", action="store_true")
     args = parser.parse_args()
     endpoint = urlsplit(os.environ["MINIO_ENDPOINT_URL"])
     if (
@@ -74,9 +98,13 @@ def main():
         .getOrCreate()
     )
     try:
+        output = os.environ.get("BRONZE_OUTPUT", OUTPUT)
+        if args.audit:
+            audit_bronze(spark, output)
+            return
         query = write_bronze(
             kafka_records(spark, os.environ["KAFKA_BOOTSTRAP_SERVERS"]),
-            os.environ.get("BRONZE_OUTPUT", OUTPUT),
+            output,
             os.environ.get("BRONZE_CHECKPOINT", CHECKPOINT),
             available_now=args.available_now,
         )
