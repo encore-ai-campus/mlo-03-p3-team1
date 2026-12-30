@@ -1,6 +1,6 @@
 # 출고 작업 Kafka 구성
 
-출고 작업(`shipments`)의 이벤트와 현재 상태를 Kafka로 보내 MongoDB와 MinIO Bronze에 저장한다. 이 폴더의 JSON은 예시이며, 운영 Kafka에는 승인을 받은 뒤 등록한다.
+출고 작업(`shipments`)의 이벤트와 현재 상태를 Kafka로 보내 MongoDB와 MinIO Bronze에 저장한다. 이 폴더의 JSON은 예시이며, 운영 Kafka에는 승인을 받은 뒤 등록한다. 2026-12-30 현재 시뮬레이션용(`_sim`) 토픽과 Sink만 운영에 있다.
 
 ```text
 logistics_outbox → event_logistics_shipment_source ─→ event_logistics_shipment ─┬→ MongoDB Sink (이벤트)
@@ -28,6 +28,7 @@ shipments ───────→ product-connector (공용 Source) ─→ cdc_
 1. 공용 Source의 전체 설정과 모든 커넥터의 상태를 백업한다. 접속 정보가 들어 있으므로 저장소나 로그에 남기지 않는다.
 2. 토픽 4개를 파티션 3개, 복제 1개, 보관 7일로 만들고 `--describe`로 확인한다. 자동 생성이 꺼진 브로커에서는 내부 토픽 `__debezium-heartbeat.shipment_event`도 파티션 1개로 만든다.
 3. Worker가 쓰는 공용 DB 계정이 출고 컬렉션 4개(실제 2개, `_sim` 2개)에 쓸 수 있는지 설정 검사로 확인한다. 권한이 없으면 등록이 400으로 거부된다.
+   8084 Worker의 MinIO 접속 키에는 `omni-lake`의 `bronze/logistics/shipment_sim/*`, `bronze/logistics/shipment/*`에 대한 `s3:PutObject`, `s3:AbortMultipartUpload` 권한이 필요하다(2026-12-30 추가). 이 키는 허용한 경로에만 쓸 수 있고, 설정 검사로는 권한 부족이 드러나지 않는다. 권한은 키 하나에 묶여 있어 바꿀 때 전체가 교체되므로, LOT·고객 행동 경로를 반드시 함께 유지한다.
 4. 시뮬레이션용 Sink 3개를 등록하고 [시뮬레이터](../../../pipeline/README.md#출고-작업-시뮬레이터)로 정답과 비교한다. 여기까지는 공용 Source를 건드리지 않는다.
 5. 실제 토픽의 Sink 3개를 등록하고 `RUNNING`인지 확인한다.
 6. `event_logistics_shipment_source`를 등록한다. `<unique_server_id>`에는 MariaDB와 다른 Source가 쓰지 않는 번호를 넣는다.
@@ -52,6 +53,7 @@ echo 'shop|{"type":"execute-snapshot","data":{"data-collections":["umni.shipment
 | 형식이 잘못된 이벤트 | MongoDB Sink는 건너뛰고 계속한다. 원본은 Bronze에 남는다. 건너뛴 메시지의 본문이 Connect 로그에 남을 수 있다 |
 | 객체지만 항목이 빠지거나 틀린 이벤트 | 그대로 저장된다. `event_id`가 없으면 `_id`가 빈 문서 하나에 덮어쓴다. 조회와 배치에서 걸러 낸다 |
 | MongoDB가 멈춤 | Sink 작업이 `FAILED`가 되고 저절로 복구되지 않는다. MongoDB를 복구한 뒤 `POST /connectors/<이름>/restart?includeTasks=true&onlyFailed=true`로 재시작하면 멈춘 곳부터 이어진다 |
+| MinIO가 저장을 거부함 | S3 Sink는 `RUNNING`으로 보이지만 저장하지 못하고 처음부터 다시 읽기를 반복한다. 상태만 보지 말고 소비자 그룹의 저장된 위치와 지연을 확인한다. 로그에 `Offset commit failed`와 `AccessDenied`가 남는다 |
 | MongoDB가 문서를 거부함 | 이벤트 Sink는 로그만 남기고 건너뛴다. 컬렉션에 검증 규칙이나 추가 고유 인덱스를 만들지 않는다 |
 | Outbox의 오래된 행을 지움 | 이벤트가 만들어지지 않는다 |
 
@@ -59,7 +61,7 @@ echo 'shop|{"type":"execute-snapshot","data":{"data-collections":["umni.shipment
 
 ## 로컬 시험 결과 (2026-12-30)
 
-운영 서버와 분리된 PC에서 MariaDB 10.11, Kafka 3.9.1, Debezium 3.7.1, MongoDB Kafka Connector 1.15.0, Aiven S3 Sink 2.15.0으로 이 폴더의 설정을 그대로 실행했다. MinIO 대신 S3 호환 시험 서버를 썼다.
+운영 서버와 분리된 PC에서 MariaDB 10.11, Kafka 3.9.1, Debezium 3.7.1, MongoDB Kafka Connector 1.15.0과 3.1.3(운영 버전), Aiven S3 Sink 2.15.0으로 이 폴더의 설정을 그대로 실행했다. MinIO 대신 S3 호환 시험 서버를 썼다.
 
 | 확인 | 결과 |
 | --- | --- |
@@ -69,4 +71,14 @@ echo 'shop|{"type":"execute-snapshot","data":{"data-collections":["umni.shipment
 | 전송 중 MongoDB 8초 중단 | Sink가 `FAILED`가 됐고, 재시작 후 정답과 일치 |
 | 공용 Source에 `shipments` 추가 | 기존 상품 CDC 정상 |
 
-운영 Worker의 버전과 부하, 실제 MinIO는 확인하지 않았다.
+## 운영 시뮬레이션 결과 (2026-12-30)
+
+운영 Kafka에 시뮬레이션 주문 3,000건(메시지 34,986건)을 초당 500건으로 보냈다. 실행 ID는 `stage3-20261230`이다.
+
+| 확인 | 결과 |
+| --- | --- |
+| MongoDB | 이벤트 17,146건, 출고 작업 3,000건이 정답과 일치 |
+| MinIO Bronze | 이전 시험 메시지를 포함한 61,434건이 Kafka 원본과 키·값까지 일치, 중복 없음 |
+| 다른 커넥터 11개 | 모두 `RUNNING` |
+
+이보다 큰 부하와 실제 토픽, 공용 Source 변경은 아직 확인하지 않았다.
