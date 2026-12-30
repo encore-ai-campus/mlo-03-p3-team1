@@ -103,3 +103,18 @@ python -m scripts.rebalance_stock --apply  # 한 트랜잭션으로 재배분
 | /{warehouse_id}/stock | 보유 상품별 거점 수량과 전체 수량 |
 
 없는 거점이나 상품은 404, 잘못된 경로 인수는 422, 재고가 없는 경우 목록은 비어 있다.
+
+## LOT 재고 초기 적재
+
+`sql/modules/inventory_lots.sql`은 상품별 LOT 속성(`inventory_lots`), 거점·상품·LOT별 잔량(`warehouse_lot_stock`), 기존 재고 이동의 LOT별 배분(`stock_lot_movements`)을 정의한다. `inventory_lots.date_status='GENERATED'`는 실제 제조 LOT·날짜를 확인한 값이 아니라 분석을 위해 생성한 날짜임을 뜻한다. 공급처 자료로 확인한 입고분은 `VERIFIED`로 구분한다.
+
+기존 `warehouse_stock`을 바꾸지 않고 상품별 `GEN-00`~`GEN-03` 네 LOT을 만든 뒤, 거점·상품 재고의 수량을 결정적인 규칙에 따라 두 LOT에 나눈다. 제조일 기준 보관 기간이 상품 고시에 있으면 이를 사용해 만료일을 만들고, 기준을 알 수 없으면 만료일은 비워 둔다. 적재 전 재고 쓰기를 멈추고, `backend/`에서 아래 명령을 실행한다.
+
+```sh
+python -m scripts.backfill_inventory_lots --as-of-date 2026-12-30
+python -m scripts.backfill_inventory_lots --as-of-date 2026-12-30 --apply
+```
+
+2026-12-30 승인 후 공유 MariaDB `umni`에 세 테이블을 만들고 상품 11,320개의 LOT 45,280개와 거점별 LOT 잔량 3,591,998행을 적재했다. LOT 잔량과 원천 거점 재고의 합계는 각각 27,761,015개이며, 적재 배치마다 거점·상품별 합계를 대조했다. 작업 중 새 `stock_movements` 행은 없었다. `sql/modules/inventory_lots_verify.sql`은 전환 이후의 수량·이력 대조에 사용한다.
+
+기존 앱은 아직 LOT 잔량과 LOT 이동 이력을 쓰지 않는다. 새 재고 변경이 발생하면 `warehouse_stock`과 LOT 잔량이 달라질 수 있으므로, 입고·출고·이동·반품·조정을 같은 트랜잭션으로 연결하고 재검증하기 전에는 실시간 LOT 잔량으로 사용하지 않는다. 과거 이동의 LOT를 역산하지 않았으므로 `stock_lot_movements`는 비어 있다. Debezium CDC, Kafka 및 Bronze 적재는 후속 작업이다.
