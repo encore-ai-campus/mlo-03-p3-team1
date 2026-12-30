@@ -145,7 +145,7 @@ export const pausedMenus = new Set(['랭킹', '신상품', '세일', '뷰티 추
 
 // 홈 배너. 마지막 값이 닫힌 메뉴(세일)인 배너는 그 메뉴를 다시 열 때까지 보이지 않는다.
 export const campaigns = shopBanners.map(banner => [banner.style, banner.kicker, banner.heading,
-  banner.name, banner.description, banner.id])
+  banner.subtitle || banner.name, banner.description, banner.id])
 export const products = []
 export const categories = []
 export const byId = Object.create(null)
