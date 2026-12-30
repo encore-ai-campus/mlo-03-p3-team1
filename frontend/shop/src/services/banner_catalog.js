@@ -1,6 +1,6 @@
 // Editorial themes use real catalog products. These are not sales rankings or LOT claims.
 export const shopBanners = [
-  { id: 'holiday_gifts', name: '설날', style: 'seollal', kicker: 'HAPPY SEOLLAL',
+  { id: 'holiday_gifts', name: '설날', subtitle: '설날 필수 아이템', style: 'seollal', kicker: 'HAPPY SEOLLAL',
     heading: '설날을 더 특별하게', description: '설빔 입은 상효님 캐릭터와 함께 설 선물을 골라보세요',
     groups: [/선물|기프트|세트/, /향수|핸드크림|바디로션/] },
   { id: 'sns_beauty', name: 'SNS 뷰티 아이템', style: 'sns', kicker: 'BEAUTY INSPIRATION',
