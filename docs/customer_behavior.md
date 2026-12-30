@@ -6,7 +6,7 @@
 
 기존 사용자 FastAPI(8002)의 `POST /api/v1/user/auth/behavior`로 모은다. 검색(8001)·상품(8003)·주문(8004)·재고(8005)의 업무 처리는 유지한다. 비회원 장바구니는 브라우저 저장이므로 각 API 호출만 감시해서는 전체 행동을 알 수 없다. 화면이 성공을 확인한 뒤 공통 수집 API로 보내는 방식을 사용한다. 새 FastAPI 앱·MariaDB 테이블·컬럼은 만들지 않는다. 통합 앱(8000)도 같은 user 라우터를 포함한다.
 
-서버는 검증한 JSON을 `customer_behavior` 표식과 함께 stdout에 쓰고 기존 systemd journal이 받는다. 응답은 `202`, `stage: application_log`, `kafka_published: false`다. **Kafka broker ack·consumer 수신·MinIO/MongoDB 적재 완료를 뜻하지 않는다.** 로그는 임시 검증 수단이며 내구성 있는 분석 저장소나 정확히 한 번 처리 보장이 아니다.
+서버는 검증한 JSON을 Kafka로 즉시 전송하며 broker ack를 받은 뒤에만 `202`, `stage: kafka`, `kafka_published: true`를 반환한다. `records`에는 각 `event_id`의 topic·key·partition·offset을 돌려준다. 설정 누락·broker 장애·전송 시간 초과는 `503 BEHAVIOR_KAFKA_UNAVAILABLE`다. stdout의 `customer_behavior` 로그는 보조 진단이며 consumer 수신이나 MinIO/MongoDB 적재 완료를 뜻하지 않는다. 별도 주기 전송 작업은 사용하지 않는다.
 
 ## 실제 행동과 배너
 
@@ -53,4 +53,23 @@ journalctl -u omni_user --since '10 minutes ago' -o cat | grep '"kind":"customer
 
 배포 PR에는 Frontend·Shop·User·Backend·Blue·Green 라벨을 지정한다. user 두 서버가 동일 버전이며 OpenAPI에 collector가 있을 때만 HAProxy에 정확한 `/api/v1/user/auth/behavior` 경로를 추가한다. 기존 전환 락·설정 백업·문법 검사·reload 실패 복구 절차를 사용한다. 기존 회원·상품·검색·주문·재고 경로는 유지한다.
 
-다음 작업은 팀과 고객 행동 토픽명·key·그룹·보관 규칙을 확정한 뒤 Kafka producer와 확인용 consumer를 연결하는 것이다. 이 문서만으로 운영 토픽을 생성하지 않는다.
+## Kafka 운영·수신 확인
+
+| 구분 | 토픽 | key | 컨슈머 그룹 |
+|---|---|---|---|
+| 실제 shop 행동 | `event_shop_customer_behavior` | `session_id` UTF-8 문자열 | 분석 consumer는 후속, 수동 확인 `shop_behavior_verify` |
+| 명시적 시험 행동 | `event_shop_customer_behavior_sim` | `session_id` UTF-8 문자열 | `shop_behavior_verify_sim_<실행 식별자>` |
+
+두 토픽은 각각 3 partitions, replication factor 1, 보관 7일(`retention.ms=604800000`)이다. 단일 replica이므로 broker 저장소 소실까지 견디는 복제 보장은 없다. producer는 `acks=all`, idempotence, 자동 토픽 생성 금지를 사용한다. 같은 세션의 key로 partition 내 순서를 유지하지만 전체 사용자 간 순서를 보장하지 않는다. HTTP 응답 유실·배치 일부 성공 뒤 재시도에는 중복이 가능하므로 후속 적재 consumer는 `event_id`로 중복을 제거하고 저장 성공 후 offset을 commit해야 한다.
+
+사용자 서비스(8002)와 통합 앱(8000) 양쪽의 운영 환경에 `KAFKA_BOOTSTRAP_SERVERS`를 설정한다. 기존 상품 CDC의 `KAFKA_TOPICS`나 소비자 그룹은 바꾸지 않는다. 토픽 목록을 PR에서 검토한 뒤 사용자 승인 범위에서 관리자 스크립트로 생성하며 앱 요청이 토픽을 생성하지 않는다.
+
+```sh
+# 환경변수는 실제 운영 설정에서 주입한다. 인자 없이 실행하면 생성하지 않는다.
+python scripts/behavior_topics.py
+python scripts/behavior_topics.py --create
+# 실제 존재하는 상품/카테고리 ID를 넣는다. 주문·재고·주소를 변경하지 않는 simulation 10건이다.
+python scripts/verify_customer_behavior.py --api-url https://www.omni.o-r.kr --product-id <상품ID> --category-id <카테고리ID>
+```
+
+확인 스크립트는 simulation 토픽의 끝부터 구독한 뒤 API로 배너·검색·카테고리 페르소나 10건을 전송한다. consumer의 실제 topic·partition·offset·세션 key를 API의 broker ack와 대조하고 전부 확인한 후 독립 검증 그룹의 offset만 commit한다. 임의 지역은 `generated`와 `region_is_generated=true`, `data_source=simulation`, `simulation_run_id`를 모두 기록한다. `ORDER_COMPLETED` 시험 메시지는 `sim_` 주문 ID를 사용하며 실제 구매 성공 증명이 아니다. 이 스크립트는 상시 적재 consumer가 아니며 MongoDB·MinIO 적재는 후속 범위다.

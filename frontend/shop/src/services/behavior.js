@@ -1,5 +1,5 @@
 // One collector for actions completed in several APIs and in the guest's browser.
-// Bounded, best-effort delivery: application log acceptance is NOT Kafka delivery.
+// Bounded, best-effort delivery. The API acknowledges only after Kafka broker ack.
 import { findBanner } from './banner_catalog.js'
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -60,7 +60,7 @@ export function createBehaviorTracker({ storage = globalThis.localStorage,
         method: 'POST', credentials: 'same-origin', keepalive: true,
         headers: { 'Content-Type': 'application/json', 'X-Omni-Request': '1' },
         body: JSON.stringify({ events: batch.map(entry => entry.event) }),
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(12000),
       })
       if (!response.ok) {
         if (response.status >= 500 || response.status === 429) throw Error('Collection unavailable')
