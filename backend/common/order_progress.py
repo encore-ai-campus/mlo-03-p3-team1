@@ -3,6 +3,8 @@
 from sqlalchemy import bindparam, text
 
 FINAL_STAGE = 3
+# 자동 진행을 한 번에 갱신하는 주문 수. 대상이 몰려도 SQL이 지나치게 커지지 않게 나눈다.
+BATCH_SIZE = 1000
 
 # 취소·반품·교환 클레임이 있는 주문은 단계를 진행하지 않는다.
 CLAIM_EXISTS = """EXISTS (SELECT 1 FROM order_claims c
@@ -22,12 +24,20 @@ def progress_by_elapsed_time(connection, interval_seconds, user_id=None):
     due = f"o.stage<{FINAL_STAGE} AND o.stage<{target} AND {NO_CLAIM}"
     # UPDATE 안에서 shipments를 조회하면 InnoDB가 빈 구간까지 잠가 동시 결제가 교착할 수 있어, 대상을 잠금 없이 먼저 고른다.
     # 출고 작업은 주문과 같은 트랜잭션에서만 생기므로 고른 뒤에 새로 생기지 않는다.
-    order_ids = connection.execute(text(f"""
-        SELECT o.order_id FROM orders o WHERE {due} AND NOT {SHIPMENT_EXISTS} {owner}
-    """), {"interval": interval_seconds, "uid": user_id}).scalars().all()
-    if not order_ids:
-        return 0
-    return connection.execute(text(f"""
+    select = text(f"""
+        SELECT o.order_id FROM orders o
+        WHERE o.order_id>:after AND {due} AND NOT {SHIPMENT_EXISTS} {owner}
+        ORDER BY o.order_id LIMIT :batch
+    """)
+    update = text(f"""
         UPDATE orders o SET o.stage={target} WHERE o.order_id IN :ids AND {due}
-    """).bindparams(bindparam("ids", expanding=True)),
-        {"interval": interval_seconds, "ids": sorted(order_ids)}).rowcount
+    """).bindparams(bindparam("ids", expanding=True))
+    after, progressed = 0, 0
+    while True:
+        order_ids = connection.execute(select, {"interval": interval_seconds, "uid": user_id,
+                                                "after": after, "batch": BATCH_SIZE}).scalars().all()
+        if order_ids:
+            progressed += connection.execute(update, {"interval": interval_seconds, "ids": order_ids}).rowcount
+            after = order_ids[-1]
+        if len(order_ids) < BATCH_SIZE:
+            return progressed
