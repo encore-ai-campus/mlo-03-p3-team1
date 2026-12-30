@@ -157,7 +157,8 @@ def runHaproxySwitch(String host, String action, String targetIp = '', boolean r
     }
     publishSsh(env.HAPROXY_SSH, sshTransfer(
         execCommand: "python3 - ${args} <<'OMNI_BACKEND_SWITCH'\n" + switchScript + "\nOMNI_BACKEND_SWITCH\n",
-        execTimeout: 300000
+        // 잠금 300초 + frontend 180초 대기와 헬스/설정/전환 검증 여유.
+        execTimeout: 720000
     ), recovery)
 }
 
