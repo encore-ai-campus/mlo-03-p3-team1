@@ -2,14 +2,18 @@
 from sqlalchemy import bindparam, text
 
 from ..core.exceptions import ConflictException
+from ..shipment.workflow import FLOW
 
 
 def order_with_claim(row):
     """주문 행의 클레임(claim_type·claim_status)을 화면용 cancelled·claim으로 바꾼다.
-    취소는 cancelled로, 반품·교환은 "반품 신청"·"교환 완료"·"반품 거절"처럼 상태를 붙여 보낸다."""
+    취소는 cancelled로, 반품·교환은 "반품 신청"·"교환 완료"·"반품 거절"처럼 상태를 붙여 보낸다.
+    cancellable은 고객이 직접 취소할 수 있는지다. 출고 작업이 있으면 피킹을 시작하기 전에만 취소할 수 있다."""
     data = dict(row)
     kind, status = data.pop("claim_type"), data.pop("claim_status", None) or "신청"
-    return dict(data, items={}, prices={}, cancelled=kind == "취소",
+    shipment_status = data.pop("shipment_status")
+    cancellable = not kind and data["stage"] in (0, 1) and shipment_status in (None, FLOW[0])
+    return dict(data, items={}, prices={}, cancelled=kind == "취소", cancellable=cancellable,
                 claim=f"{kind} {status}" if kind and kind != "취소" else None)
 
 
@@ -45,7 +49,8 @@ class Members:
                            FROM users WHERE user_id=:uid""").mappings().one()
         orders = {}
         for row in self.rows("""
-            SELECT o.order_id AS id,o.created_at AS date,o.stage,o.amount,c.claim_type,c.status AS claim_status
+            SELECT o.order_id AS id,o.created_at AS date,o.stage,o.amount,c.claim_type,c.status AS claim_status,
+                   (SELECT s.status FROM shipments s WHERE s.order_id=o.order_id) AS shipment_status
             FROM orders o LEFT JOIN order_claims c USING(user_id,order_id)
             WHERE o.user_id=:uid ORDER BY o.order_id DESC
         """):

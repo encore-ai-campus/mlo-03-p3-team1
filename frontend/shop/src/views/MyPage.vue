@@ -156,7 +156,7 @@ function favorite(i) {
       <template v-if="page==='주문 상세'">
         <p v-if="!sessionReady" role="status">주문 내역을 불러오는 중이에요.</p>
         <OrderDetail v-else-if="selectedOrder" :key="selectedOrder.id" :order="selectedOrder" :account="account" :busy="busy" :save-review="saveReview" :review-product="reviewProduct"
-          @product="$emit('product',$event)" @action="(...args)=>$emit('action',...args)" @back="$emit('go',backToList)" />
+          @product="$emit('product',$event)" @action="(...args)=>$emit('action',...args)" @back="$emit('go',backToList)" @ask="$emit('go','1:1 문의내역')" />
         <div v-else class="acEmpty">조회할 수 있는 주문이 없어요.
           <button class="acBtn" @click="$emit('go',user?backToList:'로그인')">{{user?'목록으로':'로그인'}}</button>
         </div>

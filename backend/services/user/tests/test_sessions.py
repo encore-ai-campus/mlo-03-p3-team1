@@ -193,3 +193,12 @@ def test_elapsed_time_does_not_move_orders_that_have_shipment(engine, monkeypatc
         conn.execute(text("INSERT INTO shipments(order_id, status) VALUES (2, 'PICKING'), (3, 'CANCELED')"))
     orders = login().get(AUTH + "session").json()["data"]["orders"]
     assert {order["id"]: order["stage"] for order in orders} == {1: 3, 2: 1, 3: 0}
+
+
+def test_session_orders_can_be_cancelled_only_before_picking(engine):
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO orders VALUES (5, 1, :now, 1, 1000), (5, 2, :now, 0, 1000), (5, 3, :now, 1, 1000)"),
+                     {"now": str(NOW)})
+        conn.execute(text("INSERT INTO shipments(order_id, status) VALUES (2, 'REQUESTED'), (3, 'PICKING')"))
+    orders = login().get(AUTH + "session").json()["data"]["orders"]
+    assert {order["id"]: order["cancellable"] for order in orders} == {1: True, 2: True, 3: False}

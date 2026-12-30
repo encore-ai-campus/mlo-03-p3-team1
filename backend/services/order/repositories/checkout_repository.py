@@ -96,7 +96,8 @@ def search_order_ids(member, criteria):
               **{f"word{i}": literal_contains_pattern(word) for i, word in enumerate(words)}}
     total = member.run("SELECT COUNT(*) " + source, **params).scalar_one()
     rows = member.run("""SELECT o.order_id AS id, o.created_at AS date, o.stage, o.amount, c.claim_type,
-               c.status AS claim_status
+               c.status AS claim_status,
+               (SELECT s.status FROM shipments s WHERE s.order_id=o.order_id) AS shipment_status
     """ + source + """
         ORDER BY o.order_id DESC LIMIT :page_size OFFSET :offset
     """, **params).mappings().all()

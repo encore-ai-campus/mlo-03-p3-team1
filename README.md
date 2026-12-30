@@ -274,7 +274,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 로그인 | `/?page=로그인` | `MyPage` | `POST /auth/login`, 비회원 찜·장바구니가 있으면 `POST /auth/preferences`; 신규 비밀번호 규칙 안내, 기존 계정 로그인 허용 |
 | 마이페이지 | `/?page=마이페이지` | `MyPage`, `OrderHistory` | 공통 API만 사용; 재입고 알림 메뉴·신청 숨김, 기존 알림 주소는 마이페이지로 이동 |
 | 주문/배송 조회, 취소/반품/교환 내역 | `/?page={화면명}` | `OrderHistory` | 로그인 시 `GET /auth/orders/search`, 비로그인 시 로그인 안내 |
-| 주문 상세 | `/?page=주문 상세` | `OrderDetail` | `GET /auth/session`, 취소·반품·교환 `POST /auth/claim` 후 `GET /products/stock`, 상품별 리뷰 등록 `POST /auth/review` |
+| 주문 상세 | `/?page=주문 상세` | `OrderDetail` | `GET /auth/session`(`cancellable`일 때만 취소 버튼 표시, 피킹이 시작되면 1:1 문의 안내), 취소·반품·교환 `POST /auth/claim` 후 `GET /products/stock`, 상품별 리뷰 등록 `POST /auth/review` |
 | 리뷰 | `/?page=리뷰` | `MyPage`, `ReviewForm`, `ReviewStars` | 리뷰·상품명·주문번호 화면 내 검색, 상품 상세 이동, 삭제 확인 후 `POST /auth/review`; 별점 선택, 저장 실패 시 입력 유지 |
 | 좋아요, 배송지 | `/?page={화면명}` | `MyPage` | 좋아요 상품 좌측 정렬, 배송지는 다음 주소 검색 우선 표시; 변경 시 `POST /auth/preferences` |
 | 관심 매장 관리 | `/?page=관심 매장 관리` | `MyPage` | 매장 이름·관심 버튼 모두 관심 등록·해제, 검색 시 `GET /search/stores`, 변경 시 `POST /auth/preferences` |
@@ -350,9 +350,9 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | GET | `/store-stock/products/{product_id}` | | 상품의 매장별 재고 | `product_id` | 매장 코드별 수량 |
 | POST | `/auth/signup` | | 회원가입 (201) | `email`, `password`(영문·특수문자 포함 8~128자) | `null` |
 | POST | `/auth/login` | | 로그인, 세션 쿠키 발급 (8시간) | `email`, `password` | 회원 정보 |
-| GET | `/auth/session` | | 현재 로그인 회원 조회 | - | 회원 정보 (비로그인은 `null`) |
+| GET | `/auth/session` | | 현재 로그인 회원 조회 | - | 회원 정보 (비로그인은 `null`), 주문마다 직접 취소 가능 여부 `cancellable` |
 | GET | `/auth/delivery-addresses` | 🔒 | 본인의 최근 주문 배송지 조회 (8002, 8000 통합 앱에도 포함) | 세션 쿠키 | 최근 주문 20건에서 중복을 제외한 주소 최대 3건; 비로그인 401, private/no-store |
-| GET | `/auth/orders/search` | 🔒 | 내 주문 검색 | `start`, `end`, `keyword`, `status`, `claims`, `page`, `page_size` | `items`, `total`, `page`, `page_size` |
+| GET | `/auth/orders/search` | 🔒 | 내 주문 검색 | `start`, `end`, `keyword`, `status`, `claims`, `page`, `page_size` | `items`(직접 취소 가능 여부 `cancellable` 포함), `total`, `page`, `page_size` |
 | POST | `/auth/logout` | | 로그아웃, 쿠키 삭제 | - | `null` |
 | POST | `/auth/withdraw` | 🔒 | 회원탈퇴 | `password` | `null` |
 | POST | `/auth/preferences` | 🔒 | 이름·찜·장바구니·배송지·관심 매장·재입고 알림 저장 (매장 ID는 DB 매장 `ST-…`, 없는 매장은 400, 기본 매장은 빠져 있어도 관심 매장에 유지) | `name`, `cart`, `likes`, `favorites`, `alerts`, `addresses` | `revision` |

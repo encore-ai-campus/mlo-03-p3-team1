@@ -2,6 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { compileScript, parse } from 'vue/compiler-sfc'
+import vue from '@vitejs/plugin-vue'
+import { createServer } from 'vite'
+import { createSSRApp } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { categories, products, byId, storeList, stores, storeRegions, gyeonggiCities, regionalStores as catalogRegions, installStores, closestStores, nearestStores, installCatalog, rememberProducts, buyLimit, fetchStock, createStockTracker } from '../src/services/catalog.js'
 import {orderStatus, koreaDay} from '../src/services/account.js'
 import {storeDisplayName} from '../src/services/store_stock.js'
@@ -163,6 +167,28 @@ test('주문서는 모의 결제수단을 함께 보내고 재고가 모자라�
   const {descriptor}=parse(source,{filename:'BeautyShop.vue'})
   const {bindings}=compileScript(descriptor,{id:'beauty-shop'})
   for(const name of ['stockLimit','stockShort','payMethods','payMethod']) assert.ok(Object.hasOwn(bindings,name),name)
+})
+
+test('피킹이 시작된 주문은 취소 버튼 대신 1:1 문의를 안내한다', async t => {
+  const { canCancel } = await import('../src/services/account.js')
+  assert.equal(canCancel({ stage: 1, cancellable: true }), true)
+  assert.equal(canCancel({ stage: 1, cancellable: false }), false)
+  // 이 값을 아직 보내지 않는 이전 서버에서는 지금처럼 상품 준비 중까지 취소할 수 있다.
+  assert.deepEqual([0, 1, 2, 3].map(stage => canCancel({ stage })), [true, true, false, false])
+
+  const server = await createServer({ configFile: false, plugins: [vue()], optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, watch: null, ws: false } })
+  t.after(() => server.close())
+  const { default: OrderDetail } = await server.ssrLoadModule('/src/views/OrderDetail.vue')
+  const render = values => renderToString(createSSRApp(OrderDetail, { account: { reviews: [] }, order: {
+    id: 7, date: '2026-12-30T05:00:00', amount: 1000, items: {}, prices: {}, claim: null, cancelled: false, ...values } }))
+  const cancel = />주문 취소</, ask = />1:1 문의하기</
+  const shown = async values => { const html = await render(values); return [cancel.test(html), ask.test(html)] }
+  assert.deepEqual(await shown({ stage: 0, cancellable: true }), [true, false])
+  assert.deepEqual(await shown({ stage: 1, cancellable: false }), [false, true])
+  assert.deepEqual(await shown({ stage: 2, cancellable: false }), [false, false])
+  assert.deepEqual(await shown({ stage: 0, cancellable: false, cancelled: true }), [false, false])
+  assert.match(await render({ stage: 3, cancellable: false }), /반품 신청/)
 })
 
 test('주문과 클레임 상태를 구분한다',()=>{

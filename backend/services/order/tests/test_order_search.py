@@ -70,7 +70,8 @@ class RecordingConnection:
         if sql.lstrip().startswith("SELECT COUNT(*)"):
             return RecordedResult(1)
         if "FROM orders o" in sql:
-            return RecordedResult([{"id": 7, "date": "2026-12-21", "stage": 0, "amount": 15000, "claim_type": None}])
+            return RecordedResult([{"id": 7, "date": "2026-12-21", "stage": 1, "amount": 15000, "claim_type": None,
+                                    "shipment_status": "PICKING"}])
         if "FROM order_payments" in sql:
             return RecordedResult([{"order_id": 7, "method": "카드", "approval": "A1B2C3D4E5F6",
                                     "paid_at": "2026-12-21", "refunded_at": None}])
@@ -94,6 +95,7 @@ def test_order_search_matches_every_word_and_returns_product_info():
     assert "LIKE :word2 ESCAPE '!'" in sql and "CONCAT_WS('', p.brand_name, p.product_name)" in sql
     order = result["items"][0]
     assert result["total"] == 1 and order["items"] == {1: 2, 404: 1}
+    assert "AS shipment_status" in connection.calls[1][0] and order["cancellable"] is False
     assert order["payment"] == {"method": "카드", "approval": "A1B2C3D4E5F6",
                                 "paid_at": "2026-12-21", "refunded_at": None}
     # 상품 테이블에 없는 상품(404)은 상품 정보 없이 주문 품목만 남는다.
