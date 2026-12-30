@@ -329,7 +329,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | --- | --- | :---: | --- | --- | --- |
 | GET | `/products` | | 상품 카탈로그 전체 조회 | `detail`(기존 호출 호환용) | `categories`, `products`, `links` |
 | GET | `/products/stock` | | 상품별 최신 온라인 재고(중앙·지역 물류센터 재고 합계) 조회 | `ids` (쉼표로 구분, 최대 100개) | 상품 ID별 수량 |
-| GET | `/products/{pid}/stats` | | 상품 상세·리뷰 집계 조회 | `pid` | MongoDB 설정 시 `product_cdc`의 `product`, `detail_image_urls`, `reviews_capped`, `reviews_cdc`를 합산한 `reviews`, `product_disclosure_cdc`의 `disclosure` 반환. 상품이 없으면 `data: null`, 고시가 없으면 `disclosure: null`, MongoDB 오류 시 503. SQL 전용 환경은 `likes`, `stock`도 포함 |
+| GET | `/products/{pid}/stats` | | 상품 상세·리뷰 집계 조회 | `pid` | MongoDB 설정 시 `product_cdc`의 `product`, `detail_image_urls`, `reviews_capped`, `reviews_cdc`를 합산한 `reviews`, `product_disclosure_cdc`의 `disclosure` 반환. 저장된 `detail_image_urls`가 없으면 상품 ID로 계산해 반환. 상품이 없으면 `data: null`, 고시가 없으면 `disclosure: null`, MongoDB 오류 시 503. SQL 전용 환경은 `likes`, `stock`도 포함 |
 | GET | `/products/{pid}/reviews` | | 상품 리뷰 목록 (CDC 문서 최신순, 동일 시각은 리뷰 번호 내림차순) | `limit`(1~50, 기본 10), `offset` | 열람 가능한 리뷰 수 `total`, 해당 리뷰 평점 `average`, 현재 페이지 `items` |
 | GET | `/products/{pid}/questions` | | 공개 상품 Q&A 목록 (MongoDB 설정 시 `product_questions_cdc`, 공개 문의 뒤에 예시 표시) | `limit`(1~50, 기본 10), `offset` | `total`, `items` (회원 작성자 마스킹, 예시의 `id`는 음수) |
 | GET | `/search/products` | | 매장 재고·상품 Q&A 등 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` (MariaDB) |

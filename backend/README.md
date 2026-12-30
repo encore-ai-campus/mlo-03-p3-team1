@@ -81,12 +81,13 @@ python -m scripts.manage_admin list
 상품 API에 `MONGO_HOST`, `MONGO_PORT`, `MONGO_DB`, `MONGO_AUTH_SOURCE`, `MONGO_USER`, `MONGO_PASSWORD`를 설정합니다. 쇼핑몰 조회에서 `MONGO_DETAIL_COLLECTION`은 사용하지 않습니다.
 
 - `GET /api/v1/user/products/{pid}/stats`는 `product_cdc`의 상품·가격·`detail_image_urls`와 `reviews_cdc`의 리뷰 건수를 사용합니다. CDC 지연에 따라 표시 가격은 결제 시점의 가격과 다를 수 있습니다.
+- `detail_image_urls`가 문서에 없거나 비어 있으면 API가 적재 스크립트와 같은 규칙으로 상품 ID에서 계산해 반환합니다. 저장된 값이 있으면 그 값을 우선합니다.
 - 리뷰와 공개 Q&A는 각각 `reviews_cdc`, `product_questions_cdc`를 사용합니다. 공개 Q&A는 복제된 문의만 표시합니다. MongoDB 오류 시 503을 반환합니다.
 - 카탈로그 탐색·매장 재고·결제 검증에는 기존 API를 사용합니다. CDC 상세 응답에는 세 컬렉션에 없는 상품 고시가 비어 있습니다.
 
 #### 상세 문서 적재와 검증
 
-`backend/`에서 `python -m scripts.backfill_cdc_detail_image_urls`로 대상 건수를 확인합니다. `product_cdc` 쓰기 권한으로 `--apply`를 붙이면 상품별로 고정 무작위 배정한 이미지 묶음의 URL을 저장하고 전수 대조합니다. 상품을 새로 적재하거나 CDC 문서를 재생성한 뒤에는 이 명령을 다시 실행해 URL을 확인합니다. API 응답에 들어 있는 URL로 Blue·Green에서 MinIO 이미지가 열리는지 확인합니다.
+`backend/`에서 `python -m scripts.backfill_cdc_detail_image_urls`로 대상 건수를 확인합니다. `product_cdc` 쓰기 권한으로 `--apply`를 붙이면 상품별로 고정 무작위 배정한 이미지 묶음의 URL을 저장하고 전수 대조합니다. 이 필드는 MariaDB와 Kafka에 없으므로 CDC 문서를 다시 적재하면 사라질 수 있습니다. 상품을 새로 적재하거나 CDC 문서를 재생성한 뒤에는 이 명령을 다시 실행해 URL을 확인합니다. API 응답에 들어 있는 URL로 Blue·Green에서 MinIO 이미지가 열리는지 확인합니다.
 
 ### 사용자 매장 재고 조회
 
