@@ -1,5 +1,6 @@
 # 재고 관련 SQL을 SQLAlchemy text()로 작성하고 전달받은 연결에서 실행합니다.
 from collections import Counter, defaultdict
+from uuid import uuid4
 
 from sqlalchemy import bindparam, text
 
@@ -140,6 +141,15 @@ def change_stock(connection, changes, reason, order_id=None):
         connection.execute(text("""
             INSERT INTO warehouse_stock (warehouse_id, product_id, quantity) VALUES (:wid, :pid, :qty)
         """), {**keys, "qty": qty})
+
+    if reason == "이동":
+        transfer_id = uuid4().hex
+        connection.execute(text("""
+            INSERT INTO stock_movements (warehouse_id, product_id, quantity, reason, order_id, transfer_id)
+            VALUES (:wid, :pid, :qty, :reason, :oid, :transfer_id)
+        """), [{"wid": wid, "pid": pid, "qty": qty, "reason": reason, "oid": order_id,
+                 "transfer_id": transfer_id} for (pid, wid), qty in deltas.items()])
+        return
 
     connection.execute(text("""
         INSERT INTO stock_movements (warehouse_id, product_id, quantity, reason, order_id)

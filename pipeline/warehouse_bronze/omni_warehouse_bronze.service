@@ -1,0 +1,21 @@
+[Unit]
+Description=OMNI warehouse Bronze CDC archive
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=omni-bronze
+WorkingDirectory=/opt/omni-warehouse-bronze
+EnvironmentFile=/etc/omni-warehouse-bronze.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/omni-warehouse-bronze/.venv/bin/python /opt/omni-warehouse-bronze/archive.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

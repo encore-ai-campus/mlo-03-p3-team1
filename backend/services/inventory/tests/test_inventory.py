@@ -28,7 +28,7 @@ def ledger(tmp_path, monkeypatch):
             "CREATE TABLE warehouse_stock (warehouse_id, product_id, quantity, PRIMARY KEY (warehouse_id, product_id))",
             "INSERT INTO warehouse_stock VALUES ('DC-1',1,6),('ST-1',1,4),('DC-1',2,5)",
             """CREATE TABLE stock_movements (movement_id INTEGER PRIMARY KEY, created_at DEFAULT CURRENT_TIMESTAMP,
-                   warehouse_id, product_id, quantity, reason, order_id)""",
+                   warehouse_id, product_id, quantity, reason, order_id, transfer_id TEXT)""",
         ]:
             c.execute(text(sql))
     monkeypatch.setenv("ADMIN_API_TOKEN", TOKEN)
@@ -109,6 +109,11 @@ def test_transfer_center_to_store_keeps_total(client, ledger):
     totals, stock, moves = state(ledger)
     assert totals == {1: 10, 2: 5}
     assert moves == [("DC-1", 2, -2, "이동"), ("ST-1", 2, 2, "이동")]
+    history = client.get(f"{BASE}/movements", headers=HEADERS).json()["data"]
+    by_warehouse = {row["warehouse_id"]: row for row in history}
+    transfer_id = by_warehouse["DC-1"]["transfer_id"]
+    assert len(transfer_id) == 32
+    assert by_warehouse["ST-1"]["transfer_id"] == transfer_id
     consistent(ledger)
 
 

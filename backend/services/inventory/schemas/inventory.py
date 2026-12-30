@@ -71,3 +71,4 @@ class Movement(BaseModel):
     quantity: int
     reason: str
     order_id: int | None
+    transfer_id: str | None = None

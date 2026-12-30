@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS stock_movements (
     quantity INT NOT NULL CHECK (quantity <> 0),
     reason VARCHAR(16) NOT NULL CHECK (reason IN ('입고', '주문 출고', '취소 복구', '반품 복구', '이동', '조정')),
     order_id BIGINT UNSIGNED NULL,
+    transfer_id CHAR(32) NULL,
+    INDEX ix_sm_transfer (transfer_id),
     INDEX ix_sm_product (product_id, created_at),
     INDEX ix_sm_warehouse (warehouse_id, created_at),
     INDEX ix_sm_order (order_id),

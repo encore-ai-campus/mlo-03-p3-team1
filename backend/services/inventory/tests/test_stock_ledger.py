@@ -28,7 +28,7 @@ def db(tmp_path):
             "CREATE TABLE warehouse_stock (warehouse_id, product_id, quantity, PRIMARY KEY (warehouse_id, product_id))",
             "INSERT INTO warehouse_stock VALUES ('DC-1',1,6),('ST-1',1,4),('DC-1',2,5)",
             """CREATE TABLE stock_movements (movement_id INTEGER PRIMARY KEY, warehouse_id, product_id, quantity,
-                   reason, order_id)""",
+                   reason, order_id, transfer_id TEXT)""",
         ]:
             c.execute(text(sql))
     return engine
@@ -149,7 +149,7 @@ def shop(tmp_path):
             """INSERT INTO warehouse_stock VALUES ('DC-1',1,2),('RC-1',1,5),('RC-1',2,1),('ST-1',1,100),
                    ('DC-4',1,8),('DC-4',2,12)""",
             """CREATE TABLE stock_movements (movement_id INTEGER PRIMARY KEY, warehouse_id, product_id, quantity,
-                   reason, order_id)""",
+                   reason, order_id, transfer_id TEXT)""",
             "CREATE TABLE orders (order_id PRIMARY KEY, postcode)",
             "INSERT INTO orders VALUES (1,'04524'),(2,'48058'),(3,'99999')",
             "CREATE TABLE order_items (order_id, product_id, quantity)",

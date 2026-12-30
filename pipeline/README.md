@@ -20,3 +20,7 @@ export PRODUCT_CATEGORY_LOOKUP_PATH=/home/test/logstash/config/product_categorie
   --path.logs /home/test/logstash/logs \
   -f /home/test/logstash/config/product_search.conf -t
 ```
+
+## 재고 CDC Bronze
+
+재고 현황과 이동 이력 토픽 및 MinIO 적재 절차는 [재고 CDC Bronze 운영 절차](warehouse_bronze/README.md)를 참고합니다.
