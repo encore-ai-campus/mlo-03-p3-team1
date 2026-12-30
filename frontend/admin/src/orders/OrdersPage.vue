@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue'
-import { advanceOrder, canAdvance, canResolve, claimStatuses, listOrders, orderTime, resolveClaim, stageLabel, stages } from './order_api'
+import { advanceOrder, canAdvance, canResolve, claimStatuses, listOrders, movesByShipment, orderTime, resolveClaim, shipmentLabel, stageLabel, stages } from './order_api'
 
 const stage = ref('')
 const claimStatus = ref('')
@@ -69,6 +69,7 @@ onMounted(load)
       <div class="intro">
         <h1>주문 관리</h1>
         <p>주문은 접수 후 시간이 지나면 자동으로 진행되며, 여기서 한 단계씩 앞당길 수 있습니다.
+          출고 작업이 있는 주문은 피킹·포장·출고 작업에 따라 단계가 바뀝니다.
           반품·교환 신청은 회수를 확인한 뒤 완료하거나 거절합니다. 반품 완료 시 재고를 되돌리고 환불합니다.</p>
       </div>
       <form class="toolbar" @submit.prevent="load">
@@ -104,11 +105,18 @@ onMounted(load)
               <span v-if="!order.claim_type" class="track" aria-hidden="true">
                 <i v-for="(name, i) in stages" :key="name" :class="{ on: i <= order.stage }"></i>
               </span>
+              <span v-if="order.shipment_status" class="shipment">출고 작업: {{ shipmentLabel(order) }}</span>
             </td>
             <td class="change">
               <button v-if="canAdvance(order)" class="next" :disabled="busy" @click="advance(order)">
                 다음: {{ stages[order.stage + 1] }}
               </button>
+              <template v-else-if="movesByShipment(order)">
+                <button class="next" disabled :aria-describedby="`shipment-note-${order.order_id}`">
+                  다음: {{ stages[order.stage + 1] }}
+                </button>
+                <span :id="`shipment-note-${order.order_id}`" class="shipment">출고 작업으로 진행</span>
+              </template>
               <span v-else-if="canResolve(order)" class="pair">
                 <button class="accept" :disabled="busy" @click="resolve(order, '완료')">{{ order.claim_type }} 완료</button>
                 <button class="reject" :disabled="busy" @click="resolve(order, '거절')">거절</button>
@@ -164,6 +172,8 @@ onMounted(load)
 .track { display:flex; gap:3px; width:96px; margin-top:7px }
 .track i { flex:1; height:4px; border-radius:2px; background:#e6ece4 }
 .track i.on { background:var(--lime) }
+
+.shipment { display:block; margin-top:6px; color:var(--muted); font-size:12px; white-space:nowrap }
 
 .change { width:1%; }
 .pair { display:inline-flex; gap:6px }

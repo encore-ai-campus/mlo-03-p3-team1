@@ -23,8 +23,24 @@ export function orderTime(value) {
   return time.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' })
 }
 
+const shipmentLabels = {
+  REQUESTED: '피킹 대기', PICKING: '피킹 중', PICKED: '피킹 완료', PACKING: '포장 중', PACKED: '포장 완료',
+  SHIPPED: '출고 완료', DELIVERED: '배송 완료', CANCELED: '출고 취소'
+}
+
+export function shipmentLabel(order) {
+  return shipmentLabels[order.shipment_status] ?? order.shipment_status ?? ''
+}
+
+const inProgress = order => !order.claim_type && order.stage < FINAL_STAGE
+
 export function canAdvance(order) {
-  return !order.claim_type && order.stage < FINAL_STAGE
+  return inProgress(order) && !order.shipment_status
+}
+
+// 출고 작업이 있는 주문은 피킹·포장·출고 작업으로만 단계가 바뀐다. 서버도 직접 변경을 409로 거절한다.
+export function movesByShipment(order) {
+  return inProgress(order) && Boolean(order.shipment_status)
 }
 
 function request(path, body) {

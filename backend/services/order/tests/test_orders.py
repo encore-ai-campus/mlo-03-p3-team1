@@ -3,12 +3,15 @@ from datetime import datetime
 from unittest.mock import MagicMock
 
 import pytest
+from sqlalchemy import create_engine
 
 from app.main import app
 from common import order_progress
 from common.core.config import get_settings
+from common.shipment import workflow
 from services.order.api.admin import get_order_service
 from services.order.repositories import order_repository as repository
+from services.order.schemas.admin import AdminOrderResponse
 from services.order.services.order_service import AdminOrderService
 
 BASE_URL = "/api/v1/admin/orders"
@@ -84,6 +87,30 @@ def test_list_orders_filters_by_claim_status(client, admin_env, monkeypatch):
     assert response.json()["data"][0]["claim_status"] == "신청"
     assert received["claim_status"] == "신청"
     assert client.get(BASE_URL, params={"claim_status": "대기"}, headers=HEADERS).status_code == 422
+
+
+def test_list_orders_shows_shipment_status_only_for_orders_with_shipment(client, admin_env, monkeypatch, tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'orders.db'}")
+    with engine.begin() as db:
+        for sql in (
+            "CREATE TABLE users (user_id, email)", "INSERT INTO users VALUES (1,'a@example.com')",
+            "CREATE TABLE orders (order_id, user_id, created_at, stage, amount, recipient)",
+            "INSERT INTO orders VALUES (7,1,'2026-12-30',1,1000,'가'),(8,1,'2026-12-30',1,2000,'나')",
+            "CREATE TABLE order_items (user_id, order_id, quantity)", "CREATE TABLE order_claims (user_id, order_id, claim_type, status)",
+            "CREATE TABLE stock_movements (movement_id, warehouse_id, order_id, reason, quantity)",
+            "CREATE TABLE warehouse (warehouse_id, name)",
+            "CREATE TABLE shipments (order_id, status)", "INSERT INTO shipments VALUES (8,'PICKING')",
+        ):
+            db.exec_driver_sql(sql)
+        rows = repository.find_orders(db)
+    monkeypatch.setattr(repository, "find_orders", lambda conn, **kwargs: rows)
+    data = client.get(BASE_URL, headers=HEADERS).json()["data"]
+    assert [(row["order_id"], row["shipment_status"]) for row in data] == [(8, "PICKING"), (7, None)]
+
+
+def test_shipment_status_accepts_every_workflow_status():
+    for status in [*workflow.FLOW, workflow.CANCELED]:
+        assert AdminOrderResponse(**{**ORDER_ROW, "shipment_status": status}).shipment_status == status
 
 
 def test_find_orders_sql_combines_stage_and_claim_filters():

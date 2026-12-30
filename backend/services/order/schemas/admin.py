@@ -18,6 +18,9 @@ class AdminOrderResponse(BaseModel):
     fulfillment_center_name: str | None = None
     claim_type: Literal["취소", "반품", "교환"] | None = None
     claim_status: Literal["신청", "완료", "거절"] | None = None
+    # 출고 작업이 없는 주문은 비어 있다. 값이 있으면 단계를 직접 바꿀 수 없다.
+    shipment_status: Literal["REQUESTED", "PICKING", "PICKED", "PACKING", "PACKED", "SHIPPED", "DELIVERED",
+                             "CANCELED"] | None = None
 
 
 class StageAdvanceRequest(BaseModel):
