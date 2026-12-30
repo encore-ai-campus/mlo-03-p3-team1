@@ -138,9 +138,12 @@ def shop(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'shop.db'}")
     with engine.begin() as c:
         for sql in [
-            "CREATE TABLE warehouse (warehouse_id PRIMARY KEY, region_id, facility_type)",
-            """INSERT INTO warehouse VALUES ('DC-1',1,'중앙 물류센터'),('RC-1',1,'지역 물류센터'),
-                   ('ST-1',1,'오프라인 매장'),('DC-4',4,'중앙 물류센터')""",
+            "CREATE TABLE warehouse (warehouse_id PRIMARY KEY, region_id, facility_type, latitude, longitude)",
+            """INSERT INTO warehouse VALUES
+                   ('DC-1',1,'중앙 물류센터',37.5662,126.9777),
+                   ('RC-1',1,'지역 물류센터',37.7149,126.6886),
+                   ('ST-1',1,'오프라인 매장',37.5000,127.0000),
+                   ('DC-4',4,'중앙 물류센터',35.1726,129.1266)""",
             "CREATE TABLE products (product_id PRIMARY KEY, product_name)",
             "INSERT INTO products VALUES (1,'독도 크림'),(2,'수분 토너')",
             "CREATE TABLE product_stock (product_id PRIMARY KEY, quantity)",
@@ -185,6 +188,13 @@ def test_region_of_postcode(postcode, region):
 def test_pick_center_prefers_home_region_and_one_center(shop, need, region, center):
     with shop.connect() as c:
         assert pick_center(c, need, region) == center
+
+
+def test_pick_center_uses_postcode_distance_before_facility_type(shop):
+    with shop.connect() as c:
+        assert pick_center(c, {1: 2}, "10881") == "RC-1"
+        assert pick_center(c, {1: 2}, "04524") == "DC-1"
+        assert pick_center(c, {1: 2}, "99999") == "DC-1"
 
 
 def test_pick_center_ignores_store_stock_and_explains_shortage(shop):

@@ -14,6 +14,8 @@ class AdminOrderResponse(BaseModel):
     amount: int
     recipient: str
     item_count: int
+    fulfillment_center_id: str | None = None
+    fulfillment_center_name: str | None = None
     claim_type: Literal["취소", "반품", "교환"] | None = None
     claim_status: Literal["신청", "완료", "거절"] | None = None
 

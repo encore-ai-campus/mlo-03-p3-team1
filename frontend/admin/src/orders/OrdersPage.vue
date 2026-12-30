@@ -88,7 +88,7 @@ onMounted(load)
     <div v-if="loaded" class="scroll">
       <table>
         <thead>
-          <tr><th>주문번호</th><th>접수 시각</th><th>회원</th><th>수령인</th><th>수량</th><th>금액</th><th>상태</th><th>변경</th></tr>
+          <tr><th>주문번호</th><th>접수 시각</th><th>회원</th><th>수령인</th><th>출고 센터</th><th>수량</th><th>금액</th><th>상태</th><th>변경</th></tr>
         </thead>
         <tbody>
           <tr v-for="order in orders" :key="order.order_id">
@@ -96,6 +96,7 @@ onMounted(load)
             <td class="soft">{{ orderTime(order.created_at) }}</td>
             <td class="soft">{{ order.email }}</td>
             <td>{{ order.recipient }}</td>
+            <td>{{ order.fulfillment_center_name || order.fulfillment_center_id || '-' }}</td>
             <td>{{ order.item_count }}개</td>
             <td class="amount">{{ money(order.amount) }}</td>
             <td class="state">

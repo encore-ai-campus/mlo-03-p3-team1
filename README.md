@@ -293,7 +293,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(전국 3D·2D 보기, 휠 확대·축소로 거점 상세 진입·복귀, 거점 상태 비율·적재율 도넛), `InventoryFilter`, `FacilityDialog`(오프라인 매장 상세의 상품별 우선순위 아래에 3D 매장 시뮬레이션 표시) | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock` |
 | 입출고 내역 | `/admin/network/movements` | `NetworkPage`, `InventoryMovements` | `GET /inventory/movements`로 실이력과 신규 이동 ID 조회 |
 | 재고 현황·관리 | `/admin/network/stock` | `NetworkPage`, `FacilityDialog`, `StockOperation` | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `POST /inventory/lot-operations` |
-| 주문 관리 | `/admin/orders` | `OrdersPage` | `GET /orders`, `POST /orders/{order_id}/stage`, `POST /orders/{order_id}/claim` |
+| 주문 관리 | `/admin/orders` | `OrdersPage`(주문별 출고 센터 표시) | `GET /orders`, `POST /orders/{order_id}/stage`, `POST /orders/{order_id}/claim` |
 | 문의 관리 | `/admin/inquiries` | `InquiriesPage` | `GET /inquiries`, `GET /inquiries/{inquiry_id}`, `POST /inquiries/{inquiry_id}/answer` |
 | 상품 등록 | `/admin/products` | `ProductRegistration` | `GET /products/options`, 상품정보제공고시 13개 항목을 포함해 `POST /products`(입력 오류는 항목별로 표시), 발행 미확인 시 `POST /products/{product_id}/publish` |
 | 데이터 분석 요약 | `/admin/analytics` | `AnalyticsPage` | 미연동 (`/analytics/*` 연동 예정) |
@@ -359,7 +359,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | POST | `/auth/behavior` | | 회원·비회원 행동 수집 (8002, 통합 앱 8000에도 포함). `X-Omni-Request: 1` 필수 | `events`(1~20건): 이벤트·익명/세션 ID, UTC 시각, 유입 경로, 배너 ID·이름 또는 행동별 필드 | Kafka ack 후 202, `accepted_event_ids`, `stage: kafka`, `kafka_published: true`, `records`(topic/key/partition/offset); 장애 시 503, DB·LOT 변경 없음 |
 | POST | `/auth/profile` | 🔒 | 회원정보 수정 (`preferred_store_id`는 DB 매장 `ST-…`) | `name`, `age`, `gender`, `preferred_store_id` | 회원 정보 |
 | POST | `/auth/password` | 🔒 | 비밀번호 변경 후 전체 로그아웃 | `current`, `new_password`(영문·특수문자 포함 8~128자) | `null` |
-| POST | `/auth/checkout` | 🔒 | 장바구니 주문 (배송지 권역 물류센터 한 곳에서 출고, 보낼 센터가 없으면 409) | `address`, `amount`, `method` | 회원 정보 |
+| POST | `/auth/checkout` | 🔒 | 장바구니 주문 (배송지 우편번호 거리순으로 재고가 있는 물류센터 한 곳에서 출고, 없으면 409) | `address`, `amount`, `method` | 회원 정보 |
 | POST | `/auth/direct-checkout` | 🔒 | 상품 바로 주문 (출고 규칙은 장바구니 주문과 같음) | `direct`(`id`, `quantity`), `address`, `amount`, `method` | 회원 정보 |
 | POST | `/auth/claim` | 🔒 | 주문 취소·반품·교환 신청 | `order`, `action` | 회원 정보 |
 | POST | `/auth/review` | 🔒 | 리뷰 등록, `edit=true`면 본인 리뷰 수정, `remove=true`면 삭제 (동시 지정 불가) | `order`, `id`, `stars`, `body`, `remove`, `edit` | 회원 정보 |
@@ -396,7 +396,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |
-| GET | `(기본 경로)` | 전체 주문 목록 | `stage`(0~3), `claim_status`, `limit`, `offset` (모두 선택) |
+| GET | `(기본 경로)` | 전체 주문 목록 (출고 센터 ID·이름 포함) | `stage`(0~3), `claim_status`, `limit`, `offset` (모두 선택) |
 | POST | `/{order_id}/stage` | 주문을 다음 단계로 변경 (단계가 이미 바뀌었으면 409) | `expected_stage` |
 | POST | `/{order_id}/claim` | 반품·교환 신청 처리 (반품 완료 시 출고한 물류센터로 재고 복구) | `decision`(`완료`, `거절`) |
 

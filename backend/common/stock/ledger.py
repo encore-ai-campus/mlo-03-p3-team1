@@ -1,6 +1,10 @@
 # 재고 관련 SQL을 SQLAlchemy text()로 작성하고 전달받은 연결에서 실행합니다.
 import os
+import csv
+import math
 from collections import Counter, defaultdict
+from functools import lru_cache
+from pathlib import Path
 
 from sqlalchemy import bindparam, text
 
@@ -21,6 +25,21 @@ ONLINE_STOCK = """(
 # 우편번호 앞 두 자리의 상한 → 권역(warehouse.region_id).
 # 서울·경기·인천 1, 강원 2, 충북·세종·충남·대전 5, 경북·대구·울산·부산·경남 4, 전북·전남·광주 3, 제주 6
 _POSTCODE_REGIONS = ((23, 1), (26, 2), (35, 5), (53, 4), (62, 3), (63, 6))
+_POSTCODE_COORDINATES = Path(__file__).with_name("data") / "postcode_centroids.csv"
+
+
+@lru_cache(maxsize=1)
+def _postcode_points():
+    with _POSTCODE_COORDINATES.open(encoding="utf-8", newline="") as source:
+        return {row["postcode"]: (float(row["latitude"]), float(row["longitude"]))
+                for row in csv.DictReader(source)}
+
+
+def _distance_km(start, end):
+    lat1, lon1 = map(math.radians, start)
+    lat2, lon2 = map(math.radians, end)
+    arc = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 6371.0 * 2 * math.asin(min(1.0, math.sqrt(arc)))
 
 
 def region_of(postcode):
@@ -42,16 +61,38 @@ def pick_center(connection, need, region):
     배송지 권역의 센터를 먼저, 없으면 다른 권역의 센터를 고른다. 한 주문은 한 센터에서만 보낸다.
     센터 재고 합계가 모자라면 상품별 남은 수량을, 합계는 되지만 한 곳에 모이지 않으면 나눠 주문하라고 알린다.
     """
-    rows = connection.execute(text("""
-        SELECT w.warehouse_id, w.region_id, w.facility_type, ws.product_id, ws.quantity
+    point = _postcode_points().get(region) if isinstance(region, str) else None
+    if isinstance(region, str):
+        region = region_of(region)
+    tracking = os.getenv("ORDER_LOT_TRACKING_ENABLED", "").lower() == "true"
+    stock_query = """
+        SELECT w.warehouse_id, w.region_id, w.facility_type, w.latitude, w.longitude,
+               ws.product_id, ws.quantity
         FROM warehouse_stock ws JOIN warehouse w ON w.warehouse_id = ws.warehouse_id
         WHERE w.facility_type IN :kinds AND ws.product_id IN :ids AND ws.quantity > 0
-    """).bindparams(bindparam("kinds", expanding=True), bindparam("ids", expanding=True)),
+    """
+    if tracking:
+        stock_query = """
+            SELECT w.warehouse_id, w.region_id, w.facility_type, w.latitude, w.longitude,
+                   s.product_id, SUM(s.quantity) AS quantity
+            FROM warehouse_lot_stock s
+            JOIN inventory_lots l ON l.lot_id=s.lot_id
+            JOIN warehouse w ON w.warehouse_id=s.warehouse_id
+            WHERE w.facility_type IN :kinds AND s.product_id IN :ids AND s.quantity > 0
+              AND l.date_status IN ('GENERATED','VERIFIED')
+              AND (l.expires_on IS NULL OR l.expires_on >= CURRENT_DATE)
+            GROUP BY w.warehouse_id, w.region_id, w.facility_type, w.latitude, w.longitude, s.product_id
+        """
+    rows = connection.execute(text(stock_query).bindparams(
+        bindparam("kinds", expanding=True), bindparam("ids", expanding=True)),
         {"kinds": list(CENTERS), "ids": sorted(need)}).all()
     stock, rank, totals = defaultdict(dict), {}, Counter()
-    for warehouse_id, area, kind, product_id, quantity in rows:
+    for warehouse_id, area, kind, latitude, longitude, product_id, quantity in rows:
         stock[warehouse_id][product_id] = quantity
-        rank[warehouse_id] = _center_rank(region, area, kind, warehouse_id)
+        if point is not None and latitude is not None and longitude is not None:
+            rank[warehouse_id] = (0, _distance_km(point, (float(latitude), float(longitude))), warehouse_id)
+        else:
+            rank[warehouse_id] = (1, *_center_rank(region, area, kind, warehouse_id))
         totals[product_id] += quantity
     ready = [w for w, held in stock.items() if all(held.get(pid, 0) >= qty for pid, qty in need.items())]
     if ready:
@@ -69,7 +110,7 @@ def pick_center(connection, need, region):
 def ship_order(connection, order_id, need, postcode):
     """주문 상품을 배송지 권역 우선으로 고른 한 물류센터에서 출고하고, 고른 센터 ID를 돌려준다.
     출고 거점은 재고 이동 이력(stock_movements)의 '주문 출고' 행으로 남는다."""
-    center = pick_center(connection, need, region_of(postcode))
+    center = pick_center(connection, need, postcode)
     _change_order_stock(connection, [(center, pid, -qty) for pid, qty in need.items()], "주문 출고", order_id)
     return center
 
@@ -114,7 +155,7 @@ def _change_order_stock(connection, changes, reason, order_id):
         if sum(available.values()) != total:
             raise ConflictException(f"{warehouse_id}의 상품 재고와 LOT 합계가 일치하지 않습니다.")
         if quantity < 0:
-            allocation = lots.allocate_outbound(available, -quantity)
+            allocation = lots.allocate_outbound(dict(lots.lock_saleable_lots(connection, *key)), -quantity)
         else:
             allocation = lots.order_restore_allocation(connection, order_id, *key, quantity)
         by_site[key] = (available, allocation)

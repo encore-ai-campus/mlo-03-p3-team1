@@ -37,6 +37,20 @@ def lock_lots(conn, warehouse_id, product_id):
     """), {"wid": warehouse_id, "pid": product_id}).all()
 
 
+def lock_saleable_lots(conn, warehouse_id, product_id):
+    """Lock saleable balances in FEFO order for a customer order."""
+    return conn.execute(text("""
+        SELECT s.lot_id, s.quantity FROM warehouse_lot_stock s
+        JOIN inventory_lots l ON l.lot_id=s.lot_id AND l.product_id=s.product_id
+        WHERE s.warehouse_id=:wid AND s.product_id=:pid AND s.quantity>0
+          AND l.date_status IN ('GENERATED','VERIFIED')
+          AND (l.expires_on IS NULL OR l.expires_on>=CURRENT_DATE)
+        ORDER BY CASE WHEN l.expires_on IS NULL THEN 1 ELSE 0 END,
+                 l.expires_on, l.received_on, s.lot_id
+        FOR UPDATE
+    """), {"wid": warehouse_id, "pid": product_id}).all()
+
+
 def create_unknown_lot(conn, product_id, lot_code):
     result = conn.execute(text("""
         INSERT INTO inventory_lots (product_id, lot_code, received_on, date_status)

@@ -29,7 +29,7 @@ def checkout(member, data):
     for pid, qty, price in items:
         member.run("""INSERT INTO order_items(user_id,order_id,product_id,quantity,unit_price)
                     VALUES(:uid,:oid,:pid,:qty,:price)""", oid=oid, pid=pid, qty=qty, price=price)
-    # 배송지 권역 우선으로 고른 한 물류센터에서 출고한다. 재고가 모자라면 409로 주문 전체가 롤백된다.
+    # 배송지 우편번호 대표 좌표에서 가까운 물류센터 중 주문 수량을 채울 수 있는 곳에서 출고한다.
     ledger.ship_order(member.db, oid, {pid: qty for pid, qty, _ in items}, data.address.zip)
     # 결제대행 연동 전 모의 결제: 항상 승인하고 결제수단과 무작위 승인번호만 남긴다.
     member.run("""INSERT INTO order_payments(user_id,order_id,method,approval_no,amount)
