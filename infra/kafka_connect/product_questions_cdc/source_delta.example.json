@@ -3,5 +3,5 @@
   "transforms": "routeProduct,routeReview,routeDisclosure,routeProductQuestions",
   "transforms.routeProductQuestions.type": "org.apache.kafka.connect.transforms.RegexRouter",
   "transforms.routeProductQuestions.regex": "^shop\\.umni\\.product_questions$",
-  "transforms.routeProductQuestions.replacement": "product_questions_cdc"
+  "transforms.routeProductQuestions.replacement": "cdc_shop_product_question"
 }

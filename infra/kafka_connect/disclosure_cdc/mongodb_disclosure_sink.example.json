@@ -1,12 +1,12 @@
 {
-  "name": "product_disclosure_cdc_mongodb_sink",
+  "name": "cdc_shop_product_disclosure_mongodb_sink",
   "config": {
-    "name": "product_disclosure_cdc_mongodb_sink",
+    "name": "cdc_shop_product_disclosure_mongodb_sink",
     "connector.class": "com.mongodb.kafka.connect.MongoSinkConnector",
     "tasks.max": "1",
-    "topics": "product_disclosure_cdc",
+    "topics": "cdc_shop_product_disclosure",
     "database": "umni",
-    "collection": "product_disclosure_cdc",
+    "collection": "cdc_shop_product_disclosure",
     "connection.uri": "mongodb://<user>:<password>@192.168.0.132:27017/?authSource=<auth_db>",
     "change.data.capture.handler": "com.mongodb.kafka.connect.sink.cdc.debezium.rdbms.RdbmsHandler",
     "key.converter": "org.apache.kafka.connect.json.JsonConverter",
