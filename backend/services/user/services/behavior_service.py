@@ -26,7 +26,7 @@ def get_producer():
     return KafkaProducer(
         bootstrap_servers=[server.strip() for server in bootstrap.split(",") if server.strip()],
         client_id="shop_behavior_producer", acks="all", enable_idempotence=True,
-        allow_auto_create_topics=False, retries=3, max_in_flight_requests_per_connection=5,
+        allow_auto_create_topics=False, retries=3, max_in_flight_requests_per_connection=1,
         api_version_auto_timeout_ms=2000, max_block_ms=2000,
         request_timeout_ms=4000, delivery_timeout_ms=10000,
         key_serializer=lambda value: value.encode("utf-8"),

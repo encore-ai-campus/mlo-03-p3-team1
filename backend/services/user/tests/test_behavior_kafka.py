@@ -63,6 +63,7 @@ def test_producer_is_idempotent_and_does_not_auto_create_topics(monkeypatch):
         assert service.get_producer() is service.get_producer()
         assert config["acks"] == "all" and config["enable_idempotence"] is True
         assert config["allow_auto_create_topics"] is False
+        assert config["max_in_flight_requests_per_connection"] == 1
         assert config["key_serializer"]("세션") == "세션".encode("utf-8")
     finally:
         service.get_producer.cache_clear()
