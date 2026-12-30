@@ -1276,10 +1276,10 @@ watch(stockView,view=>{
                 <h4 v-if="account.addresses.length"><span>저장된 배송지</span></h4>
                 <div v-for="(a,i) in account.addresses" :key="'saved-'+i" class="deliveryCard deliveryCardWhite">
                   <span><strong>{{a.recipient}}{{i===0?' · 기본 배송지':''}}</strong><small>{{a.zip}} · {{a.street}} {{a.detail}}</small></span>
-                  <button type="button" class="acBtn" @click="fillAddress(a)">사용하기</button>
+                  <button type="button" class="acBtn" @click="fillAddress(a)">이 배송지 사용하기</button>
                 </div>
                 <div class="newDeliveryInput">
-                  <h4><span>새로 입력하기</span></h4>
+                  <h4><span>배송지 새로 입력하기</span></h4>
                   <label
                     >받는 분<input v-model="recipient" required maxlength="30" placeholder="이름 입력"
                   /></label>
