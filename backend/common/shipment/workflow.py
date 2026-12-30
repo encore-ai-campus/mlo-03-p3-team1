@@ -2,6 +2,8 @@
 # 호출하는 쪽의 트랜잭션(engine.begin()) 안에서 불러야 합니다. 재고는 결제할 때 이미 차감했으므로 건드리지 않습니다.
 # 교착을 피하려고 주문 → 출고 작업 → 재고 순서로 잠급니다.
 import json
+import logging
+import os
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -10,6 +12,8 @@ from sqlalchemy import text
 
 from ..core.exceptions import ConflictException, NotFoundException
 from . import settings
+
+logger = logging.getLogger(__name__)
 
 # 상태는 이 순서로만 진행한다. 건너뛰거나 되돌릴 수 없다.
 FLOW = ("REQUESTED", "PICKING", "PICKED", "PACKING", "PACKED", "SHIPPED", "DELIVERED")
@@ -46,6 +50,10 @@ def create(connection, order_id, warehouse_id, need):
         VALUES (:shipment_id, :line_no, :product_id, :lot_id, :quantity)
     """), [{"shipment_id": shipment["shipment_id"], "line_no": number, **line}
            for number, line in enumerate(lines, start=1)])
+    saved = connection.execute(text("SELECT SUM(quantity) FROM shipment_items WHERE shipment_id=:sid"),
+                               {"sid": shipment["shipment_id"]}).scalar()
+    if saved is None or int(saved) != shipment["total_quantity"]:
+        _stop(order_id, "SHIPMENT_QUANTITY_MISMATCH", f"총수량 {shipment['total_quantity']}, 피킹 수량 {saved}")
     _record(connection, shipment, CREATED_EVENT, now, lines=lines)
     return shipment["shipment_id"]
 
@@ -78,7 +86,10 @@ def advance(connection, shipment_id, event_type, worker_id, available_workers=No
 
 
 def cancel(connection, order_id):
-    """주문 취소와 함께 출고 작업을 취소한다. 주문 행을 먼저 잠근 뒤 부른다. 출고 작업이 없는 주문이면 False."""
+    """고객의 주문 취소와 함께 출고 작업을 취소한다. 피킹을 시작하기 전에만 할 수 있다.
+
+    주문 행을 먼저 잠근 뒤 부른다. 출고 작업이 없는 주문이면 False를 돌려주고, 기존 취소 기준을 따른다.
+    """
     # 없는 행을 잠그면 빈 구간이 잠겨 다른 결제를 막을 수 있으므로, 번호를 먼저 찾고 기본 키로 잠근다.
     shipment_id = connection.execute(text("SELECT shipment_id FROM shipments WHERE order_id=:oid"),
                                      {"oid": order_id}).scalar()
@@ -87,8 +98,8 @@ def cancel(connection, order_id):
     shipment = _lock(connection, shipment_id)
     if shipment["status"] == CANCELED:
         return False
-    if FLOW.index(shipment["status"]) >= FLOW.index("SHIPPED"):
-        raise ConflictException("이미 출고된 주문은 취소할 수 없습니다.", "SHIPMENT_SHIPPED")
+    if shipment["status"] != FLOW[0]:
+        raise ConflictException("상품 준비를 시작해 직접 취소할 수 없어요. 1:1 문의로 알려 주세요.", "SHIPMENT_STARTED")
     now = _now()
     _change_status(connection, shipment_id, CANCELED, now)
     _record(connection, shipment, CANCELED_EVENT, now)
@@ -114,7 +125,7 @@ def _change_status(connection, shipment_id, status, now):
 
 
 def _item_lines(connection, order_id, need):
-    # 재고 코드가 이 주문에 배정한 LOT를 읽는다. LOT 추적이 꺼져 있으면 이력이 없으므로 LOT 없이 한 줄로 만든다.
+    """피킹할 상품·LOT·수량. LOT를 추적하는 주문은 상품마다 배정 합계가 주문 수량과 같아야 한다."""
     lots = defaultdict(list)
     for product_id, lot_id, quantity in connection.execute(text("""
         SELECT l.product_id, l.lot_id, -SUM(l.quantity) FROM stock_movements m
@@ -123,9 +134,29 @@ def _item_lines(connection, order_id, need):
         GROUP BY l.product_id, l.lot_id ORDER BY l.product_id, l.lot_id
     """), {"oid": order_id}):
         lots[product_id].append((lot_id, int(quantity)))
+    # 추적이 꺼져 있고 이력도 없으면 LOT 없이 한 줄로 만든다. 한 상품이라도 이력이 있으면 추적한 주문이다.
+    if not lots and not _lot_tracking_enabled():
+        return [{"product_id": product_id, "lot_id": None, "quantity": quantity}
+                for product_id, quantity in sorted(need.items())]
+    allocated = {product_id: sum(quantity for _, quantity in rows) for product_id, rows in lots.items()}
+    missing = sorted(set(need) - set(allocated))
+    if missing:
+        _stop(order_id, "SHIPMENT_LOT_MISSING", f"LOT 배정이 없는 상품 {missing}")
+    if allocated != need:
+        _stop(order_id, "SHIPMENT_LOT_MISMATCH", f"주문 수량 {need}, LOT 배정 {allocated}")
     return [{"product_id": product_id, "lot_id": lot_id, "quantity": quantity}
-            for product_id, total in sorted(need.items())
-            for lot_id, quantity in lots.get(product_id) or [(None, total)]]
+            for product_id in sorted(lots) for lot_id, quantity in lots[product_id]]
+
+
+def _lot_tracking_enabled():
+    # 재고 원장(common/stock/ledger.py)과 같은 환경변수를 같은 방법으로 읽는다.
+    return os.getenv("ORDER_LOT_TRACKING_ENABLED", "").lower() == "true"
+
+
+def _stop(order_id, code, detail):
+    # 결제 트랜잭션 전체가 롤백되므로 원인은 로그로 남긴다.
+    logger.error("출고 작업 생성 중단 order_id=%s code=%s %s", order_id, code, detail)
+    raise ConflictException("출고 준비 중 문제가 생겨 결제하지 않았어요. 잠시 후 다시 시도해 주세요.", code)
 
 
 def _saved_lines(connection, shipment_id):

@@ -361,7 +361,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | POST | `/auth/password` | 🔒 | 비밀번호 변경 후 전체 로그아웃 | `current`, `new_password`(영문·특수문자 포함 8~128자) | `null` |
 | POST | `/auth/checkout` | 🔒 | 장바구니 주문 (배송지 우편번호 거리순으로 재고가 있는 물류센터 한 곳에서 출고, 없으면 409) | `address`, `amount`, `method` | 회원 정보 |
 | POST | `/auth/direct-checkout` | 🔒 | 상품 바로 주문 (출고 규칙은 장바구니 주문과 같음) | `direct`(`id`, `quantity`), `address`, `amount`, `method` | 회원 정보 |
-| POST | `/auth/claim` | 🔒 | 주문 취소·반품·교환 신청 | `order`, `action` | 회원 정보 |
+| POST | `/auth/claim` | 🔒 | 주문 취소·반품·교환 신청 (출고 작업이 있는 주문은 피킹 시작 후 취소하면 409) | `order`, `action` | 회원 정보 |
 | POST | `/auth/review` | 🔒 | 리뷰 등록, `edit=true`면 본인 리뷰 수정, `remove=true`면 삭제 (동시 지정 불가) | `order`, `id`, `stars`, `body`, `remove`, `edit` | 회원 정보 |
 | POST | `/auth/inquiry` | 🔒 | 1:1 문의·상품 Q&A 등록 | `category`, `product`, `title`, `body`, `public` | 회원 정보 |
 

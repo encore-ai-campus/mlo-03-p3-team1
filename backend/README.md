@@ -91,7 +91,7 @@ python -m scripts.manage_admin list
 
 ### 출고 작업 (피킹·포장·출고)
 
-온라인 결제가 끝나면 주문마다 출고 작업을 만들고 피킹 → 포장 → 출고 → 배송 완료를 기록합니다. 상태, 고객에게 보이는 주문 단계, 이벤트(`logistics_outbox`)를 `common/shipment/workflow.py`에서 한 트랜잭션으로 바꿉니다. 재고는 결제할 때 이미 차감하므로 다시 바꾸지 않습니다. 주문에 배정된 LOT 이력이 있으면 피킹 상품에 연결하고, 없으면 비워 둡니다.
+온라인 결제가 끝나면 주문마다 출고 작업을 만들고 피킹 → 포장 → 출고 → 배송 완료를 기록합니다. 상태, 고객에게 보이는 주문 단계, 이벤트(`logistics_outbox`)를 `common/shipment/workflow.py`에서 한 트랜잭션으로 바꿉니다. 재고는 결제할 때 이미 차감하므로 다시 바꾸지 않습니다. 주문에 배정된 LOT 이력이 있으면 피킹 상품에 연결하고, LOT를 추적하지 않는 주문은 비워 둡니다. 고객은 피킹을 시작하기 전까지만 직접 취소할 수 있습니다.
 
 **배포 전에 DB에 `sql/modules/shipment.sql`이 적용되어 있어야 합니다.** 스위치가 꺼져 있어도 로그인한 회원 요청과 주문 요청이 이 테이블을 조회하므로, 테이블이 없으면 요청이 실패합니다. 통합 앱(8000), 사용자(8002), 상품(8003), 주문(8004)을 모두 배포한 뒤에 스위치를 켭니다. 이전 코드가 남아 있으면 그 서비스가 출고 작업이 있는 주문의 단계를 시간 경과로 올립니다.
 
@@ -103,7 +103,70 @@ python -m scripts.manage_shipment_flow off --admin admin@example.com
 python -m scripts.manage_shipment_flow on --admin admin@example.com --without-worker   # 시험용
 ```
 
-자동 작업자는 아직 없습니다. 지금 켜면 새 주문이 피킹 대기에서 멈추므로 시험할 때만 켭니다. 끄면 새 주문은 기존 방식으로 돌아가고, 이미 만든 출고 작업은 그대로 남습니다.
+자동 작업자는 아직 없습니다. 지금 켜면 새 주문이 피킹 대기에서 멈추므로 시험할 때만 켭니다.
+
+#### 테이블 적용 순서
+
+결제가 출고 센터와 LOT 배정을 읽으므로 `warehouse.sql` → `stock_movement.sql` → `inventory_lots.sql` → `inventory_admin_operations.sql` → `shipment.sql` 순서로 적용합니다. LOT 추적(`ORDER_LOT_TRACKING_ENABLED`)이 꺼져 있어도 `stock_lot_movements` 테이블은 있어야 합니다.
+
+LOT 추적이 켜져 있거나 주문에 LOT 이력이 있으면 상품별 주문 수량, LOT 배정 합계, 피킹 수량을 대조합니다. 다르면 결제 전체를 롤백하고 409를 돌려주며, 원인은 `출고 작업 생성 중단`으로 시작하는 로그에 남깁니다.
+
+| 코드 | 의미 |
+| --- | --- |
+| `SHIPMENT_LOT_MISSING` | LOT 배정이 없는 상품이 있음 |
+| `SHIPMENT_LOT_MISMATCH` | 배정 합계가 주문 수량과 다름 (일부만 배정, 초과, 주문에 없는 상품) |
+| `SHIPMENT_QUANTITY_MISMATCH` | 저장된 피킹 수량이 총수량과 다름 |
+
+#### 켜기 전 확인
+
+1. 네 서비스(8000, 8002, 8003, 8004)의 Blue·Green **모두** 이 기능이 들어간 버전인지 `/health`의 `revision`으로 확인합니다.
+2. 자동 작업자가 동작하는지 확인합니다.
+3. 쇼핑몰의 취소 버튼, 관리자의 단계 변경 버튼, 회원 탈퇴 제한이 출고 상태를 반영하는지 확인합니다. (후속 작업)
+
+#### 끄기와 장애 복구
+
+끄면 **새 주문의 출고 작업 생성만 중단**합니다. 이미 만든 작업은 출고 절차로 끝까지 처리하며, 시간 경과로는 단계가 바뀌지 않습니다. 장애가 나면 아래 순서로 처리합니다.
+
+1. 새 주문이 더 쌓이지 않게 스위치를 끕니다.
+2. 끝나지 않은 작업을 조회합니다.
+
+   ```sql
+   SELECT warehouse_id, status, COUNT(*) AS cnt, MIN(status_changed_at) AS oldest
+   FROM shipments WHERE status NOT IN ('DELIVERED', 'CANCELED')
+   GROUP BY warehouse_id, status ORDER BY oldest;
+   ```
+
+3. 자동 작업자를 복구하고 다시 시작합니다. 이미 처리한 작업을 다시 보내도 한 번만 반영됩니다.
+4. 누락과 불일치를 확인합니다. 아래 두 조회가 모두 0행이어야 합니다.
+
+   ```sql
+   -- 상태에 필요한 이벤트 수와 저장된 이벤트 수가 다른 작업
+   SELECT s.shipment_id, s.status, COUNT(e.id) AS events
+   FROM shipments s LEFT JOIN logistics_outbox e
+     ON e.aggregateid=CAST(s.shipment_id AS CHAR) AND e.aggregatetype='shipment'
+   GROUP BY s.shipment_id, s.status
+   HAVING events<>CASE s.status WHEN 'CANCELED' THEN 2
+     ELSE FIELD(s.status,'REQUESTED','PICKING','PICKED','PACKING','PACKED','SHIPPED','DELIVERED') END;
+
+   -- 주문 단계나 취소 여부가 출고 상태와 다른 주문
+   SELECT o.order_id, o.stage, s.shipment_id, s.status, c.claim_type
+   FROM shipments s JOIN orders o ON o.order_id=s.order_id
+   LEFT JOIN order_claims c ON c.user_id=o.user_id AND c.order_id=o.order_id
+   WHERE (s.status='CANCELED')<>(COALESCE(c.claim_type,'')='취소')
+      OR (s.status<>'CANCELED' AND o.stage<>CASE s.status
+            WHEN 'REQUESTED' THEN 0 WHEN 'SHIPPED' THEN 2 WHEN 'DELIVERED' THEN 3 ELSE 1 END);
+   ```
+
+#### 롤백 제한
+
+끝나지 않은 출고 작업이 있는 동안에는 **이 기능이 없는 이전 버전으로 되돌리지 않습니다.** 이전 버전은 출고 작업이 있는 주문도 시간 경과로 단계를 올립니다. 먼저 스위치를 끄고 위 2번 조회가 0행이 된 뒤에 되돌립니다.
+
+급하게 되돌려야 하면 다음 순서로 합니다.
+
+1. 스위치를 끄고, 되돌릴 버전의 서비스에 `ORDER_STAGE_INTERVAL_SECONDS=0`을 설정해 시간 경과 자동 진행을 멈춥니다. 이 동안에는 출고 작업이 없는 주문의 단계도 멈춥니다.
+2. 되돌린 뒤 위의 불일치 조회로 주문 단계와 출고 상태를 대조합니다.
+3. 불일치가 있으면 실제 물류 상태를 확인해 담당자가 승인한 값으로 고칩니다. 이전 버전에서 취소된 주문은 출고 작업이 취소되지 않으므로 물건이 나가지 않게 먼저 확인합니다.
+4. 호환되는 버전을 다시 배포한 뒤 자동 진행 간격을 되돌립니다.
 
 ### 사용자 매장 재고 조회
 

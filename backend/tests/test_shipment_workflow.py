@@ -79,16 +79,58 @@ def test_create_saves_shipment_items_and_first_event(db):
     assert first["lots"] == []
 
 
+def allocate(engine, *lots, order_id=7):
+    """재고 코드가 남기는 주문 출고 이력과 LOT 배정을 넣는다. lots는 (상품, LOT, 수량)이다."""
+    with engine.begin() as c:
+        for product_id, lot_id, quantity in lots:
+            movement_id = c.execute(text("""INSERT INTO stock_movements(warehouse_id, product_id, quantity, reason, order_id)
+                VALUES ('DC-1', :pid, :qty, '주문 출고', :oid)"""),
+                {"pid": product_id, "qty": -quantity, "oid": order_id}).lastrowid
+            c.execute(text("INSERT INTO stock_lot_movements VALUES (:mid, :pid, :lot, :qty)"),
+                      {"mid": movement_id, "pid": product_id, "lot": lot_id, "qty": -quantity})
+
+
 def test_create_splits_lines_by_lot_that_stock_code_allocated(db):
-    with db.begin() as c:
-        c.execute(text("""INSERT INTO stock_movements VALUES
-            (1,'DC-1',906,-5,'주문 출고',7), (2,'DC-1',906,-9,'주문 출고',8)"""))
-        c.execute(text("INSERT INTO stock_lot_movements VALUES (1,906,4377,-2),(1,906,4012,-3),(2,906,4012,-9)"))
+    allocate(db, (906, 4377, 2), (906, 4012, 3), (12, 31, 1))
+    allocate(db, (906, 4012, 9), order_id=8)
     create(db)
     assert rows(db, "SELECT product_id, lot_id, quantity FROM shipment_items ORDER BY line_no") == [
-        (12, None, 1), (906, 4012, 3), (906, 4377, 2)]
-    assert events(db)[0]["lots"] == [{"product_id": 906, "lot_id": 4012, "quantity": 3},
+        (12, 31, 1), (906, 4012, 3), (906, 4377, 2)]
+    assert events(db)[0]["lots"] == [{"product_id": 12, "lot_id": 31, "quantity": 1},
+                                     {"product_id": 906, "lot_id": 4012, "quantity": 3},
                                      {"product_id": 906, "lot_id": 4377, "quantity": 2}]
+
+
+@pytest.mark.parametrize("tracking, lots, code", [
+    ("true", [], "SHIPMENT_LOT_MISSING"),                                         # 추적 중인데 배정이 하나도 없음
+    ("false", [(906, 4012, 5)], "SHIPMENT_LOT_MISSING"),                          # 한 상품만 배정이 빠짐
+    ("true", [(906, 4012, 3), (12, 31, 1)], "SHIPMENT_LOT_MISMATCH"),             # 일부 수량만 배정
+    ("true", [(906, 4012, 6), (12, 31, 1)], "SHIPMENT_LOT_MISMATCH"),             # 주문보다 많이 배정
+    ("true", [(906, 4012, 5), (12, 31, 1), (77, 9, 1)], "SHIPMENT_LOT_MISMATCH"), # 주문에 없는 상품
+])
+def test_create_stops_when_lot_allocation_differs_from_order(db, monkeypatch, tracking, lots, code):
+    monkeypatch.setenv("ORDER_LOT_TRACKING_ENABLED", tracking)
+    allocate(db, *lots)
+    with pytest.raises(ConflictException) as error:
+        create(db)
+    assert error.value.code == code
+    assert rows(db, "SELECT COUNT(*) FROM shipments") == [(0,)] and events(db) == []
+
+
+def test_create_without_lot_history_is_allowed_only_when_tracking_is_off(db, monkeypatch):
+    monkeypatch.setenv("ORDER_LOT_TRACKING_ENABLED", "false")
+    create(db)
+    assert rows(db, "SELECT SUM(quantity), COUNT(lot_id) FROM shipment_items") == [(6, 0)]
+
+
+def test_create_rolls_back_when_saved_items_differ_from_total(db):
+    with db.begin() as c:
+        c.execute(text("""CREATE TRIGGER lose_item AFTER INSERT ON shipment_items WHEN NEW.product_id=12
+                          BEGIN DELETE FROM shipment_items WHERE product_id=12; END"""))
+    with pytest.raises(ConflictException) as error:
+        create(db)
+    assert error.value.code == "SHIPMENT_QUANTITY_MISMATCH"
+    assert rows(db, "SELECT COUNT(*) FROM shipments") == [(0,)] and events(db) == []
 
 
 @pytest.mark.parametrize("saved, hours", [(None, 24), ("6", 6), ("잘못된 값", 24), ("0", 24)])
@@ -153,13 +195,12 @@ def test_unknown_shipment_and_unknown_step_are_rejected(db):
 
 def test_cancel_stops_later_steps_and_is_recorded_once(db):
     shipment_id = create(db)
-    run_until(db, shipment_id, "PACKING_COMPLETED")
     with db.begin() as c:
         assert workflow.cancel(c, 7) is True
         assert workflow.cancel(c, 7) is False
     assert rows(db, "SELECT status FROM shipments") == [("CANCELED",)]
     with pytest.raises(ConflictException) as error:
-        advance(db, shipment_id, "SHIPPING_COMPLETED")
+        advance(db, shipment_id, "PICKING_STARTED")
     assert error.value.code == "SHIPMENT_CANCELED"
     assert [e["event_type"] for e in events(db)].count("ORDER_CANCELED") == 1
 
@@ -170,12 +211,15 @@ def test_cancel_ignores_orders_without_shipment(db):
     assert events(db) == []
 
 
-def test_cancel_after_shipping_is_rejected(db):
+@pytest.mark.parametrize("last", STEPS)
+def test_cancel_is_rejected_once_picking_started(db, last):
     shipment_id = create(db)
-    run_until(db, shipment_id, "SHIPPING_COMPLETED")
-    with db.begin() as c, pytest.raises(ConflictException):
+    run_until(db, shipment_id, last)
+    before = rows(db, "SELECT status FROM shipments")
+    with db.begin() as c, pytest.raises(ConflictException) as error:
         workflow.cancel(c, 7)
-    assert rows(db, "SELECT status FROM shipments") == [("SHIPPED",)]
+    assert error.value.code == "SHIPMENT_STARTED" and "1:1 문의" in error.value.message
+    assert rows(db, "SELECT status FROM shipments") == before
 
 
 def test_work_continues_after_order_was_deleted_by_withdrawal(db):
