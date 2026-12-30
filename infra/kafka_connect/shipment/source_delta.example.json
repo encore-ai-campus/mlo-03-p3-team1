@@ -1,0 +1,6 @@
+{
+  "column.exclude.list": "umni.shipments.claimed_by,umni.shipments.claimed_until",
+  "transforms.routeShipment.type": "org.apache.kafka.connect.transforms.RegexRouter",
+  "transforms.routeShipment.regex": "^shop\\.umni\\.shipments$",
+  "transforms.routeShipment.replacement": "cdc_logistics_shipment"
+}

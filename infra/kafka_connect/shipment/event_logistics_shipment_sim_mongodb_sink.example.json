@@ -1,0 +1,23 @@
+{
+  "name": "event_logistics_shipment_sim_mongodb_sink",
+  "config": {
+    "connector.class": "com.mongodb.kafka.connect.MongoSinkConnector",
+    "tasks.max": "1",
+    "topics": "event_logistics_shipment_sim",
+    "database": "umni",
+    "collection": "event_logistics_shipment_sim",
+    "connection.uri": "<mongodb_connection_uri>",
+    "document.id.strategy": "com.mongodb.kafka.connect.sink.processor.id.strategy.PartialValueStrategy",
+    "document.id.strategy.partial.value.projection.type": "AllowList",
+    "document.id.strategy.partial.value.projection.list": "event_id",
+    "writemodel.strategy": "com.mongodb.kafka.connect.sink.writemodel.strategy.ReplaceOneDefaultStrategy",
+    "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "false",
+    "errors.tolerance": "all",
+    "errors.log.enable": "true",
+    "errors.log.include.messages": "false",
+    "mongo.errors.tolerance": "data",
+    "consumer.override.auto.offset.reset": "earliest"
+  }
+}
