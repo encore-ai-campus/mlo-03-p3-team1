@@ -11,6 +11,9 @@
     "key.converter": "org.apache.kafka.connect.json.JsonConverter",
     "value.converter": "org.apache.kafka.connect.json.JsonConverter",
     "key.converter.schemas.enable": "true",
-    "value.converter.schemas.enable": "true"
+    "value.converter.schemas.enable": "true",
+    "transforms": "keyFlagToBoolean",
+    "transforms.keyFlagToBoolean.type": "org.apache.kafka.connect.transforms.Cast$Key",
+    "transforms.keyFlagToBoolean.spec": "is_example:boolean"
   }
 }
