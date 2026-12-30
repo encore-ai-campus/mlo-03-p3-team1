@@ -68,16 +68,18 @@ function templateFromScene(id: string, scene: THREE.Object3D): KitTemplate {
 }
 
 /** Loads every kit GLB listed in kit-assets.json. Resolves once; later calls share the same promise. */
-export function loadKit(onProgress?: (done: number, total: number) => void): Promise<void> {
+export function loadKit(
+  onProgress?: (done: number, total: number) => void,
+  modelUrl = (category: string, id: string) => `${import.meta.env.BASE_URL}kit/${category}/${id}.glb`,
+): Promise<void> {
   if (!loading) {
     loading = (async () => {
       const loader = new GLTFLoader();
-      const base = `${import.meta.env.BASE_URL}kit/`;
       const jobs = Object.entries(manifest.assets).flatMap(([category, ids]) => ids.map((id) => ({ category, id })));
       let done = 0;
       await Promise.all(
         jobs.map(async ({ category, id }) => {
-          const gltf = await loader.loadAsync(`${base}${category}/${id}.glb`);
+          const gltf = await loader.loadAsync(modelUrl(category, id));
           templates.set(id, templateFromScene(id, gltf.scene));
           done += 1;
           onProgress?.(done, jobs.length);
