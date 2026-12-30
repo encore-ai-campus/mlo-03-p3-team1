@@ -202,7 +202,7 @@ def test_every_admin_api_rejects_anonymous_requests(admin):
             assert response.status_code == 401, (method, path, response.status_code)
             assert response.json()["error"]["code"] == "ADMIN_UNAUTHORIZED"
             checked += 1
-    assert checked == 31
+    assert checked == 32
 
 
 def test_old_keys_work_only_within_their_scope(admin, monkeypatch):
