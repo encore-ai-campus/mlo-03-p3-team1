@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { effectScope, nextTick, ref } from 'vue'
 import { createBehaviorTracker } from '../src/services/behavior.js'
-import { selectBannerProducts, shopBanners } from '../src/services/banner_catalog.js'
+import { findBanner, selectBannerProducts, shopBanners } from '../src/services/banner_catalog.js'
 import { useSearch } from '../src/services/search.js'
 import { cleanAddress, sameAddress, deliveryRegion } from '../src/services/delivery.js'
 import { locationErrorMessage } from '../src/services/store_stock.js'
@@ -25,8 +25,9 @@ test('배너 추천은 실제 카탈로그에서 관련 상품만 고르고 품�
     { id: 5, name: '선스틱', stock: 0 }, { id: 6, name: 'UV 베이스', paths: [{ sub: '선케어' }], stock: 3 },
     { id: 7, name: '[선크림 세정] 클렌징폼', stock: 4 },
   ]
-  assert.deepEqual(selectBannerProducts(rows, 'heatwave_care').map(p => p.id), [1, 3, 4, 6])
-  assert.deepEqual(selectBannerProducts(rows, 'heatwave_care', { 1: 0 }).map(p => p.id), [6, 3, 4])
+  assert.equal(findBanner('heatwave_care'), undefined)
+  assert.equal(findBanner('holiday_gifts').name, '설날')
+  assert.deepEqual(shopBanners.map(banner => banner.id), ['holiday_gifts', 'sns_beauty', 'moisture_care', 'lip_makeup'])
   assert.deepEqual(selectBannerProducts(rows, 'missing'), [])
   assert.equal(shopBanners.length, new Set(shopBanners.map(b => b.id)).size)
   assert.deepEqual(selectBannerProducts([{ id: 8, name: '선스틱 (+립밤미니)', stock: 2 }], 'lip_makeup'), [])

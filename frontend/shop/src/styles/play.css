@@ -6,10 +6,14 @@
 .shop .recent svg{width:14px}
 .shop .pink{background-image:url('/shop/pink.png');background-color:#ffe6e2}
 .shop .pink .heroText{color:#381c23}
+.shop .seollal{background-image:linear-gradient(90deg,#f8f0e2e8 0%,#f8f0e2aa 34%,transparent 70%),url('/shop/seollal-banner.png');background-color:#f8f0e2}
+.shop .seollal .heroText{color:#1b5142}
+.shop .sns{background-image:linear-gradient(90deg,#d9f7f9e8 0%,#d9f7f9aa 34%,transparent 70%),url('/shop/sns-beauty-banner.png');background-color:#d9f7f9}
+.shop .sns .heroText{color:#064c52}
 .shop .kicker{letter-spacing:-.03em}
 .shop .pink .kicker{color:#b43555}
 .shop .hero i{font-style:normal}
-.shop .pink button:not(.pager button){background:#391f27}
+.shop .pink .heroAction{background:#391f27}
 .shop .finder{display:flex;align-items:center;gap:3%;background:#e9faf4;border-radius:18px;margin-top:20px;padding:6px 3% 6px 1%}
 .shop .location,.shop .myStore{text-align:left;white-space:nowrap}
 .shop .shopArt{width:108px;height:108px;background:url('/shop/store.png') center/contain no-repeat}
@@ -98,7 +102,7 @@
 
 .shop .hero.gloss{background-image:url('/shop/gloss.png');background-position:85% center}
 .shop .gloss .heroText{color:#4e1933}
-.shop .gloss .heroText button{background:#a32056}
+.shop .gloss .heroText .heroAction{background:#a32056}
 @media(max-width:600px){
 .shop .hero.gloss{background-position:83% center}
 .shop .gloss:before{background:linear-gradient(90deg,#ffe5f5 0%,#ffe5f5bd 36%,transparent 64%)}
@@ -150,6 +154,11 @@
 .shop #stockControls{margin-bottom:0}
 .shop .storeMap{margin:38px 0 0}
 .shop .storeMap .mapHost{width:100%;height:clamp(300px,35vw,450px);border:0;border-radius:15px}
+.shop .storeMap p{margin:4px 0 10px;color:#52685a}
+.shop .storeMap small{display:block;margin:0 0 8px;color:#52685a;font-size:12px}
+.shop .nearbyActions{display:flex;align-items:center;gap:10px}
+.shop .nearbyActions .acBtn{padding:7px 10px;border:1px solid #b8d9c8;border-radius:8px;color:#075c46;font-size:12px}
+.shop .nearbyActions a{white-space:nowrap}
 
 .shop .mapHost{isolation:isolate}
 .shop .carousel{position:relative;overflow:hidden;border-radius:20px;margin-top:24px}
@@ -177,6 +186,15 @@
   font-weight:700;
 }
 .shop .storeMap a{color:var(--accent);font-weight:600;text-decoration:none}.shop .storeMap iframe{display:block;margin-top:14px}
+.shop .buyChoice .buyNow:hover,.shop .buyChoice .buyNow:disabled:hover,.shop .productPage .actions .buyNow:hover,.shop .productPage .actions .buyNow:disabled:hover{color:#fff;background:#006950}
+.shop .buyChoice .buyNow:disabled:hover,.shop .productPage .actions .buyNow:disabled:hover{opacity:.58}
+.shop .buyMenu button{color:#27332f}
+.shop .buyMenu button:hover{color:#075c46;background:#edf8f3}
+.shop .deliveryChoices h4>span{display:inline-flex;padding:5px 9px;border-radius:6px;background:#fff0df;color:#a84f12;font-weight:750}
+.shop .deliveryCardWhite{margin:8px 0;padding:12px;background:#fff;border:1px solid #e4e9e5;border-radius:10px}
+.shop .newDeliveryInput{margin-top:18px;padding:14px;background:#fff9f2;border:1px solid #f0d2b3;border-radius:12px}
+.shop .newDeliveryInput h4{margin:0 0 10px}
+.shop .newDeliveryInput>.saveDelivery{margin-bottom:0}
 .shop .mega section button:not(:first-child):is(:hover,:focus-visible){font-weight:700;text-decoration:none}
 
 .shop .info .brandLink{color:#686d72;font-weight:600;gap:3px}

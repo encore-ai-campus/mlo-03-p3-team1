@@ -257,13 +257,13 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 공통 (헤더 로그아웃) | - | `BeautyShop` | `POST /auth/logout` |
 | 공통 (찜·장바구니 변경) | - | `BeautyShop` | 로그인 시 `POST /auth/preferences`, 비로그인 시 브라우저에 저장 |
 | 공통 (고객 행동 수집) | - | `BeautyShop` | 검색·카테고리·상세 표시, 장바구니 저장·주문 성공 후 `POST /auth/behavior`; 배너 ID·실제 이름·유입 경로 기록, Kafka ack 후 수집 성공 |
-| 홈 | `/` | `BeautyShop`, `StorePrompt` | 현재 관심 매장 확인·변경·가까운 매장 찾기 강조. 회원 확인은 `POST /auth/profile`, 비회원은 브라우저 저장. 확인 전 기본 매장은 고객 지역으로 기록하지 않음 |
-| 홈 기획전 배너·선정 상품 | `/?banner={배너 ID}` | `BeautyShop` | 배너 클릭 후 `POST /auth/behavior`; 실제 상품명·카테고리·재고로 자동 선정, `GET /products/stock`으로 재고 갱신. 별도 테마 메뉴·버튼 없음 |
+| 홈 | `/` | `BeautyShop`, `StorePrompt` | 상단 관심 매장 카드에서 계정 매장 확인·링크 복사·현재 위치 기반 변경, 위치 권한을 받은 경우 동 단위 주소와 내 위치 지도 표시. 회원 확인은 `POST /auth/profile`, 비회원은 브라우저 저장 |
+| 홈 기획전 배너·선정 상품 | `/?banner={배너 ID}` | `BeautyShop` | 배너 전체 클릭 또는 `지금 보러가기`; 설날 설빔·수분·립·SNS 기획전 상품은 실제 상품명·카테고리·재고로 자동 선정, `GET /products/stock`으로 재고 갱신. 배너 클릭 후 `POST /auth/behavior` |
 | 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 메인 상품 검색어 입력 시 `GET /search/storefront/products` |
 | 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products`로 카탈로그를 조회하고 `GET /products/{pid}/stats`의 `detail_image_urls`와 `disclosure`로 상세 이미지와 등록된 고시를 표시한다. 리뷰·공개 Q&A는 각각 `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`로, 매장 재고는 `GET /store-stock/stores/{store_code}`로 조회한다. 고시·리뷰·공개 Q&A 목록 위 안내 문구와 예시 질문의 제목 접두어·작성자 표시는 생략한다. 리뷰 작성 권한은 주문 내역과 `GET /auth/session`으로 확인한다. |
 | 브랜드관, 최근 본 상품 | `/?page={화면명}` | `BeautyShop` | 공통 API만 사용 |
 | 랭킹, 신상품, 세일, 뷰티 추천 | - | `BeautyShop` | 임시 비활성화 (`catalog.js`의 `pausedMenus`) |
-| 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products` |
+| 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products`. 관리자 매장 주소·좌표 기반 매장 지도, 사용자가 허용한 GPS 위치·동 주소 지도와 가까운 매장 지정 |
 | 장바구니 | `/?page=장바구니` | `BeautyShop` | `GET /products/stock`, 로그인 후 수량 변경 시 `POST /auth/preferences` |
 | 주문서 | `/?page=주문서` | `BeautyShop` | `GET /products/stock`, `GET /auth/delivery-addresses`로 최근 본인 주문 배송지 사용하기, 저장된 배송지 선택·추가와 다음에도 사용하기는 `POST /auth/preferences`; 장바구니 주문 `POST /auth/checkout`, 바로 구매 `POST /auth/direct-checkout` |
 | 주문 완료 | `/?page=주문 완료` | `BeautyShop` | 공통 API만 사용 |
