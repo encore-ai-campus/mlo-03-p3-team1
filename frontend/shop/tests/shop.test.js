@@ -150,6 +150,12 @@ test('품절 상품은 주문 메뉴 대신 비활성 품절 버튼을 보여준
   assert.match(source,/v-if="open && !soldOut"/)
 })
 
+test('상품 상세 주문 메뉴에서 장바구니 추가 후 장바구니 화면으로 이동한다',()=>{
+  const source=readFileSync(new URL('../src/views/BeautyShop.vue', import.meta.url),'utf8')
+  assert.match(source,/<BuyChoice :sold-out="!stockLimit\(current\)" @buy="buy\(current, qty\)" @cart="add\(current, qty, true\)"/)
+  assert.match(source,/if\(openCart\)await router\.push\(\{path:'\/',query:\{page:'장바구니'\}\}\)/)
+})
+
 test('주문서는 모의 결제수단을 함께 보내고 재고가 모자라면 결제 버튼을 막는다',()=>{
   const source=readFileSync(new URL('../src/views/BeautyShop.vue', import.meta.url),'utf8')
   assert.match(source,/method:payMethod\.value/)
