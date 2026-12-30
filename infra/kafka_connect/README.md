@@ -27,7 +27,7 @@ curl -fsS 'http://127.0.0.1:18083/connectors?expand=status'
 
 각 Connector와 Task가 `RUNNING`인지 확인한다. Connector-01의 `127.0.0.1:8084`는 MinIO Bronze용 별도 Worker다. 두 Worker는 서로 다른 Connect 그룹을 사용한다.
 
-8083 Worker는 `FileConfigProvider`로 서비스 계정 전용 파일 `/opt/kafka/config/omni-cdc-db.properties`를 읽는다. Source에는 MariaDB 복제 권한과 `umni` 조회 권한을 가진 전용 계정을 사용한다. MongoDB Sink 계정은 대상 컬렉션 6개에 필요한 권한으로 제한한다. Connect 설정에는 파일 참조를 등록하고 접속값은 넣지 않는다. 기존 공용 DB 계정은 다른 운영 서비스도 사용하므로 별도의 교체 계획으로 관리한다.
+Connect는 팀이 합의한 공용 DB 계정 `omni`를 사용한다. 8083 Worker의 `FileConfigProvider`가 접근 권한을 제한한 `/opt/kafka/config/omni-cdc-shared-db.properties`에서 MariaDB와 MongoDB의 접속값을 읽는다. Connect 설정에는 접속값 대신 파일 참조를 등록한다.
 
 ## 저장 경로와 자동 시작
 
@@ -42,7 +42,7 @@ curl -fsS 'http://127.0.0.1:18083/connectors?expand=status'
 
 ## 커넥터를 모두 잃었을 때
 
-커넥터 설정과 Source 오프셋은 Kafka 토픽에 저장되므로 Kafka 데이터를 잃으면 함께 사라진다. Connector-01의 `/var/backups/omni-cdc/`에 변경 직전 설정을 root 전용으로 보관한다. 복구 시 전용 계정과 자격 증명 파일을 먼저 준비하고, Connector 설정은 파일을 참조하도록 등록한다. 백업에는 이전 접속 정보가 들어 있을 수 있으므로 저장소나 로그로 옮기지 않는다.
+커넥터 설정과 Source 오프셋은 Kafka 토픽에 저장되므로 Kafka 데이터를 잃으면 함께 사라진다. Connector-01의 `/var/backups/omni-cdc/`에 변경 직전 설정을 root 전용으로 보관한다. 복구 시 공용 DB 계정의 접속값을 자격 증명 파일에 준비하고, Connector 설정은 파일을 참조하도록 등록한다. 백업에는 이전 접속 정보가 들어 있을 수 있으므로 저장소나 로그로 옮기지 않는다.
 
 1. CDC 토픽을 파티션 3개, `shop-signal`을 파티션 1개로 먼저 만든다. 소비자가 켜져 있으면 토픽이 파티션 1개로 자동 생성될 수 있으므로 `--describe`로 확인한다.
 2. MongoDB Sink 4개를 등록하고 `RUNNING`인지 확인한다.
