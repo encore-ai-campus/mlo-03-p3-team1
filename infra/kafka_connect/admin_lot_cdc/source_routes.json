@@ -1,0 +1,8 @@
+{
+  "transforms.routeWarehouseLotStock.type": "org.apache.kafka.connect.transforms.RegexRouter",
+  "transforms.routeWarehouseLotStock.regex": "^shop\\.umni\\.warehouse_lot_stock$",
+  "transforms.routeWarehouseLotStock.replacement": "cdc_logistics_warehouse_lot_stock",
+  "transforms.routeStockLotMovement.type": "org.apache.kafka.connect.transforms.RegexRouter",
+  "transforms.routeStockLotMovement.regex": "^shop\\.umni\\.stock_lot_movements$",
+  "transforms.routeStockLotMovement.replacement": "cdc_logistics_stock_lot_movement"
+}

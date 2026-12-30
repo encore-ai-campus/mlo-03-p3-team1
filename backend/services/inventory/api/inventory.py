@@ -8,9 +8,10 @@ from sqlalchemy import Engine
 from common.database.dependencies import get_db_engine
 from common.response import ApiResponse, ok
 
-from ..schemas.inventory import (AdjustmentRequest, Movement, ReceiptRequest, StockChangeResult,
+from ..schemas.inventory import (AdjustmentRequest, LotOperationRequest, LotOperationResult, Movement, ReceiptRequest, StockChangeResult,
                                         TransferRequest)
 from ..services.inventory_service import AdminInventoryService
+from ..services.lot_operations_service import LotOperationsService
 
 router = APIRouter()
 
@@ -20,7 +21,12 @@ def get_inventory_service(engine: Annotated[Engine, Depends(get_db_engine)]) -> 
 
 
 ServiceDep = Annotated[AdminInventoryService, Depends(get_inventory_service)]
-Reason = Literal["입고", "주문 출고", "취소 복구", "반품 복구", "이동", "조정"]
+Reason = Literal["입고", "출고", "주문 출고", "취소 복구", "반품 복구", "이동", "조정"]
+
+
+@router.post("/lot-operations", response_model=ApiResponse[LotOperationResult])
+def manage_lot_stock(engine: Annotated[Engine, Depends(get_db_engine)], body: LotOperationRequest):
+    return ok(LotOperationsService(engine).apply(body), "LOT 재고를 반영했습니다.")
 
 
 @router.post("/receipts", response_model=ApiResponse[StockChangeResult])

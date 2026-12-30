@@ -1,6 +1,7 @@
 # 관리자 재고 입고·조정·이동 요청과 재고 이동 이력 응답 형식입니다.
 from datetime import datetime
-from typing import Annotated
+from uuid import UUID
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
@@ -71,3 +72,31 @@ class Movement(BaseModel):
     quantity: int
     reason: str
     order_id: int | None
+    transfer_id: str | None = None
+
+
+class LotOperationRequest(InItem):
+    request_id: UUID
+    action: Literal["receipt", "issue", "transfer"]
+    warehouse_id: WarehouseId
+    to_warehouse_id: WarehouseId | None = None
+
+    @model_validator(mode="after")
+    def validate_destination(self):
+        if self.action == "transfer":
+            if not self.to_warehouse_id or self.to_warehouse_id == self.warehouse_id:
+                raise ValueError("출발지와 다른 도착지를 선택하세요.")
+        elif self.to_warehouse_id is not None:
+            raise ValueError("이동에만 도착지를 지정할 수 있습니다.")
+        return self
+
+
+class LotOperationLine(StockChange):
+    movement_id: int
+    lots: dict[int, int]
+
+
+class LotOperationResult(BaseModel):
+    request_id: UUID
+    reason: str
+    changes: list[LotOperationLine]

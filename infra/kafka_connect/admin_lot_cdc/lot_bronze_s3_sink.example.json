@@ -1,0 +1,21 @@
+{
+  "name": "lot_bronze_s3_sink",
+  "config": {
+    "connector.class": "io.aiven.kafka.connect.s3.AivenKafkaConnectS3SinkConnector",
+    "tasks.max": "1",
+    "topics": "cdc_logistics_warehouse_lot_stock,cdc_logistics_stock_lot_movement",
+    "consumer.override.auto.offset.reset": "earliest",
+    "key.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
+    "value.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
+    "header.converter": "org.apache.kafka.connect.storage.StringConverter",
+    "aws.access.key.id": "${env:BRONZE_S3_ACCESS_KEY}",
+    "aws.secret.access.key": "${env:BRONZE_S3_SECRET_KEY}",
+    "aws.s3.endpoint": "${env:BRONZE_S3_ENDPOINT}",
+    "aws.s3.bucket.name": "omni-lake",
+    "aws.s3.region": "us-east-1",
+    "file.name.template": "bronze/logistics/lot_inventory/topic={{topic}}/partition={{partition}}/{{start_offset}}.parquet",
+    "file.compression.type": "none",
+    "format.output.type": "parquet",
+    "format.output.fields": "key,value,offset,timestamp,headers"
+  }
+}
