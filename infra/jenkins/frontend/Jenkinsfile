@@ -124,9 +124,10 @@ if __name__=='__main__':
     runtime(plan['active'])
     print(mode,json.dumps(plan),flush=True)
     state=Path('/run/omni-frontend-'+version+'.json')
-    if mode=='inspect':
+    if mode in ('inspect', 'inspect-only'):
         run('haproxy','-c','-f',str(cfg))
-        state.write_text(json.dumps(plan))
+        if mode=='inspect':
+            state.write_text(json.dumps(plan))
         sys.exit()
     require(json.loads(state.read_text())==plan,'Stale plan')
     if mode=='active':
@@ -403,7 +404,8 @@ LABELS
             when { expression { env.OMNI_ADMIN == 'true' } }
             steps {
                 script {
-                    ha('inspect','none')
+                    // Admin publishes to both servers without a traffic switch.
+                    ha('inspect-only','none')
                     def admin = load 'infra/jenkins/frontend/admin/deploy.groovy'
                     admin.publish()
                     sh 'bash infra/jenkins/frontend/check_admin.sh frontend/admin/dist/index.html'

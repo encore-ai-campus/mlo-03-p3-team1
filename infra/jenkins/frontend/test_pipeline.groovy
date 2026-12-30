@@ -1,6 +1,7 @@
 // Run from the repository root with Groovy. Never execute SSH, shell or HTTP calls.
 def simulate(String labels, String standby, String failure = '', boolean manual = false) {
     def trace = []
+    def proxyModes = []
     def vars = new Binding([
         env: [BUILD_NUMBER:'42'], currentBuild:[currentResult:'SUCCESS'], any:'any', scm:[:]
     ])
@@ -63,6 +64,8 @@ def simulate(String labels, String standby, String failure = '', boolean manual 
         def target = args.publishers.first()
         def transfer = target.transfers.first()
         def color = target.configName.tokenize('-').last()
+        def proxy = transfer.execCommand =~ /admin\.sock (inspect-only|inspect) /
+        if (proxy.find()) proxyModes << proxy.group(1)
         if (transfer.sourceFiles == 'frontend/admin/dist/**') {
             assert transfer.removePrefix == 'frontend/admin/dist'
             assert transfer.remoteDirectory == "omni-admin-${vars.env.RELEASE}"
@@ -85,6 +88,8 @@ def simulate(String labels, String standby, String failure = '', boolean manual 
         shell.evaluate(new File('infra/jenkins/frontend/' + (manual ? 'admin/' : '') + 'Jenkinsfile'))
         assert !failure
         assert notifyHandlers.size() == 1
+        if (!manual && labels.startsWith('none|admin|')) assert proxyModes == ['inspect-only']
+        if (!manual && labels.startsWith('blue|noadmin|nowarehouse|')) assert proxyModes == ['inspect']
     } catch (IllegalStateException ex) {
         assert failure && ex.message == failure
     }
