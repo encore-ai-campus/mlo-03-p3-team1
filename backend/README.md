@@ -100,10 +100,36 @@ python -m scripts.manage_admin list
 ```bash
 python -m scripts.manage_shipment_flow status
 python -m scripts.manage_shipment_flow off --admin admin@example.com
-python -m scripts.manage_shipment_flow on --admin admin@example.com --without-worker   # 시험용
+python -m scripts.manage_shipment_flow on --admin admin@example.com
 ```
 
-자동 작업자는 아직 없습니다. 지금 켜면 새 주문이 피킹 대기에서 멈추므로 시험할 때만 켭니다.
+자동 작업자가 멈춰 있으면 새 주문이 피킹 대기에서 멈추므로 켜기를 거절합니다. 시험할 때만 `--without-worker`를 붙입니다. 관리자 API(`PUT /api/v1/admin/shipments/settings`)로도 바꿀 수 있습니다.
+
+#### 자동 작업자
+
+[자동 작업자](../infra/shipment_worker/README.md)가 아래 시간과 인원에 맞춰 출고 작업을 진행합니다. 상품이 한 종류이고 밀린 작업이 없으면 주문부터 배송 완료까지 약 79분입니다.
+
+| 항목 (`minutes` 이름) | 기본값 |
+| --- | --- |
+| 피킹 시작 전 대기 (`wait`) | 10분. 고객이 직접 취소할 수 있는 시간이며 3D 창고의 관리자도 지킵니다. |
+| 피킹 (`pick`, `pick_item`) | 3분 + 상품 종류마다 1분 |
+| 포장 (`pack`) | 3분 |
+| 출고 (`ship`) | 2분 |
+| 출고부터 배송 완료까지 (`delivery`) | 60분 |
+
+| 센터 | 피킹 | 포장 | 출고 |
+| --- | :---: | :---: | :---: |
+| 중앙 물류센터 | 4명 | 3명 | 2명 |
+| 지역 물류센터 | 2명 | 2명 | 1명 |
+
+바꾸면 재시작 없이 몇 초 안에 적용됩니다. 인원은 기본값과 다르게 할 센터만 `warehouse_workforce`에 저장하며, 0명이면 그 작업을 멈춥니다.
+
+```bash
+python -m scripts.manage_shipment_flow minutes wait 30 --admin admin@example.com
+python -m scripts.manage_shipment_flow workers DC-01 PICKING 6 --admin admin@example.com
+```
+
+관리자가 맡은 작업은 자동 작업자가 건너뛰고, 2분 동안 작업이 없으면 이어서 처리합니다.
 
 #### 테이블 적용 순서
 
@@ -120,7 +146,7 @@ LOT 추적이 켜져 있거나 주문에 LOT 이력이 있으면 상품별 주�
 #### 켜기 전 확인
 
 1. 네 서비스(8000, 8002, 8003, 8004)의 Blue·Green **모두** 이 기능이 들어간 버전인지 `/health`의 `revision`으로 확인합니다.
-2. 자동 작업자가 동작하는지 확인합니다.
+2. `python -m scripts.manage_shipment_flow status`에서 자동 작업자가 `동작 중`인지 확인합니다.
 3. 아래 후속 작업이 모두 운영에 배포되고 완료 기준을 만족하는지 확인합니다. 담당자는 확인한 항목에 체크하고 PR 링크를 적습니다. **하나라도 남아 있으면 켜지 않습니다.**
 
    - [ ] **회원 탈퇴 제한** ([#182](https://github.com/encore-ai-campus/mlo-03-p3-team1/issues/182)): 배송이 끝나지 않은 주문이나 처리 중인 취소·교환·반품이 있으면 탈퇴를 거절하고 이유를 안내합니다. 취소가 완료된 주문은 배송 단계가 낮아도 미완료로 세지 않습니다.
@@ -140,7 +166,7 @@ LOT 추적이 켜져 있거나 주문에 LOT 이력이 있으면 상품별 주�
    GROUP BY warehouse_id, status ORDER BY oldest;
    ```
 
-3. 자동 작업자를 복구하고 다시 시작합니다. 이미 처리한 작업을 다시 보내도 한 번만 반영됩니다.
+3. [자동 작업자](../infra/shipment_worker/README.md#운영)를 복구하고 다시 시작합니다. 이미 처리한 작업을 다시 보내도 한 번만 반영됩니다.
 4. 누락과 불일치를 확인합니다. 아래 두 조회가 모두 0행이어야 합니다.
 
    ```sql
@@ -177,7 +203,7 @@ LOT 추적이 켜져 있거나 주문에 LOT 이력이 있으면 상품별 주�
 **되돌리기 전**
 
 1. 스위치를 꺼 새 출고 작업이 생기지 않게 합니다.
-2. 자동 작업자를 멈추고 센터에 출고 작업 중지를 알립니다.
+2. 두 서버의 [자동 작업자를 멈추고](../infra/shipment_worker/README.md#운영) 센터에 출고 작업 중지를 알립니다.
 3. HAProxy에서 고객의 취소·반품·교환 신청과 관리자의 단계 변경을 점검 상태로 바꿉니다. 이전 버전은 출고 작업이 있는 주문만 골라 막을 수 없으므로 **모든 주문에 적용됩니다.** 아래 규칙을 API를 받는 `frontend`의 `use_backend`보다 위에 넣습니다.
 
    ```haproxy

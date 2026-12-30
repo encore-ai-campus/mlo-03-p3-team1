@@ -1,22 +1,17 @@
 # 출고 작업 스위치를 켜고 끄는 서버 명령을 검사합니다.
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 from common.shipment import settings
-from scripts.manage_shipment_flow import change, status
+from common.shipment.workflow import utc_now
+from scripts.manage_shipment_flow import change, set_minutes, set_workers, status
 
 pytestmark = pytest.mark.filterwarnings("ignore:The default datetime adapter")
 
 
 @pytest.fixture
-def db(tmp_path):
-    engine = create_engine(f"sqlite:///{tmp_path / 'flow.db'}")
-    with engine.begin() as c:
-        c.execute(text("CREATE TABLE logistics_settings (setting_key PRIMARY KEY, setting_value, updated_at, updated_by)"))
-        c.execute(text("CREATE TABLE admin_users (admin_id INTEGER PRIMARY KEY, email, is_active)"))
-        c.execute(text("INSERT INTO admin_users VALUES (3,'admin@example.com',1),(4,'old@example.com',0)"))
-    yield engine
-    engine.dispose()
+def db(shipment_db):
+    return shipment_db
 
 
 def enabled(engine):
@@ -42,8 +37,34 @@ def test_only_active_admin_can_change(db, email):
         change(db, False, email)
 
 
-def test_turning_on_needs_confirmation_while_no_worker_exists(db):
-    # 자동 작업자(2단계)가 없을 때 켜면 새 주문이 피킹 대기에서 멈춘다.
+def test_turning_on_needs_running_worker(db):
+    # 자동 작업자가 멈춰 있을 때 켜면 새 주문이 피킹 대기에서 멈춘다.
     with pytest.raises(ValueError, match="자동 작업자"):
         change(db, True, "admin@example.com")
     assert enabled(db) is False
+    with db.begin() as c:
+        settings.mark_worker(c, utc_now())
+    change(db, True, "admin@example.com")
+    assert enabled(db) is True
+
+
+def test_minutes_are_changed_by_name_and_checked(db):
+    set_minutes(db, "wait", 30, "admin@example.com")
+    with db.connect() as c:
+        assert settings.minutes(c)["wait"] == 30
+    for name, value in (("wait", -1), ("wait", 10081), ("none", 5)):
+        with pytest.raises(ValueError):
+            set_minutes(db, name, value, "admin@example.com")
+
+
+def test_workers_are_changed_per_center(db):
+    for count in (6, 0):
+        set_workers(db, "DC-1", "PICKING", count, "admin@example.com")
+        with db.connect() as c:
+            crew = settings.workers(c)
+            assert crew["DC-1"]["PICKING"] == count and crew["DC-1"]["PACKING"] == 3
+    for center, task, count in (("ST-1", "PICKING", 1), ("NONE", "PICKING", 1), ("DC-1", "SLEEP", 1), ("DC-1", "PICKING", 1000)):
+        with pytest.raises(ValueError):
+            set_workers(db, center, task, count, "admin@example.com")
+    with db.connect() as c:
+        assert c.execute(text("SELECT COUNT(*) FROM warehouse_workforce")).scalar() == 1
