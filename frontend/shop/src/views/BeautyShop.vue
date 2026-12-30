@@ -15,10 +15,10 @@ import {accountPages,orderLabel,reviewableOrder,reviewBlockedReason} from '../se
 import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
+import StoreLocationMap from '../components/StoreLocationMap.vue'
 import { useSearch } from '../services/search'
 import { behaviorTracker } from '../services/behavior'
 import { findBanner, selectBannerProducts } from '../services/banner_catalog'
-import StorePrompt from '../components/StorePrompt.vue'
 import { cleanAddress, sameAddress, fetchRecentAddresses, deliveryRegion } from '../services/delivery'
 import { products, byId, stores, storeList as branches, storeRegions, storesReady, loadStores, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, ratingScore, reviewCount, shippingFee, benefitBadges, fetchStock, createStockTracker, productDisplay } from '../services/catalog'
 import { storeDisplayName, storeLocation, useStockRequest, locationErrorMessage, reverseGeocodeCoordinates } from '../services/store_stock'
@@ -78,16 +78,14 @@ async function saveReview(review) {
 }
 const store = saved('store', '')
 const confirmedStore = ref('')
-const storeShareUrl = computed(() => {
-  const id = confirmedStore.value || account.value.preferred_store_id || store.value
-  return stores[id] ? `${location.origin}/?page=매장%20재고%20찾기&lookup=${encodeURIComponent(id)}` : ''
-})
-async function shareStore() {
-  if (!storeShareUrl.value) return
-  try {
-    await navigator.clipboard.writeText(storeShareUrl.value)
-    toast('관심 매장 링크를 복사했어요.')
-  } catch { toast('링크를 복사하지 못했어요. 사이트 주소를 확인해 주세요.') }
+const preferredStore = computed(() => branches.find(branch => branch.i === (account.value.preferred_store_id || store.value)) || null)
+const storeMenuOpen = ref(false)
+const mapFocusRequest = ref(0)
+function openPreferredStore() {
+  const id = preferredStore.value?.i
+  if (!id) return
+  show('매장 재고 찾기', current.value, id, '#store-location-map')
+  storeMenuOpen.value = false
 }
 async function confirmStore(id) {
   const selected = branches.find(branch => branch.i === id)
@@ -109,6 +107,16 @@ function findNearbyStores() {
   byStore.value = true
   show('매장 재고 찾기', current.value, '', '#nearby-stores')
   useCurrentLocation()
+}
+async function showNearbyStore(b) {
+  region.value = b.region || region.value
+  city.value = b.city || ''
+  branch.value = ''
+  inventoryCode.value = b.code
+  byStore.value = true
+  mapFocusRequest.value++
+  await nextTick()
+  document.getElementById('store-location-map')?.scrollIntoView({behavior:'smooth', block:'center'})
 }
 const region = ref('서울')
 const city = ref('')
@@ -585,6 +593,12 @@ watch([nearbyHeading, () => route.hash], ([heading, hash]) => {
     heading.scrollIntoView({block:'start'})
   }
 }, {flush:'post'})
+watch([inventoryStore, () => route.hash], async ([selected, hash]) => {
+  if (!selected || hash !== '#store-location-map') return
+  await nextTick()
+  document.getElementById('store-location-map')?.scrollIntoView({block:'center'})
+  mapFocusRequest.value++
+}, {flush:'post'})
 function search(q) {
   q = q.trim()
   browse(q ? '“' + q + '” 검색 결과' : '전체 상품', -1, '', q)
@@ -774,7 +788,14 @@ watch(stockView,view=>{
         <button v-else :disabled="busy" @click="action('logout',{},'home')">로그아웃</button>
         <button @click="go('주문/배송 조회')">주문배송</button>
         <button @click="go('고객센터')">고객센터</button>
-        <button @click="checkStock()">엄니도영 매장</button>
+        <div class="storeHover" @mouseenter="storeMenuOpen=true" @mouseleave="storeMenuOpen=false" @focusin="storeMenuOpen=true" @focusout="e=>{if(!e.currentTarget.contains(e.relatedTarget))storeMenuOpen=false}" @keydown.esc="storeMenuOpen=false">
+          <button type="button" :aria-expanded="storeMenuOpen" @click="storeMenuOpen=!storeMenuOpen">엄니도영 매장</button>
+          <div v-if="storeMenuOpen" class="storeHoverPanel">
+            <p v-if="preferredStore">관심 매장은 <button type="button" class="storeHoverName" @click="openPreferredStore">{{ preferredStore.name }}</button> 입니다.</p>
+            <p v-else>관심 매장을 아직 등록하지 않았어요.</p>
+            <button type="button" class="storeHoverAction" @click="show('매장 재고 찾기')">매장 위치 찾기</button>
+          </div>
+        </div>
       </div>
       <div class="wrap top" @mouseenter="menuOpen=false">
         <button class="wordmark" aria-label="엄니도영 홈" @click="browse()">
@@ -801,9 +822,6 @@ watch(stockView,view=>{
             <Icon name="bag" />장바구니<b v-if="count">{{ count }}</b>
           </button>
         </div>
-        <StorePrompt v-if="!panel && view==='home'" :stores="branches" :preferred-id="account.preferred_store_id || store"
-          :confirmed-id="confirmedStore" :busy="busy" :share-url="storeShareUrl"
-          @confirm="confirmStore" @locate="findNearbyStores" @share="shareStore" />
       </div>
       <nav class="wrap" @mouseover="e=>{if(!e.target.closest('.all'))menuOpen=false}" @focusin="e=>{if(!e.target.closest('.all'))menuOpen=false}">
         <button class="all" :class="{active:menuOpen}" :aria-expanded="menuOpen" @click="menuOpen=!menuOpen">
@@ -861,16 +879,6 @@ watch(stockView,view=>{
               </button>
             </div>
           </div>
-          <section class="finder">
-            <button class="location" @click="checkStock()">
-              <span class="shopArt"></span>
-              <span><strong>매장 재고 찾기</strong><small>방문 전, 원하는 상품이 있는지 확인하세요</small></span>
-            </button>
-            <form @submit.prevent="checkStock(lookup)">
-               <input type="search" v-model="lookup" maxlength="100" aria-label="매장 재고 검색" placeholder="상품명 또는 매장명 입력"/>
-               <button aria-label="재고 검색">재고 조회 <Icon name="search"/></button>
-            </form>
-          </section>
         </div>
       </template>
       <div v-else class="crumb"><button @click="browse()">홈</button> / <CategoryTrail v-if="group>=0" :group="group" :sub="sub" @browse="browse" /><template v-else>{{ view }}</template></div>
@@ -1051,9 +1059,7 @@ watch(stockView,view=>{
               <Icon name="heart" />
             </button>
             <button class="primary" :disabled="!stockLimit(current)" @click="add(current, qty)">담기</button>
-            <button type="button" class="buyNow" :disabled="!stockLimit(current)" @click="buy(current, qty)">
-              {{ stockLimit(current) ? '주문하기' : '품절' }}
-            </button>
+            <BuyChoice :sold-out="!stockLimit(current)" @buy="buy(current, qty)" @cart="add(current, qty)" />
           </div>
         </div>
         <div class="productDetailContent">
@@ -1186,23 +1192,11 @@ watch(stockView,view=>{
               <p v-else>해당 매장이 없어요.</p>
             </template>
           </template>
-          <section v-if="userLocation" class="storeMap userLocationMap" aria-labelledby="current-location-title">
-            <h3 id="current-location-title">내 위치</h3>
-            <p role="status">{{ resolvingLocationAddress ? '동 단위 위치를 확인하고 있어요.' : userLocationAddress || '동 단위 주소를 확인하지 못했어요.' }}</p>
-            <small v-if="userLocation.accuracy">GPS 오차 반경 약 {{ Math.round(userLocation.accuracy) }}m</small>
-            <a :href="'https://www.google.com/maps/search/?api=1&query='+userLocation.lat+','+userLocation.lon" target="_blank" rel="noopener">Google 지도에서 내 위치 보기 ↗</a>
-            <iframe class="mapHost" :key="'user-'+userLocation.lat+'-'+userLocation.lon" title="현재 위치 지도"
-              :src="'https://www.google.com/maps?q='+userLocation.lat+','+userLocation.lon+'&hl=ko&z=17&output=embed'"
-              allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
-          </section>
-          <section v-if="inventoryStore" class="storeMap">
-            <h3>{{ inventoryStore.displayName }} 위치</h3>
-            <p>{{ inventoryStore.address }}</p>
-            <a :href="'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(inventoryStore.displayName+' '+inventoryStore.address)" target="_blank" rel="noopener">Google 지도에서 매장 보기 ↗</a>
-            <iframe class="mapHost" :key="inventoryCode" :title="inventoryStore.displayName+' 매장 위치 지도'"
-              :src="'https://www.google.com/maps?q='+encodeURIComponent(inventoryStore.displayName+' '+inventoryStore.address)+'&hl=ko&z=16&output=embed'"
-              allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
-
+          <section v-if="userLocation || inventoryStore" id="store-location-map" class="storeMap" aria-labelledby="store-location-title">
+            <h3 id="store-location-title">내 위치와 매장 위치</h3>
+            <p v-if="userLocation" role="status">{{ resolvingLocationAddress ? '동 단위 위치를 확인하고 있어요.' : userLocationAddress || '동 단위 주소를 확인하지 못했어요.' }}<small v-if="userLocation.accuracy"> · GPS 오차 반경 약 {{ Math.round(userLocation.accuracy) }}m</small></p>
+            <p v-if="inventoryStore">{{ inventoryStore.displayName }} · {{ inventoryStore.address }}</p>
+            <StoreLocationMap :store="inventoryStore" :user-location="userLocation" :user-location-address="userLocationAddress" :focus-request="mapFocusRequest" />
           </section>
           <section v-if="byStore || stockItems.some(p => p.id === current.id)" class="nearbyStock" aria-labelledby="nearby-stores">
             <div class="row">
@@ -1223,9 +1217,8 @@ watch(stockView,view=>{
                     <small>{{ formatDistance.format(b.distance) }} km<span v-if="b.stock !== null"> · 재고 {{ b.stock }}개</span></small>
                   </div>
                   <div class="nearbyActions">
-                    <button v-if="b.i" type="button" class="acBtn" @click="confirmStore(b.i)">이 매장으로 지정</button>
-                    <a :href="'https://www.google.com/maps/dir/?api=1&destination='+b.lat+','+b.lon"
-                      target="_blank" rel="noopener" :aria-label="b.displayName+' 길찾기'">길찾기 ↗</a>
+                    <button v-if="b.i" type="button" class="acBtn" @click="showNearbyStore(b)">매장 위치 확인</button>
+                    <button v-if="b.i" type="button" class="acBtn registerStore" :disabled="busy" @click="confirmStore(b.i)">관심 매장으로 등록</button>
                   </div>
                 </li>
               </ul>

@@ -6,7 +6,7 @@ import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-test('상품 정보를 받은 쇼핑몰이 초기화되어 홈을 렌더링한다', async t => {
+test('상품 정보를 받은 쇼핑몰이 초기화되어 홈을 렌더링하고 본문 매장 선택 영역을 숨긴다', async t => {
   const server = await createServer({
     configFile: false,
     plugins: [vue()],
@@ -42,5 +42,6 @@ test('상품 정보를 받은 쇼핑몰이 초기화되어 홈을 렌더링한�
   const html = await renderToString(app)
   assert.deepEqual(warnings, [])
   assert.match(html, /<h1>/)
-  assert.match(html, /매장 재고 찾기/)
+  assert.match(html, /엄니도영 매장/)
+  assert.doesNotMatch(html, /매장 재고 검색/)
 })
