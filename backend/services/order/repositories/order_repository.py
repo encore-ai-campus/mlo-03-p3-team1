@@ -7,11 +7,13 @@ from common.stock import ledger
 
 
 def find_orders(connection, stage=None, limit=50, offset=0, claim_status=None):
+    # 전체 주문을 연결한 뒤 정렬하면 몇 초가 걸리므로, 화면에 보일 주문 번호를 먼저 고르고 나머지 정보를 연결한다.
     filters = []
     if stage is not None:
         filters.append("o.stage=:stage")
     if claim_status is not None:
-        filters.append("c.status=:claim_status")
+        filters.append("pc.status=:claim_status")
+    claims = "" if claim_status is None else "JOIN order_claims pc ON pc.user_id=o.user_id AND pc.order_id=o.order_id"
     where = "WHERE " + " AND ".join(filters) if filters else ""
     return [dict(row) for row in connection.execute(text(f"""
         SELECT o.order_id, o.user_id, u.email, o.created_at, o.stage, o.amount, o.recipient,
@@ -20,7 +22,12 @@ def find_orders(connection, stage=None, limit=50, offset=0, claim_status=None):
                c.claim_type, c.status AS claim_status, s.status AS shipment_status,
                (SELECT COALESCE(SUM(i.quantity), 0) FROM order_items i
                 WHERE i.user_id=o.user_id AND i.order_id=o.order_id) AS item_count
-        FROM orders o
+        FROM (
+            SELECT o.order_id FROM orders o {claims} {where}
+            ORDER BY o.order_id DESC
+            LIMIT :limit OFFSET :offset
+        ) page
+        JOIN orders o ON o.order_id=page.order_id
         JOIN users u ON u.user_id=o.user_id
         LEFT JOIN stock_movements sm ON sm.movement_id = (
             SELECT MIN(m.movement_id) FROM stock_movements m
@@ -29,9 +36,7 @@ def find_orders(connection, stage=None, limit=50, offset=0, claim_status=None):
         LEFT JOIN warehouse w ON w.warehouse_id=sm.warehouse_id
         LEFT JOIN shipments s ON s.order_id=o.order_id
         LEFT JOIN order_claims c ON c.user_id=o.user_id AND c.order_id=o.order_id
-        {where}
         ORDER BY o.order_id DESC
-        LIMIT :limit OFFSET :offset
     """), {"stage": stage, "claim_status": claim_status, "limit": limit, "offset": offset}).mappings()]
 
 

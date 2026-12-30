@@ -113,14 +113,54 @@ def test_shipment_status_accepts_every_workflow_status():
         assert AdminOrderResponse(**{**ORDER_ROW, "shipment_status": status}).shipment_status == status
 
 
-def test_find_orders_sql_combines_stage_and_claim_filters():
+@pytest.fixture
+def orders_db(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'order_pages.db'}")
+    with engine.begin() as db:
+        for sql in (
+            "CREATE TABLE users (user_id, email)", "INSERT INTO users VALUES (1,'a@example.com'),(2,'b@example.com')",
+            "CREATE TABLE orders (order_id, user_id, created_at, stage, amount, recipient)",
+            """INSERT INTO orders VALUES (1,2,'2026-12-30',3,1000,'가'),(2,1,'2026-12-30',0,1000,'나'),
+               (3,2,'2026-12-30',3,1000,'다'),(4,1,'2026-12-30',3,1000,'라'),(5,2,'2026-12-30',0,1000,'마')""",
+            "CREATE TABLE order_items (user_id, order_id, quantity)", "INSERT INTO order_items VALUES (1,4,2),(1,4,3),(2,5,1)",
+            "CREATE TABLE order_claims (user_id, order_id, claim_type, status)",
+            "INSERT INTO order_claims VALUES (2,1,'반품','신청'),(1,2,'취소','완료'),(1,4,'교환','신청')",
+            "CREATE TABLE stock_movements (movement_id, warehouse_id, order_id, reason, quantity)",
+            "INSERT INTO stock_movements VALUES (1,'DC-01',4,'주문 출고',-2),(2,'DC-02',4,'주문 출고',-3)",
+            "CREATE TABLE warehouse (warehouse_id, name)", "INSERT INTO warehouse VALUES ('DC-01','중앙'),('DC-02','남부')",
+            "CREATE TABLE shipments (order_id, status)",
+        ):
+            db.exec_driver_sql(sql)
+        yield db
+
+
+@pytest.mark.parametrize("filters, expected", [
+    ({"limit": 2}, [5, 4]),
+    ({"limit": 2, "offset": 2}, [3, 2]),
+    ({"stage": 3, "limit": 2}, [4, 3]),
+    ({"claim_status": "신청"}, [4, 1]),
+    ({"claim_status": "신청", "limit": 1, "offset": 1}, [1]),
+    ({"stage": 0, "claim_status": "완료"}, [2]),
+    ({"stage": 0, "claim_status": "신청"}, []),
+])
+def test_find_orders_filters_and_pages_newest_first(orders_db, filters, expected):
+    assert [row["order_id"] for row in repository.find_orders(orders_db, **filters)] == expected
+
+
+def test_find_orders_keeps_joined_details(orders_db):
+    row = repository.find_orders(orders_db, limit=1, offset=1)[0]
+    assert (row["order_id"], row["email"], row["item_count"]) == (4, "a@example.com", 5)
+    assert (row["fulfillment_center_id"], row["fulfillment_center_name"]) == ("DC-01", "중앙")
+    assert (row["claim_type"], row["claim_status"], row["shipment_status"]) == ("교환", "신청", None)
+
+
+@pytest.mark.parametrize("filters", [{}, {"stage": 3}, {"claim_status": "신청"}])
+def test_find_orders_picks_page_before_joining_details(filters):
+    # 전체 주문을 회원·재고 이력과 연결한 뒤 정렬하면 주문이 많을 때 몇 초가 걸린다.
     db = MagicMock()
-    repository.find_orders(db, stage=3, claim_status="신청")
-    sql, params = str(db.execute.call_args.args[0]), db.execute.call_args.args[1]
-    assert "WHERE o.stage=:stage AND c.status=:claim_status" in sql
-    assert (params["stage"], params["claim_status"]) == (3, "신청")
-    repository.find_orders(db)
-    assert "WHERE" not in str(db.execute.call_args.args[0]).split("LEFT JOIN order_claims")[1]
+    repository.find_orders(db, **filters)
+    sql = str(db.execute.call_args.args[0])
+    assert sql.index("LIMIT :limit") < sql.index("JOIN users")
 
 
 def fake_claim(monkeypatch, claim, resolved=1):
@@ -220,7 +260,8 @@ def test_elapsed_progress_sql_only_moves_forward_without_claims():
     db.execute.return_value.scalars.return_value.all.return_value = [7, 9]
     order_progress.progress_by_elapsed_time(db, 600, user_id=3)
     (select, selected), (update, updated) = [call.args for call in db.execute.call_args_list]
-    assert "o.user_id=:uid" in str(select) and selected == {"interval": 600, "uid": 3}
+    assert "o.user_id=:uid" in str(select)
+    assert selected == {"interval": 600, "uid": 3, "after": 0, "batch": order_progress.BATCH_SIZE}
     assert updated == {"interval": 600, "ids": [7, 9]}
     for sql in (str(select), str(update)):
         assert "LEAST(3" in sql and "o.stage<LEAST" in sql
@@ -242,6 +283,28 @@ def test_elapsed_progress_skips_update_when_nothing_is_due():
     db.execute.return_value.scalars.return_value.all.return_value = []
     assert order_progress.progress_by_elapsed_time(db, 600) == 0
     assert db.execute.call_count == 1
+
+
+@pytest.mark.parametrize("count, batches", [(5, [2, 2, 1]), (4, [2, 2])])
+def test_elapsed_progress_updates_every_due_order_in_batches(monkeypatch, count, batches):
+    monkeypatch.setattr(order_progress, "BATCH_SIZE", 2)
+    due, updated = list(range(10, 10 + count)), []
+
+    class Connection:
+        def execute(self, statement, params):
+            result = MagicMock()
+            if "UPDATE" in str(statement):
+                updated.append(params["ids"])
+                result.rowcount = len(params["ids"])
+            else:
+                assert "ORDER BY o.order_id" in str(statement) and "LIMIT :batch" in str(statement)
+                rows = [oid for oid in due if oid > params["after"]][:params["batch"]]
+                result.scalars.return_value.all.return_value = rows
+            return result
+
+    assert order_progress.progress_by_elapsed_time(Connection(), 600) == count
+    assert [len(ids) for ids in updated] == batches
+    assert [oid for ids in updated for oid in ids] == due
 
 
 def test_elapsed_progress_disabled_when_interval_zero():
