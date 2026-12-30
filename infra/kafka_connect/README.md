@@ -8,8 +8,10 @@ Connector-01의 `omni_kafka_connect.service`가 `/opt/kafka/config/connect-distr
 | `product-connector` · `umni.reviews` | `cdc_shop_review` | `cdc_shop_review_mongodb_sink` | `umni.cdc_shop_review` |
 | `product-connector` · `umni.product_disclosures` | `cdc_shop_product_disclosure` | `cdc_shop_product_disclosure_mongodb_sink` | `umni.cdc_shop_product_disclosure` |
 | `product-connector` · `umni.product_questions` | `cdc_shop_product_question` | `cdc_shop_product_question_mongodb_sink` | `umni.cdc_shop_product_question` |
+| `product-connector` · `umni.shipments` | `cdc_logistics_shipment` | `cdc_logistics_shipment_mongodb_sink` | `umni.cdc_logistics_shipment` |
+| `event_logistics_shipment_source` · `umni.logistics_outbox` | `event_logistics_shipment` | `event_logistics_shipment_mongodb_sink` | `umni.event_logistics_shipment` |
 
-상품 상세 API는 위 MongoDB 컬렉션을 읽는다. Logstash는 상품 토픽을 소비하며 Elasticsearch 별칭 `shop_products_v1`을 사용한다. 자세한 내용은 [백엔드 README](../../backend/README.md#쇼핑몰-상품-상세-조회)를 참고한다.
+상품 상세 API는 위 컬렉션 중 `cdc_shop_*`를 읽는다. Logstash는 상품 토픽을 소비하며 Elasticsearch 별칭 `shop_products_v1`을 사용한다. 자세한 내용은 [백엔드 README](../../backend/README.md#쇼핑몰-상품-상세-조회)를 참고한다.
 
 상품 Source와 Sink의 키·값 변환기는 Connector별로 `JsonConverter`, `schemas.enable=true`를 지정한다. Worker 공통값은 그대로 둔다. 상품 Sink의 소비자 그룹은 `connect-cdc_shop_product_mongodb_sink`다. 이 그룹의 파티션별 커밋 위치는 Source의 MariaDB binlog 위치와 별도로 관리한다.
 
