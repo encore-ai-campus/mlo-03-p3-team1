@@ -191,6 +191,20 @@ def test_cdc_product_reads_disclosure_from_mongo_without_sql(client, cdc, origin
     cdc["reviews_cdc"].count_documents.assert_called_once_with({"_id.product_id": 101})
 
 
+@pytest.mark.parametrize("stored", ["missing", None, []])
+def test_cdc_product_assigns_detail_images_when_not_stored(client, cdc, stored):
+    from services.product.repositories.detail_image_urls import detail_image_urls
+
+    row = cdc["product_cdc"].find_one.return_value
+    if stored == "missing":  # CDC 재적재나 신규 등록 직후의 문서
+        del row["detail_image_urls"]
+    else:
+        row["detail_image_urls"] = stored
+
+    urls = client.get(DETAIL_URL).json()["data"]["detail_image_urls"]
+    assert urls and urls == detail_image_urls(101)
+
+
 @pytest.mark.parametrize("broken,status", [("missing", 200), ("incomplete", 503), ("offline", 503)])
 def test_cdc_product_never_falls_back_to_sql(client, cdc, broken, status):
     from pymongo.errors import ServerSelectionTimeoutError

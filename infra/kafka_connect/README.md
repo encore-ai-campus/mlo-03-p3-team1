@@ -43,8 +43,9 @@ systemctl is-enabled omni_mongodb_sink_connect.service
 3. Source에 `snapshot.include.collection.list`로 적재할 테이블을 지정해 등록한다. 재고처럼 큰 테이블은 제외하고, 저장할 소비자를 띄운 뒤 증분 스냅샷으로 따로 적재한다. 저장된 오프셋이 없으면 초기 스냅샷이 자동으로 시작되며, 시작할 때 MariaDB에 전역 읽기 잠금이 걸린다(2026-12-30 약 4.5초).
 4. 로그의 `Snapshot ended with SnapshotResult [status=COMPLETED`와 모든 Sink의 지연 0을 확인한 뒤 원본과 MongoDB를 행 단위로 대조한다. 스냅샷에는 삭제가 없으므로 원본에 없는 문서도 찾는다.
 5. Source 설정에서 `snapshot.include.collection.list`를 빼고, 로그에서 저장된 오프셋부터 binlog에 다시 연결됐는지 확인한다.
+6. `product_cdc.detail_image_urls`를 다시 채운다. 이 필드는 MariaDB에 없어 재적재로 복구되지 않고 4번의 대조에서도 드러나지 않는다. 상품 서버의 `/home/test/omni_product/current`에서 `./venv/bin/python -m scripts.backfill_cdc_detail_image_urls`로 대상 건수를 확인하고 `--apply`를 붙여 실행한다. 자세한 내용은 [백엔드 README](../../backend/README.md#상세-문서-적재와-검증)를 참고한다.
 
-2026-12-30에는 이 순서로 상품 11,320건, 리뷰 255,563건, Q&A 396,228건, 고시 11,320건을 약 10분 동안 적재했고 네 테이블 모두 원본과 일치했다.
+2026-12-30에는 이 순서로 상품 11,320건, 리뷰 255,563건, Q&A 396,228건, 고시 11,320건을 약 10분 동안 적재했고 네 테이블 모두 원본과 일치했다. 다만 6번을 빠뜨려 상품 상세 이미지가 보이지 않았고, 같은 날 스크립트를 실행해 복구했다.
 
 ## 전환 검증 기록
 

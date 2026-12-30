@@ -10,6 +10,7 @@ from pymongo.errors import PyMongoError
 from common.core.exceptions import AppException
 
 from .catalog_repository import DISCLOSURE_FIELDS
+from .detail_image_urls import detail_image_urls
 
 SNAPSHOT_KIND = "shop_product_snapshot_v1"
 PRODUCT_CDC_COLLECTION = "product_cdc"
@@ -61,7 +62,8 @@ def read_cdc_product(pid):
             },
             "reviews": (row.get("review_count") or 0) + reviews,
             "reviews_capped": bool(row.get("review_count_capped")),
-            "detail_image_urls": row.get("detail_image_urls", []),
+            # MariaDB에 없는 값이라 CDC 재적재나 신규 등록 직후에는 비어 있다.
+            "detail_image_urls": row.get("detail_image_urls") or detail_image_urls(pid),
             "disclosure": read_cdc_disclosure(db, pid),
         }
     except (PyMongoError, ValueError, KeyError) as exc:
