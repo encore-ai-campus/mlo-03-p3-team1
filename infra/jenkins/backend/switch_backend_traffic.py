@@ -286,12 +286,14 @@ def parse_args(argv):
     parser.add_argument("--service", required=True, choices=sorted(SERVICES))
     parser.add_argument("--backend", required=True)
     parser.add_argument("--port", required=True, type=int)
-    parser.add_argument("--action", required=True, choices=("switch", "standby-off", "standby-on", "standby-restore"))
+    parser.add_argument("--action", required=True, choices=("switch", "standby-off", "standby-on", "standby-restore", "ensure-behavior-route"))
     parser.add_argument("--target")
     parser.add_argument("--allow-unknown-revision", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     service = SERVICES[args.service]
+    require(args.action != "ensure-behavior-route" or args.service == "user",
+            "고객 행동 수집 경로는 user 서비스에만 연결합니다.")
     require((args.backend, args.port) == (service.backend, service.port),
             f"{args.service} 서비스의 값이 아닙니다: {args.backend} {args.port} (허용 {service.backend} {service.port})")
     if args.action == "switch":
@@ -303,11 +305,46 @@ def parse_args(argv):
     return args, service
 
 
+def ensure_behavior_route(text):
+    """Add just the collector's exact path before the existing user routing rule."""
+    endpoints = ("/api/v1/user/auth/behavior", "/api/v1/user/auth/delivery-addresses")
+    lines = text.splitlines(True)
+    rules = [index for index, line in enumerate(lines)
+             if line.partition("#")[0].split() == ["use_backend", "user-server", "if", "is_user"]]
+    require(len(rules) == 1, "사용자 라우팅 규칙이 하나여야 합니다.")
+    index = rules[0]
+    require(any(line.partition("#")[0].split() == ["use_backend", "fastapi-server", "if", "is_api"]
+                for line in lines[index + 1:]), "사용자 규칙 뒤에 통합 API 라우팅이 있어야 합니다.")
+    indent = lines[index][:len(lines[index]) - len(lines[index].lstrip())]
+    for endpoint in endpoints:
+        existing = [i for i, line in enumerate(lines) if endpoint in line.partition("#")[0].split()]
+        if existing:
+            require(len(existing) == 1 and existing[0] < index and
+                    lines[existing[0]].split()[:3] == ["acl", "is_user", "path"],
+                    "수집·배송지 경로의 기존 라우팅이 예상과 다릅니다.")
+            continue
+        lines.insert(index, f"{indent}acl is_user path {endpoint}\n")
+        index += 1
+    return "".join(lines)
+
+
 def plan(args, service, servers, active, states):
     """바꿀 서버 상태를 정하고 사전 조건을 확인한다. 바꿀 것이 없으면 None."""
     standby = next(ip for ip in servers if ip != active)
     current = {ip: state for ip, (_, _, state) in servers.items()}
     names = service.servers
+
+    if args.action == "ensure-behavior-route":
+        require(states.get(names[active]) == "UP", "사용자 활성 서버가 UP 상태여야 합니다.")
+        require_same_version(args, service, active)
+        for ip in service.servers:
+            with urllib.request.urlopen(f"http://{ip}:{service.port}/openapi.json", timeout=5) as response:
+                paths = json.load(response).get("paths", {})
+            require("post" in paths.get("/api/v1/user/auth/behavior", {}),
+                    f"{ip}에 고객 행동 수집 API가 아직 없습니다.")
+            require("get" in paths.get("/api/v1/user/auth/delivery-addresses", {}),
+                    f"{ip}에 최근 배송지 조회 API가 아직 없습니다.")
+        return current
 
     if args.action == "switch":
         if args.target == active:
@@ -353,6 +390,10 @@ def main(argv=None):
         log(f"{service.backend} {args.action}: 현재 활성 {service.servers[active]}({active}), "
             f"대상 {args.target or '예비 서버'}, 상태 {states}")
 
+        if args.action == "ensure-behavior-route" and ensure_behavior_route(text) == text:
+            log("고객 행동 수집 경로가 이미 사용자 서비스에 연결되어 있습니다.")
+            return
+
         wanted = plan(args, service, servers, active, states)
         if wanted is None:
             return
@@ -363,7 +404,10 @@ def main(argv=None):
             require(all(revisions.values()) or args.allow_unknown_revision,
                     f"두 서버의 버전을 확인하지 못해 예비 서버를 빼지 않습니다: {revisions}")
 
-        candidate = build_candidate(lines, servers, wanted)
+        candidate = ensure_behavior_route(text) if args.action == "ensure-behavior-route" else build_candidate(lines, servers, wanted)
+        if args.action == "ensure-behavior-route" and candidate == text:
+            log("고객 행동 수집 경로가 이미 사용자 서비스에 연결되어 있습니다.")
+            return
         _, new_servers, _ = parse_servers(candidate, service)
         require({ip: state for ip, (_, _, state) in new_servers.items()} == wanted,
                 "전환 설정 생성 결과가 올바르지 않습니다.")

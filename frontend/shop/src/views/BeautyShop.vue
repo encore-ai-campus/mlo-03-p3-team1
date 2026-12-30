@@ -16,13 +16,24 @@ import {useMember} from '../services/member'
 import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
 import { useSearch } from '../services/search'
+import { behaviorTracker } from '../services/behavior'
+import { findBanner, selectBannerProducts } from '../services/banner_catalog'
+import StorePrompt from '../components/StorePrompt.vue'
+import { cleanAddress, sameAddress, fetchRecentAddresses, deliveryRegion } from '../services/delivery'
 import { products, byId, stores, storeList as branches, storeRegions, storesReady, loadStores, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, ratingScore, reviewCount, shippingFee, benefitBadges, fetchStock, createStockTracker, productDisplay } from '../services/catalog'
-import { storeDisplayName, storeLocation, useStockRequest } from '../services/store_stock'
+import { storeDisplayName, storeLocation, useStockRequest, locationErrorMessage } from '../services/store_stock'
 import '../styles/shop.css'
 import '../styles/play.css'
 import '../styles/experience.css'
 
 const money = (n) => n.toLocaleString('ko-KR') + '원'
+const behavior = behaviorTracker()
+const trackBehavior = (type, details) => behavior?.track(type, details)
+const activeBanner = computed(() => findBanner(route.query.banner))
+const entrySource = () => activeBanner.value ? 'banner' : term.value ? 'search' : group.value >= 0 ? 'category' : 'home'
+const flushBehavior = () => { void behavior?.flush() }
+onMounted(() => window.addEventListener('pagehide', flushBehavior))
+onUnmounted(() => { window.removeEventListener('pagehide', flushBehavior); flushBehavior() })
 const validId = id => Number.isInteger(id) && Boolean(byId[id])
 const validItems = items => items && typeof items === 'object' && !Array.isArray(items) &&
   Object.entries(items).every(([id,n]) => validId(Number(id)) && String(Number(id)) === id && Number.isInteger(n) && n > 0 && n <= 20)
@@ -66,6 +77,27 @@ async function saveReview(review) {
   return true
 }
 const store = saved('store', '')
+const confirmedStore = ref('')
+async function confirmStore(id) {
+  const selected = branches.find(branch => branch.i === id)
+  if (!selected || busy.value) return
+  const owner = user.value?.user_id
+  if (owner) {
+    const { name, age, gender } = account.value
+    await action('profile', { name, age, gender, preferred_store_id: id })
+    if (error.value || owner !== user.value?.user_id) return
+  } else {
+    try { localStorage.setItem('omni:products:store', JSON.stringify(id)) }
+    catch { return toast('매장을 저장하지 못했어요. 브라우저 저장 설정을 확인해 주세요.') }
+  }
+  store.value = confirmedStore.value = id
+  behavior?.setRegion(selected.region_id, 'confirmed_store')
+  toast('관심 매장을 확인했어요.')
+}
+function findNearbyStores() {
+  show('매장 재고 찾기', current.value, '', '#nearby-stores')
+  useCurrentLocation()
+}
 const region = ref('서울')
 const city = ref('')
 const inventoryCode = ref('')
@@ -139,6 +171,10 @@ async function detailStats(id){
     if(Number.isInteger(data?.stock))stockTracker.apply(stocks.value,ticket,{[id]:data.stock})
     disclosure.value = info
     disclosureState.value = 'ready'
+    await nextTick()
+    if (request === detailRequest && panel.value === '상품 상세' && current.value.id === id &&
+        document.visibilityState !== 'hidden') trackBehavior('PRODUCT_VIEWED', { product_id: id,
+          entry_source: ['banner', 'search', 'category', 'home'].includes(route.query.entry) ? route.query.entry : 'direct' })
   }catch {
     if (request === detailRequest) disclosureState.value = 'error'
   }
@@ -195,6 +231,7 @@ function readRecent(){
 }
 const brands = [...new Set(products.map(p=>p.brand))]
 function brandShop(name){
+  behavior?.setBanner(null)
   router.push({path:'/',query:{list:name,brand:name}})
 }
 const lookup = ref(''),
@@ -264,8 +301,13 @@ const {results: productResults, total: productTotal, pending: productPending, fa
     q: term.value.trim(), sort: searchSort[sort.value] || 'rank',
     ...(group.value >= 0 ? { category_id: categories[group.value].id } : {}),
     ...(route.query.brand ? { brand: route.query.brand } : {}),
-  } : null, 0, rememberProducts)
-const filtered = computed(() => (term.value.trim() ? productResults.value : products).filter(
+  } : null, 0, rememberProducts, ({params, page, total, action}) => {
+    trackBehavior('SEARCH_PERFORMED', { search_request_id: crypto.randomUUID(),
+      entry_source: 'search', query_length: Math.min(150, params.q.length), result_count: total, page,
+      search_action: action, ...(params.category_id ? { category_id: params.category_id } : {}) })
+  })
+const bannerProducts = computed(() => selectBannerProducts(products, activeBanner.value?.id, stocks.value))
+const filtered = computed(() => (activeBanner.value && !panel.value ? bannerProducts.value : term.value.trim() ? productResults.value : products).filter(
     (p) =>
       hasTool(p) && (view.value!=='세일'||p.price<p.list) &&
       (group.value < 0 || p.paths.some(c=>c.group===group.value && (!sub.value || c.sub===sub.value))) &&
@@ -292,7 +334,7 @@ const stockShort = computed(() => basket.value.some(p => quantities.value[p.id] 
 const payMethods = ['카드', '계좌이체', '간편결제']
 const payMethod = ref('카드')
 // 상품 상세의 선택 매장 재고와 뷰티 추천의 지역 매장 재고는 DB 매장 재고(상품 ID → 수량)를 쓴다.
-const myStoreStock = useStockRequest(() => panel.value === '상품 상세' && disclosureState.value === 'ready' && !detailStock.value && stores[store.value]
+const myStoreStock = useStockRequest(() => confirmedStore.value && panel.value === '상품 상세' && disclosureState.value === 'ready' && !detailStock.value && stores[store.value]
   ? 'stores/' + encodeURIComponent(store.value) : '')
 const areaStock = useStockRequest(() => panel.value === '뷰티 추천' && area.value
   ? 'stores/' + encodeURIComponent(area.value) : '')
@@ -336,11 +378,11 @@ function useCurrentLocation() {
   navigator.geolocation.getCurrentPosition(({coords}) => {
     userLocation.value = {lat: coords.latitude, lon: coords.longitude}
     locating.value = false
-  }, () => {
+  }, (error) => {
     userLocation.value = null
-    locationError.value = '현재 위치를 확인하지 못했어요. 브라우저의 위치 설정을 확인한 뒤 다시 시도해 주세요.'
+    locationError.value = locationErrorMessage(error)
     locating.value = false
-  }, {timeout: 8000})
+  }, {timeout: 15000, maximumAge: 60000, enableHighAccuracy: false})
 }
 const rankBox=ref()
 const stockGroup=ref(-1)
@@ -421,7 +463,14 @@ watch([inventoryBranches, stockLookup], ([items, input]) => {
   }
 })
 function browse(name = 'home', i = -1, child = '', q = '') {
+  behavior?.setBanner(null)
   router.push({path:'/',query:name==='home'?{}:{list:name,group:i>=0?i:undefined,sub:child||undefined,q:q||undefined}})
+}
+function openBanner(id) {
+  if (!findBanner(id)) return
+  behavior?.setBanner(id)
+  trackBehavior('BANNER_CLICKED', { entry_source: 'banner' })
+  router.push({ path: '/', query: { banner: id } })
 }
 // 상품 상세에서 질문하기: 상품 Q&A 작성 화면을 이 상품이 선택된 상태로 연다.
 function askAbout(p){
@@ -451,12 +500,17 @@ const reviewNotice=ref('')
 let reviewNoticeTimer
 onUnmounted(()=>clearTimeout(reviewNoticeTimer))
 function show(page,p=current.value,value='',hash=''){
-  router.push({path:'/',query:{page,id:p.id,lookup:value||undefined,mode:page==="매장 재고 찾기" && panel.value==="상품 상세"?"product":undefined},hash})
+  router.push({path:'/',query:{page,id:p.id,lookup:value||undefined,
+    ...(page === '상품 상세' ? { entry: panel.value === '상품 상세' ? route.query.entry : entrySource(),
+      banner: behavior?.banner() || undefined } : {}),
+    mode:page==="매장 재고 찾기" && panel.value==="상품 상세"?"product":undefined},hash})
 }
-watch(()=>route.fullPath,()=>{
+watch(()=>route.fullPath,async()=>{
   reviewNotice.value=''
   clearTimeout(reviewNoticeTimer)
   const params = Object.fromEntries(Object.entries(route.query).filter(([, value]) => typeof value === 'string'))
+  if (params.q || params.group) behavior?.setBanner(null)
+  if (findBanner(params.banner)) behavior?.setBanner(params.banner)
   if (params.page === '재입고 알림') {
     router.replace({path:'/',query:{page:'마이페이지'}})
     return
@@ -471,7 +525,7 @@ watch(()=>route.fullPath,()=>{
   selectedBrands.value=[]
   expandedBrands.value=false
   if(!['로그인','회원가입'].includes(params.page))pendingBuy.value=null
-  const name=params.list||'home',i=Number(params.group??-1),child=params.sub||'',q=params.q||''
+  const name=activeBanner.value?.name||params.list||'home',i=Number(params.group??-1),child=params.sub||'',q=params.q||''
   searching.value=false
   age.value=Object.hasOwn(ageGroups,params.age)?params.age:''
   area.value=typeof params.area==='string' && /^ST-[A-Za-z0-9]{1,29}$/.test(params.area)?params.area:''
@@ -484,7 +538,8 @@ watch(()=>route.fullPath,()=>{
   group.value = categories[i]?i:-1
   sub.value = child
   query.value = term.value = q
-  sort.value = name === '세일' ? '할인율순' : name === '신상품' ? '신상품순' : '인기순'
+  sort.value = activeBanner.value ? '추천순' : name === '세일' ? '할인율순' : name === '신상품' ? '신상품순' : '인기순'
+  if (activeBanner.value && !panel.value) refreshStock(selectBannerProducts(products, activeBanner.value.id, {}, 120).map(p => p.id))
   if(panel.value==='상품 상세'){
     detailStats(current.value.id)
     qty.value=1
@@ -497,6 +552,12 @@ watch(()=>route.fullPath,()=>{
     stockLookup.value = stockSearch.value = (params.lookup || '').trim()
   }
   if (route.hash !== '#nearby-stores') window.scrollTo(0,0)
+  const path = route.fullPath
+  await nextTick()
+  if (route.fullPath === path && !panel.value && group.value >= 0) {
+    trackBehavior('CATEGORY_VIEWED', { entry_source: 'category', category_id: categories[group.value].id,
+      result_count: listing.value.length })
+  }
 },{immediate:true})
 watch([nearbyHeading, () => route.hash], ([heading, hash]) => {
   if (heading && hash === '#nearby-stores') {
@@ -536,6 +597,14 @@ async function add(p,n=1,openCart=false){
     await nextTick()
     await waitForSave()
     if(error.value || memberId!==user.value?.user_id || cart.value[p.id]!==previous+n)return
+    // The guest watcher previously swallowed storage errors. Confirm persistence before counting success.
+    let saved = Boolean(memberId)
+    if (!memberId) {
+      try { localStorage.setItem('omni:products:cart', JSON.stringify(cart.value)); saved = true } catch {}
+    }
+    if (saved) trackBehavior('CART_ITEM_ADDED', { product_id: p.id, quantity: n,
+      entry_source: panel.value === '상품 상세' ? 'product_detail' : entrySource(),
+      cart_scope: memberId ? 'member' : 'guest' })
     if(openCart)await router.push({path:'/',query:{page:'장바구니'}})
     cartAdded.value={id:p.id,text:n+'개 담기',inCart:openCart}
     clearTimeout(addedTimer)
@@ -543,6 +612,34 @@ async function add(p,n=1,openCart=false){
   }finally{adding=false}
 }
 const validDelivery = computed(() => recipient.value.trim() && /^\d{5}$/.test(postcode.value) && address.value.trim())
+const recentAddresses = ref([]), recentAddressError = ref(''), saveForLater = ref(false), savingAddress = ref(false)
+const placing = ref(false)
+const deliveryInput = () => cleanAddress({ recipient: recipient.value, zip: postcode.value, street: address.value, detail: detail.value })
+watch([panel, () => user.value?.user_id], async ([page, owner], _, onCleanup) => {
+  if (page !== '주문서' || !owner) return
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
+  recentAddressError.value = ''
+  try {
+    const rows = await fetchRecentAddresses()
+    if (!cancelled && owner === user.value?.user_id) recentAddresses.value = rows
+  } catch (e) { if (!cancelled) recentAddressError.value = e.message }
+})
+async function saveDeliveryAddress(value = deliveryInput()) {
+  if (!user.value || !validDelivery.value || savingAddress.value) return false
+  if (account.value.addresses.some(saved => sameAddress(saved, value))) { toast('이미 저장된 배송지예요.'); return true }
+  if (account.value.addresses.length >= 100) { toast('배송지는 최대 100개까지 저장할 수 있어요.'); return false }
+  savingAddress.value = true
+  const owner = user.value.user_id
+  try {
+    account.value.addresses.push({ ...value })
+    await nextTick()
+    await waitForSave()
+    if (error.value || owner !== user.value?.user_id) return false
+    toast('배송지에 추가했어요. 다음 주문에도 사용할 수 있어요.')
+    return true
+  } finally { savingAddress.value = false }
+}
 async function findAddress() {
   if (loading.value) return
   searching.value = loading.value = true
@@ -582,6 +679,8 @@ function fillAddress(a){
   postcode.value=a.zip
   address.value=a.street
   detail.value=a.detail
+  searching.value = manual.value = false
+  toast('선택한 배송지를 입력했어요. 받는 분과 주소를 확인해 주세요.')
 }
 watch([sessionReady,recentKey],()=>{
   recent.value=sessionReady.value?readRecent():[]
@@ -596,16 +695,38 @@ watch([sessionReady,()=>route.fullPath],()=>{
 },{immediate:true,flush:'post'})
 watch(()=>user.value?.user_id,()=>{
   recipient.value=postcode.value=address.value=detail.value=''
+  recentAddresses.value = []
+  confirmedStore.value = ''
+  saveForLater.value = false
+  behavior?.setRegion(null)
 })
 async function place() {
   if (!user.value) return go('로그인')
-  if (!validDelivery.value || !basket.value.length || busy.value || stockShort.value) return
+  if (!validDelivery.value || !basket.value.length || busy.value || savingAddress.value || placing.value || stockShort.value) return
+  placing.value = true
+  try {
+  const shippingAddress = deliveryInput()
+  const checkoutSource = direct.value ? 'direct' : 'cart'
+  const shippingRegion = deliveryRegion(shippingAddress.zip)
+  if (saveForLater.value && !await saveDeliveryAddress(shippingAddress)) return
   const ordered=basket.value.map(p=>p.id)
-  await action(direct.value?'direct-checkout':'checkout',{direct:direct.value,address:{recipient:recipient.value,zip:postcode.value,street:address.value,
-    detail:detail.value},amount:total.value+shipping.value,method:payMethod.value},'주문 완료')
+  const memberId = user.value.user_id
+  const previousOrders = new Set(orders.value.map(order => order.id))
+  const purchased = basket.value.map(p => ({ product_id: p.id, quantity: quantities.value[p.id] }))
+  await action(direct.value?'direct-checkout':'checkout',{direct:direct.value,address:shippingAddress,
+    amount:total.value+shipping.value,method:payMethod.value},'주문 완료')
   // 주문 성공·실패와 관계없이 차감된(또는 부족한) 재고를 다시 받아 목록·상세 표시를 맞춘다.
   refreshStock(ordered)
+  if (!error.value && memberId === user.value?.user_id) {
+    const created = orders.value.filter(order => !previousOrders.has(order.id))
+    if (created.length === 1 && purchased.length === Object.keys(created[0].items).length &&
+        purchased.every(item => created[0].items[item.product_id] === item.quantity)) {
+      trackBehavior('ORDER_COMPLETED', { entry_source: checkoutSource, order_id: String(created[0].id), items: purchased,
+        region_id: shippingRegion, region_source: shippingRegion ? 'delivery_address' : 'unknown', region_is_generated: false })
+    }
+  }
   if(!error.value) recipient.value=postcode.value=address.value=detail.value=''
+  } finally { placing.value = false }
 }
 // 마이페이지 요청. 주문 취소는 재고를 되돌리므로 해당 주문 상품의 재고를 다시 받는다.
 async function accountAction(path,body,next){
@@ -689,6 +810,8 @@ watch(stockView,view=>{
       </div>
     </header>
     <div class="wrap body">
+      <StorePrompt v-if="!panel && view==='home'" :stores="branches" :preferred-id="account.preferred_store_id"
+        :confirmed-id="confirmedStore" :busy="busy" @confirm="confirmStore" @locate="findNearbyStores" />
 <template v-if="!panel">
       <template v-if="view === 'home'">
         <div class="playground">
@@ -701,7 +824,7 @@ watch(stockView,view=>{
                 ><br />{{ hero[3] }}
               </h1>
               <p>{{ hero[4] }}</p>
-              <button @click="hero[5]==='세일' ? browse('세일') : search(hero[5])">지금 보러가기 <Icon name="arrow" /></button>
+              <button @click="openBanner(hero[5])">지금 보러가기 <Icon name="arrow" /></button>
             </div>
             </section></Transition>
             <div class="pager">
@@ -725,10 +848,6 @@ watch(stockView,view=>{
                <input type="search" v-model="lookup" maxlength="100" aria-label="매장 재고 검색" placeholder="상품명 또는 매장명 입력"/>
                <button aria-label="재고 검색">재고 조회 <Icon name="search"/></button>
             </form>
-            <button class="myStore" @click="checkStock(stores[store])">
-              <span><small>선택 매장 · {{stores[store]}}</small><strong>매장 상품 보기 <em>→</em></strong></span>
-              <Icon name="next"/>
-            </button>
           </section>
         </div>
       </template>
@@ -752,6 +871,7 @@ watch(stockView,view=>{
           전체보기 <Icon name="next" />
         </button>
         <select v-else aria-label="상품 정렬" v-model="sort">
+          <option v-if="activeBanner">추천순</option>
           <option v-if="view === '신상품'">신상품순</option>
           <option v-for="v in ['인기순', '낮은 가격순', '높은 가격순', '할인율순']" :key="v">
             {{ v }}
@@ -874,8 +994,8 @@ watch(stockView,view=>{
           <div class="info"><button class="brandLink" @click="brandShop(current.brand)">{{ current.brand }}<Icon name="next" /></button>
           <div class="cartFeedbackArea">
           <h3>{{ current.name }}</h3>
-          <div v-if="ratingScore(current)" class="productRating" :aria-label="`올리브영 평점 5점 만점에 ${ratingScore(current)}점`">
-            ★ <strong>{{ ratingScore(current).toFixed(1) }}</strong> <span>올리브영 평점 · 만족도 {{ current.rating }}%</span>
+          <div v-if="ratingScore(current)" class="productRating" :aria-label="`상품 평점 5점 만점에 ${ratingScore(current)}점`">
+            ★ <strong>{{ ratingScore(current).toFixed(1) }}</strong> <span>상품 평점 · 만족도 {{ current.rating }}%</span>
           </div>
           <div class="productCounts">리뷰 <strong>{{reviewCount(stats[current.id]||current)}}</strong> <span>♡ 좋아요 <strong>{{Number((stats[current.id]||current).likes||0).toLocaleString()}}</strong></span></div>
           <div class="price unitPrice"><span>상품 단가</span>
@@ -887,8 +1007,7 @@ watch(stockView,view=>{
             <span v-for="badge in benefitBadges(current)" :key="badge">{{ badge }}</span>
           </div>
           <button class="row branch" @click="show('매장 재고 찾기')">
-            {{ stores[store] || '매장 선택' }} ·
-            {{ myStoreLabel }} <Icon name="next" />
+            {{ confirmedStore ? stores[store] + ' · ' + myStoreLabel : '관심 매장을 확인하고 재고 보기' }} <Icon name="next" />
           </button>
           <dl class="purchaseSummary">
             <div><dt>수량</dt><dd class="step">
@@ -1117,7 +1236,21 @@ watch(stockView,view=>{
             </h3>
             <button v-if="panel === '장바구니'" class="primary" :disabled="stockShort" @click="go(user?'주문서':'로그인')">{{user?'주문하기':'로그인 후 주문하기'}}</button>
             <form v-else @submit.prevent="place">
-              <button type="button" v-for="(a,i) in account.addresses" :key="i" class="acBtn" @click="fillAddress(a)">{{a.recipient}} · {{a.street}}</button>
+              <section class="deliveryChoices" aria-labelledby="delivery-choice-title">
+                <h3 id="delivery-choice-title">어디로 보내드릴까요?</h3>
+                <p>배송지 우편번호로 출고 권역을 정해요. 주문 전 주소를 확인해 주세요.</p>
+                <h4 v-if="recentAddresses.length">최근 주문에 사용한 배송지</h4>
+                <div v-for="(a,i) in recentAddresses" :key="'recent-'+i" class="deliveryCard">
+                  <span><strong>{{a.recipient}}</strong><small>{{a.zip}} · {{a.street}} {{a.detail}}</small></span>
+                  <button type="button" class="acBtn" @click="fillAddress(a)">이 배송지 사용하기</button>
+                </div>
+                <p v-if="recentAddressError" role="status">{{recentAddressError}}</p>
+                <h4 v-if="account.addresses.length">저장된 배송지</h4>
+                <div v-for="(a,i) in account.addresses" :key="'saved-'+i" class="deliveryCard">
+                  <span><strong>{{a.recipient}}{{i===0?' · 기본 배송지':''}}</strong><small>{{a.zip}} · {{a.street}} {{a.detail}}</small></span>
+                  <button type="button" class="acBtn" @click="fillAddress(a)">사용하기</button>
+                </div>
+              </section>
               <label
                 >받는 분<input v-model="recipient" required maxlength="30" placeholder="홍길동"
               /></label>
@@ -1133,11 +1266,15 @@ watch(stockView,view=>{
               <input aria-label="기본주소" v-model="address" :readonly="!manual" required maxlength="120" placeholder="도로명 또는 지번 주소"/>
               <input aria-label="상세주소" ref="detailField" v-model="detail" maxlength="100" placeholder="상세주소 (동·호수 등, 선택)"/>
               <button type="button" class="manual" v-if="!manual" @click="manual=true;searching=false">주소 직접 입력</button>
+              <div class="saveDelivery">
+                <label><input type="checkbox" v-model="saveForLater" />이 배송지를 다음에도 사용하기</label>
+                <button type="button" class="acBtn" :disabled="!validDelivery||busy||savingAddress" @click="saveDeliveryAddress()">배송지에 추가</button>
+              </div>
               <fieldset class="payMethods">
                 <legend>결제수단 <small>모의 결제 · 실제로 결제되지 않아요</small></legend>
                 <label v-for="m in payMethods" :key="m"><input type="radio" name="payMethod" :value="m" v-model="payMethod" />{{ m }}</label>
               </fieldset>
-              <button class="primary" :disabled="busy||!validDelivery||stockShort">
+              <button class="primary" :disabled="busy||savingAddress||placing||!validDelivery||stockShort">
                 {{ money(total + shipping) }} 결제하기
               </button>
             </form>

@@ -32,10 +32,10 @@ async function locate(){
     region.value=regionFor(id)
     city.value=currentCity(id)
     profile.value.preferred_store_id=id
-    locationStatus.value='IP 위치에서 가까운 매장을 선택했어요. 저장 전 변경할 수 있어요.'
+    locationStatus.value='IP 기반으로 추천한 매장이에요. 실제 현재 위치와 다를 수 있으니 매장을 확인한 뒤 저장해 주세요.'
 
-  }catch{
-    locationStatus.value='위치를 확인하지 못했어요. 권역과 매장을 직접 선택해 주세요.'
+  }catch(error){
+    locationStatus.value=/[가-힣]/.test(error.message)?error.message:'위치를 확인하지 못했어요. 권역과 매장을 직접 선택해 주세요.'
   }finally{locating.value=false}
 }
 onMounted(()=>{

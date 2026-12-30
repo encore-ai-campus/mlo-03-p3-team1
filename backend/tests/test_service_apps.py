@@ -18,6 +18,8 @@ EXPECTED = {
         POST /api/v1/user/auth/logout
         POST /api/v1/user/auth/password
         POST /api/v1/user/auth/preferences
+        POST /api/v1/user/auth/behavior
+        GET /api/v1/user/auth/delivery-addresses
         POST /api/v1/user/auth/profile
         GET /api/v1/user/auth/session
         POST /api/v1/user/auth/signup
@@ -102,7 +104,7 @@ def test_service_app_has_only_its_apis(name):
 
 def test_combined_app_has_every_api_once():
     names = [api for name in EXPECTED for api in expected(name)]
-    assert len(names) == len(set(names)) == 60
+    assert len(names) == len(set(names)) == 62
     assert operations(app) == set(names) | {"GET /health"}
 
 

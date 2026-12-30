@@ -623,6 +623,11 @@ fi
                                     env.SWITCH_RESULT = "${env.SWITCH_RESULT}, 예비 서버 자동 대기"
                                 }
                             }
+                            if (env.DEPLOY_SERVICE == 'user' && env.SWITCH_TARGET) {
+                                stage('고객 행동 수집 경로 연결') {
+                                    runHaproxySwitch(SSH_HOSTS[env.HAPROXY_SSH], 'ensure-behavior-route')
+                                }
+                            }
                         }
                     } catch (err) {
                         def rollbackVerified = true

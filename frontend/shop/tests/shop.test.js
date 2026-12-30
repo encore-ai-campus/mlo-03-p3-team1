@@ -5,13 +5,15 @@ import { compileScript, parse } from 'vue/compiler-sfc'
 import { categories, products, byId, storeList, stores, storeRegions, gyeonggiCities, regionalStores as catalogRegions, installStores, closestStores, nearestStores, installCatalog, rememberProducts, buyLimit, fetchStock, createStockTracker } from '../src/services/catalog.js'
 import {orderStatus, koreaDay} from '../src/services/account.js'
 import {storeDisplayName} from '../src/services/store_stock.js'
-import { boardPage, fetchProductStats } from '../src/services/product_board.js'
+import { appendBoard, fetchProductStats } from '../src/services/product_board.js'
 import { productDisplay } from '../src/services/catalog.js'
 
-test('상세 문서의 리뷰와 문의는 추가 조회 없이 10개씩 표시한다', () => {
+test('리뷰·문의의 다음 페이지를 붙여도 이미 받은 원본 목록은 바뀌지 않는다', () => {
   const board = {total: 12, items: Array.from({length:12}, (_, id) => ({id}))}
-  assert.equal(boardPage(board, 0).items.length, 10)
-  assert.deepEqual(boardPage(board, 10).items, [{id:10}, {id:11}])
+  const first = board.items.slice(0, 10)
+  const next = appendBoard(first, board.items.slice(9), item => item.id)
+  assert.deepEqual(next, board.items)
+  assert.equal(first.length, 10)
   assert.equal(board.items.length, 12)
 })
 
@@ -46,11 +48,11 @@ test('쇼핑몰 초기 화면에 필요한 메뉴와 상품 필터 상태가 선
 })
 
 test('매장 표시 이름에서 주소와 일치하는 건물번호 표기만 제거한다', () => {
-  assert.equal(storeDisplayName({name: '올리브영 상계2동 · 65', address: '서울특별시 노원구 상계로 65'}), '올리브영 상계2동')
-  assert.equal(storeDisplayName({name: '올리브영 천곡동 · 113-4', address: '강원특별자치도 동해시 한섬로 113-4'}), '올리브영 천곡동')
-  assert.equal(storeDisplayName({name: '올리브영 화곡역점', address: '서울특별시 강서구 화곡로 65'}), '올리브영 화곡역점')
-  assert.equal(storeDisplayName({name: '올리브영 상계2동 · 65', address: '서울특별시 노원구 상계로 165'}), '올리브영 상계2동 · 65')
-  assert.equal(storeDisplayName({name: '올리브영 상계2동 · 65', address: null}), '올리브영 상계2동 · 65')
+  assert.equal(storeDisplayName({name: '올리브영 상계2동 · 65', address: '서울특별시 노원구 상계로 65'}), '엄니도영 상계2동')
+  assert.equal(storeDisplayName({name: '올리브영 천곡동 · 113-4', address: '강원특별자치도 동해시 한섬로 113-4'}), '엄니도영 천곡동')
+  assert.equal(storeDisplayName({name: '올리브영 화곡역점', address: '서울특별시 강서구 화곡로 65'}), '엄니도영 화곡역점')
+  assert.equal(storeDisplayName({name: '올리브영 상계2동 · 65', address: '서울특별시 노원구 상계로 165'}), '엄니도영 상계2동 · 65')
+  assert.equal(storeDisplayName({name: '올리브영 상계2동 · 65', address: null}), '엄니도영 상계2동 · 65')
 })
 
 // DB 매장 목록 API(/api/v1/user/store-stock/stores) 응답과 같은 모양. 좌표는 DECIMAL이라 문자열로 온다.
@@ -67,7 +69,7 @@ const STORE_ROWS = [
 test('DB 매장 목록으로 매장 ID·이름·권역·경기 시 목록을 만든다', () => {
   installStores(STORE_ROWS)
   assert.deepEqual(storeList.map(b => b.i), ['ST-MA01', 'ST-MA02', 'ST-MA03', 'ST-MA04', 'ST-MA05', 'ST-MA06', 'ST-MA07'])
-  assert.equal(stores['ST-MA02'], '올리브영 상계2동')  // 주소와 같은 건물번호 표기는 뗀다
+  assert.equal(stores['ST-MA02'], '엄니도영 상계2동')  // 주소와 같은 건물번호 표기는 뗀다
   assert.deepEqual(storeList.map(b => b.region), ['서울', '서울', '경기', '경기', '인천', '경상', '제주'])
   assert.deepEqual([...gyeonggiCities], ['성남시', '수원시'])
   assert.equal(typeof storeList[0].lat, 'number')
@@ -151,7 +153,7 @@ test('품절 상품은 주문 메뉴 대신 비활성 품절 버튼을 보여준
 test('주문서는 모의 결제수단을 함께 보내고 재고가 모자라면 결제 버튼을 막는다',()=>{
   const source=readFileSync(new URL('../src/views/BeautyShop.vue', import.meta.url),'utf8')
   assert.match(source,/method:payMethod\.value/)
-  assert.match(source,/:disabled="busy\|\|!validDelivery\|\|stockShort"/)
+  assert.match(source,/:disabled="busy\|\|savingAddress\|\|placing\|\|!validDelivery\|\|stockShort"/)
   const {descriptor}=parse(source,{filename:'BeautyShop.vue'})
   const {bindings}=compileScript(descriptor,{id:'beauty-shop'})
   for(const name of ['stockLimit','stockShort','payMethods','payMethod']) assert.ok(Object.hasOwn(bindings,name),name)
@@ -314,12 +316,13 @@ test('신규 가입과 비밀번호 변경은 영문·특수문자를 포함한 
   assert.equal(validNewPassword('Abc한글1234'), false)
 })
 
-test('상품 상세의 위쪽과 회원 리뷰 영역은 같은 최신 누적 리뷰 수를 쓴다', () => {
+test('상품 상세는 상세 집계를 표시하고 회원 리뷰 영역은 목록 API의 전체 수를 쓴다', () => {
   const shop = readFileSync(new URL('../src/views/BeautyShop.vue', import.meta.url), 'utf8')
   assert.match(shop, /reviewCount\(stats\[current\.id\]\|\|current\)/)
-  assert.match(shop, /<ProductReviews [^>]*:summary="stats\[current\.id\]\|\|current"/)
+  assert.match(shop, /<ProductReviews [^>]*:product="current"/)
   const reviews = readFileSync(new URL('../src/components/ProductReviews.vue', import.meta.url), 'utf8')
   assert.doesNotMatch(reviews, /product\.reviews/)
+  assert.match(reviews, /total\.value = data\.total/)
 })
 
 test('혜택 배지는 쿠폰·증정만 보이고 세일·오늘드림과 주문에 반영되지 않는 1+1·무배는 표시하지 않는다', async () => {
@@ -365,7 +368,7 @@ test('상품 Q&A 작성은 공개 여부를 고를 수 있고 기본은 비공�
   assert.match(shop, /query:\{page:'상품 Q&A 내역',id:p\.id,ask:'1'\}/)
 })
 
-test('예시 안내는 관리자가 직접 입력한 고시에는 표시하지 않는다', async () => {
+test('상품 고시는 출처와 관계없이 등록된 내용을 표시하고 안내 접두어는 생략한다', async () => {
   const { createSSRApp } = await import('vue')
   const { renderToString } = await import('vue/server-renderer')
   const source = readFileSync(new URL('../src/components/ProductDisclosure.vue', import.meta.url), 'utf8')
@@ -376,9 +379,11 @@ test('예시 안내는 관리자가 직접 입력한 고시에는 표시하지 �
   try {
     const { default: component } = await import(file)
     const render = info => renderToString(createSSRApp(component, { info, state: 'ready' }))
-    assert.match(await render({ ingredients: '정제수', is_example: true }), /화면용 예시 정보/)
-    // 백엔드가 아직 출처를 보내지 않으면 기존처럼 예시로 안내한다.
-    assert.match(await render({ ingredients: '정제수' }), /화면용 예시 정보/)
+    for (const info of [{ ingredients: '정제수', is_example: true }, { ingredients: '정제수' }]) {
+      const html = await render(info)
+      assert.doesNotMatch(html, /화면용 예시 정보/)
+      assert.match(html, /정제수/)
+    }
     const entered = await render({ ingredients: '정제수', is_example: false })
     assert.doesNotMatch(entered, /화면용 예시 정보/)
     assert.match(entered, /정제수/)
