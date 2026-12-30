@@ -20,7 +20,7 @@ npm run build
 npm run preview
 ```
 
-빌드 산출물은 `dist/`입니다. 다른 앱의 소스·node_modules·빌드 결과를 요구하지 않습니다. `package-lock.json`을 함께 커밋하고 재현 가능한 설치에는 `npm ci`를 사용합니다.
+빌드 산출물은 `dist/`입니다. `/admin/network`에서 오프라인 매장을 선택하면 상품별 우선순위 아래에 3D 매장 시뮬레이션을 표시합니다. 관리자 Vite 빌드는 저장소의 `offline_store` 장면과 물류센터 모델을 `dist/assets/`에 포함합니다. 관리자 디렉터리에서 `npm ci`로 빌드에 필요한 패키지를 설치합니다.
 
 ## 배포
 

@@ -129,6 +129,13 @@ watch(() => [props.site.id,renewals.value,isHistory.value,revision.value], async
             <button :disabled="page===pages" @click="page++">다음</button>
           </div>
       </template>
+      <section v-if="!ledger && site.type === '오프라인 매장'" class="store-preview" aria-labelledby="store-preview-title">
+        <div class="store-preview-head">
+          <h3 id="store-preview-title">{{site.name}} 3D 매장</h3>
+          <span>시뮬레이션</span>
+        </div>
+        <iframe src="/assets/offline_store.html" :title="`${site.name} 3D 매장 시뮬레이션`" loading="lazy" allowfullscreen></iframe>
+      </section>
     </div>
   </component>
 </template>
@@ -181,6 +188,11 @@ watch(() => [props.site.id,renewals.value,isHistory.value,revision.value], async
 .ledger th {background:#f5f8f3}
 .ledger tbody tr:hover {background:#f7fcf4}
 .pager {justify-content:center;margin-top:16px}
+.store-preview {margin-top:24px}
+.store-preview-head {display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 12px;margin-bottom:10px}
+.store-preview-head h3 {margin:0;font-size:18px}
+.store-preview-head span {color:#526553;font-size:13px}
+.store-preview iframe {display:block;width:100%;height:clamp(380px,62dvh,640px);border:1px solid #d8e2d5;border-radius:14px;background:#edf1eb}
 .sheet button:disabled {opacity:.5;cursor:default}
 @media(max-width:850px){
   .sheet {padding:18px}

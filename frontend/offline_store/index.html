@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#edf1eb" />
+    <title>올리브영 · 3D 가상 매장</title>
+    <link rel="icon" href="/olive.svg" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg" class="sprites" aria-hidden="true">
+      <symbol id="cube" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10" /></symbol>
+      <symbol id="shop" viewBox="0 0 24 24">
+        <path
+          d="M4 12v9h16v-9M2 9l2-6h16l2 6a3.35 3.35 0 0 1-6.65 0 3.35 3.35 0 0 1-6.7 0A3.35 3.35 0 0 1 2 9ZM9 21v-6h6v6"
+        />
+      </symbol>
+      <symbol id="person" viewBox="0 0 24 24">
+        <circle cx="12" cy="7" r="4" />
+        <path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2z" />
+      </symbol>
+      <symbol id="question" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9.5" />
+        <path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.1-1.5 2.4m0 3h.01" />
+      </symbol>
+      <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5" /></symbol>
+      <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></symbol>
+      <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+      <symbol id="reset" viewBox="0 0 24 24"><path d="M4 10a8.5 8.5 0 1 1 1 7M4 4v6h6" /></symbol>
+      <symbol id="rack" viewBox="0 0 24 24">
+        <path d="M3 21V3h18v18M3 11h18M3 19h18M7 11V7h3v4m4 8v-5h3v5" />
+      </symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></symbol>
+      <symbol id="mouse" viewBox="0 0 24 24">
+        <rect x="5" y="2" width="14" height="20" rx="7" />
+        <path d="M12 6v4" />
+      </symbol>
+      <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+      <symbol id="play" viewBox="0 0 24 24"><path d="m6 4 13 8-13 8z" fill="currentColor"/></symbol>
+    </svg>
+    <main id="world">
+      <canvas id="scene" aria-label="올리브영 3D 오프라인 매장"></canvas>
+      <div id="hover" hidden></div>
+      <div id="loading" role="status">매장을 준비하고 있어요…</div>
+      <div id="joystick" aria-label="직원 이동"><div></div></div>
+    </main>
+    <header>
+      <div class="brand">
+        <span>OLIVE</span><img src="/olive.svg" alt="" /><span>YOUNG</span><span class="tag">3D 스토어</span>
+      </div>
+      <nav class="glass" aria-label="카메라 시점">
+        <button id="overview" aria-pressed="true">
+          <svg><use href="#cube" /></svg>전체 보기
+        </button>
+        <button id="follow" aria-pressed="false">
+          <svg><use href="#person" /></svg>직원 시점
+        </button>
+        <button id="outside" aria-pressed="false">
+          <svg><use href="#shop" /></svg>외관
+        </button>
+      </nav>
+      <div class="actions">
+        <button class="glass square" aria-label="조작 방법" title="조작 방법" id="help">
+          <svg><use href="#question" /></svg>
+        </button>
+        <button class="glass square" aria-label="전체 화면" title="전체 화면" id="expandView">
+          <svg><use href="#expand" /></svg>
+        </button>
+      </div>
+    </header>
+    <div id="simulation" class="glass" hidden>
+      <button id="activity" aria-expanded="false" aria-controls="report" title="고객 활동과 재고 경보">
+        <span id="live">강남점 시뮬레이션</span>
+        <span id="flow">고객 0명 · 결제 0건</span>
+      </button>
+      <button id="speed" aria-label="고객 시뮬레이션 속도" title="시뮬레이션 속도">1×</button>
+      <button id="pauseSales" aria-label="고객 일시정지" title="고객 일시정지"><svg><use href="#pause"/></svg></button>
+    </div>
+    <footer>
+      <button class="glass" id="catalog" aria-expanded="false">
+        <svg><use href="#rack" /></svg>매대 목록 <b id="total"></b>
+      </button>
+      <div class="hints">
+        <span
+          ><svg><use href="#mouse" /></svg>드래그 회전</span
+        >
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동</span>
+        <span><kbd>E</kbd> 매대 확인</span>
+      </div>
+      <div class="actions glass">
+        <button class="square" aria-label="축소" title="축소" id="out">
+          <svg><use href="#minus" /></svg>
+        </button>
+        <button class="square" aria-label="확대" title="확대" id="in">
+          <svg><use href="#plus" /></svg>
+        </button>
+        <button class="square" aria-label="입구로 초기화" title="입구로 초기화" id="resetView">
+          <svg><use href="#reset" /></svg>
+        </button>
+      </div>
+    </footer>
+    <button class="glass" id="interact" hidden></button>
+    <aside class="glass" hidden>
+      <button class="square" aria-label="닫기" id="closePanel">
+        <svg><use href="#close" /></svg>
+      </button>
+      <section id="report" hidden>
+        <h2>강남점 운영 현황</h2>
+        <div class="summary" id="metrics"></div>
+        <div class="reportTabs">
+          <button id="historyTab" aria-pressed="true">고객 활동</button>
+          <button id="alertsTab" aria-pressed="false">재고 경보</button>
+        </div>
+        <section id="history">
+          <div id="shoppers"></div>
+          <h3>최근 재고 이력</h3>
+          <div id="events"></div>
+        </section>
+        <section id="alerts" hidden>
+          <p>가용 재고가 0개면 품절, 1~10개면 부족입니다. 품목을 선택해 매대에서 보충할 수 있습니다.</p>
+          <div id="warnings"></div>
+        </section>
+      </section>
+      <section id="list" hidden>
+        <h2>매대 목록</h2>
+        <div id="zones"></div>
+      </section>
+      <section id="stock" hidden>
+        <small id="zone"></small>
+        <h2 id="title"></h2>
+        <div class="summary">가용 재고 <strong id="sum"></strong></div>
+        <div id="items"></div>
+        <p>가용 재고는 보유 수량에서 장바구니 예약분을 뺀 값입니다. 결제되면 보유와 예약이 함께 줄어듭니다.</p>
+        <button class="reportLink">재고 경보 보기 →</button>
+        <button id="visit">매대 앞에서 보기 <span>→</span></button>
+      </section>
+    </aside>
+    <dialog>
+      <form method="dialog">
+        <button class="square" aria-label="닫기">
+          <svg><use href="#close" /></svg>
+        </button>
+      </form>
+      <h2>조작 방법</h2>
+      <dl>
+        <dt>직원 이동</dt>
+        <dd>W A S D · 방향키</dd>
+        <dt>빠르게 이동</dt>
+        <dd>Shift + 이동</dd>
+        <dt>시점 전환</dt>
+        <dd>V</dd>
+        <dt>카메라 회전</dt>
+        <dd>화면 드래그</dd>
+        <dt>확대 · 축소</dt>
+        <dd>마우스 휠 · + / −</dd>
+        <dt>재고 확인</dt>
+        <dd>매대 클릭 · 근처에서 E</dd>
+        <dt>매대 목록</dt>
+        <dd>M</dd>
+        <dt>닫기</dt>
+        <dd>Esc</dd>
+      </dl>
+      <p>강남점 시뮬레이션을 누르면 고객별 동선과 결제 내역, 부족·품절 품목을 볼 수 있습니다. 새로고침하면 모든 예시 재고와 판매 이력이 초기화됩니다.</p>
+      <p>터치 화면에서는 직원 시점으로 바꾼 뒤 왼쪽 아래 조이스틱을 움직여 보세요.</p>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
