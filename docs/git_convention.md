@@ -111,7 +111,7 @@ git push -u origin feature/product-api
 
 ### PR 라벨
 
-PR에는 변경 내용에 맞는 작업 영역 라벨을 모두 지정한다. 배포 라벨(`🔵 Blue`, `🟢 Green`)은 Jenkins 자동 배포 대상을 정하므로 배포할 때만 붙인다. 단, 관리자와 가상 물류센터는 색상 라벨이 없어도 머지하면 배포된다. 배포 조합과 확인 방법은 [AGENTS.md](../AGENTS.md)의 `Deployment Rules`에 정리한다.
+PR에는 변경 내용에 맞는 작업 영역 라벨을 모두 지정한다. 배포 라벨(`🔵 Blue`, `🟢 Green`)은 Jenkins 자동 배포 대상을 정하므로 배포할 때만 붙인다. 단, 관리자와 가상 물류센터는 색상 라벨이 없어도 머지하면 배포된다. 배포 조합은 [AGENTS.md](../AGENTS.md)의 `Deployment Rules`, 배포 전후 확인 방법은 [배포 확인 절차](../infra/jenkins/README.md)에 정리한다.
 
 | 라벨 | 대상 |
 |---|---|
