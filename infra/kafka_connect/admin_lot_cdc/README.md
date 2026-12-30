@@ -1,6 +1,6 @@
 # 관리자 LOT 재고 변경의 Kafka·MongoDB·MinIO 운영 구성
 
-관리자 재고 화면은 MariaDB에서 재고를 조회합니다. `POST /api/v1/admin/inventory/lot-operations`가 상품 총재고, 거점 재고, 거점·LOT 잔량, 일반·LOT 이력 및 요청 처리 결과를 한 트랜잭션에서 커밋합니다. 이미 완료된 요청 ID에는 이전 결과를 반환합니다. 같은 ID에 다른 내용을 보내면 409입니다.
+관리자 재고 화면의 상품별 조회는 [MongoDB 상품 조회 모델](../../../docs/inventory_mongo_read_model.md)을 사용할 수 있습니다. `POST /api/v1/admin/inventory/lot-operations`가 MariaDB에서 상품 총재고, 거점 재고, 거점·LOT 잔량, 일반·LOT 이력 및 요청 처리 결과를 한 트랜잭션에서 커밋합니다. 이미 완료된 요청 ID에는 이전 결과를 반환합니다. 같은 ID에 다른 내용을 보내면 409입니다.
 
 - 이동은 재고를 보관하는 서로 다른 거점 사이에서 처리하며 출발 거점의 낮은 lot_id부터 배정합니다. 도착 거점에 같은 LOT를 더합니다.
 - 입고와 출고는 중앙 물류센터에서 처리합니다. 입고는 신규 LOT를 만들고 실제 제조일·사용기한 정보가 들어오기 전까지 날짜 상태를 UNKNOWN으로 기록합니다.
@@ -18,7 +18,7 @@
 | `cdc_logistics_warehouse_lot_stock` | `warehouse_lot_stock` · `warehouse_id, product_id, lot_id` | `umni.cdc_logistics_warehouse_lot_stock` | [거점별 LOT 수량](cdc_logistics_warehouse_lot_stock_mongodb_sink.example.json) |
 | `cdc_logistics_stock_lot_movement` | `stock_lot_movements` · `movement_id, lot_id` | `umni.cdc_logistics_stock_lot_movement` | [LOT 이동 이력](cdc_logistics_stock_lot_movement_mongodb_sink.example.json) |
 
-공식 MongoDB Kafka Sink의 Debezium `RdbmsHandler`가 각 토픽의 키를 사용해 등록·수정·삭제 및 스냅샷 이벤트를 반영합니다. 복제는 비동기이며, 상품별 전국 합계와 가까운 보유 매장은 이동의 출발·도착 잔량이 함께 반영된 MariaDB에서 읽습니다. Sink 진행 상태는 각각의 Kafka 오프셋으로 확인합니다.
+공식 MongoDB Kafka Sink의 Debezium `RdbmsHandler`가 각 토픽의 키를 사용해 등록·수정·삭제 및 스냅샷 이벤트를 반영합니다. 별도 재고 조회 모델 Worker는 거점별 LOT 수량 이벤트를 구독해, 이동 출발·도착이 함께 커밋된 MariaDB의 잔량을 상품별 문서로 저장합니다. 행 복제 Sink 진행 상태는 각각의 Kafka 오프셋으로 확인합니다.
 
 ## 실행 위치
 

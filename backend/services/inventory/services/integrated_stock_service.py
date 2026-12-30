@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from common.core.exceptions import NotFoundException
 
 from ..repositories import integrated_stock_repository as repository
+from ..repositories.mongo_inventory_repository import projected_product
 
 
 def status_of(quantity, threshold):
@@ -32,12 +33,7 @@ def _distance(first, second):
     return round(12742 * math.asin(math.sqrt(min(1, value))), 2)
 
 
-def product_stock(database, product_id, warehouse_id, threshold):
-    with database.begin() as conn:
-        as_of = datetime.now(timezone.utc)
-        rows = repository.product_stock(conn, product_id)
-    if not rows:
-        raise NotFoundException("통합 재고에 해당 상품이 없습니다.")
+def stock_document(rows, as_of):
     locations = []
     for row in rows:
         if row["warehouse_id"] is None:
@@ -46,7 +42,21 @@ def product_stock(database, product_id, warehouse_id, threshold):
         locations.append({"warehouse_id": row["warehouse_id"], "name": row["name"], "type": row["type"],
                           "lat": float(row["lat"]) if row["lat"] is not None else None,
                           "lon": float(row["lon"]) if row["lon"] is not None else None,
-                          "quantity": quantity, "status": status_of(quantity, threshold)})
+                          "quantity": quantity})
+    return {"product_name": rows[0]["product_name"], "as_of": as_of, "locations": locations,
+            "total_quantity": sum(item["quantity"] for item in locations)}
+
+
+def product_stock(database, product_id, warehouse_id, threshold):
+    document = projected_product(product_id)
+    if document is None:
+        with database.begin() as conn:
+            as_of = datetime.now(timezone.utc)
+            rows = repository.product_stock(conn, product_id)
+        if not rows:
+            raise NotFoundException("통합 재고에 해당 상품이 없습니다.")
+        document = stock_document(rows, as_of)
+    locations = [{**item, "status": status_of(item["quantity"], threshold)} for item in document["locations"]]
     origin = next((item for item in locations if item["warehouse_id"] == warehouse_id), None)
     nearby = []
     if origin:
@@ -55,6 +65,4 @@ def product_stock(database, product_id, warehouse_id, threshold):
                   and item["quantity"] > 0]
         nearby = sorted(nearby, key=lambda item: (item["distance_km"] is None,
                                                   item["distance_km"] or 0, item["warehouse_id"]))[:10]
-    return {"product_id": product_id, "product_name": rows[0]["product_name"], "as_of": as_of,
-            "total_quantity": sum(item["quantity"] for item in locations),
-            "locations": locations, "nearby_stores": nearby}
+    return {**document, "product_id": product_id, "locations": locations, "nearby_stores": nearby}

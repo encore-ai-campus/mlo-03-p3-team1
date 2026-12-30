@@ -1,7 +1,9 @@
 import pytest
+from pymongo.errors import ServerSelectionTimeoutError
 from sqlalchemy import create_engine, text
 
 from common.core.exceptions import NotFoundException
+from services.inventory.repositories import mongo_inventory_repository
 from services.inventory.services.integrated_stock_service import product_stock, warehouse_stock
 
 
@@ -58,3 +60,28 @@ def test_product_without_stock_and_unknown_product(database):
     assert product_stock(database, 4, None, 10)["locations"] == []
     with pytest.raises(NotFoundException):
         product_stock(database, 5, None, 10)
+
+
+def test_mongo_product_uses_the_same_response_without_reading_sql(database, monkeypatch):
+    expected = product_stock(database, 1, "ST-A", 10)
+    locations = [{key: value for key, value in item.items() if key != "status"} for item in expected["locations"]]
+    document = {"product_name": expected["product_name"], "as_of": expected["as_of"],
+                "locations": locations, "total_quantity": expected["total_quantity"]}
+    monkeypatch.setenv("INVENTORY_READ_MODEL_ENABLED", "true")
+    monkeypatch.setattr(mongo_inventory_repository, "_read_database", lambda: object())
+    monkeypatch.setattr(mongo_inventory_repository, "read_product", lambda _, product_id: document)
+
+    assert product_stock(None, 1, "ST-A", 10) == expected
+
+
+def test_mongo_unavailable_or_missing_falls_back_to_mariadb(database, monkeypatch):
+    monkeypatch.setenv("INVENTORY_READ_MODEL_ENABLED", "true")
+    monkeypatch.setattr(mongo_inventory_repository, "_read_database", lambda: object())
+    monkeypatch.setattr(mongo_inventory_repository, "read_product", lambda *_: None)
+    assert product_stock(database, 1, None, 10)["total_quantity"] == 16
+
+    def unavailable(*_):
+        raise ServerSelectionTimeoutError()
+
+    monkeypatch.setattr(mongo_inventory_repository, "read_product", unavailable)
+    assert product_stock(database, 1, None, 10)["total_quantity"] == 16

@@ -1,4 +1,4 @@
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 
 def warehouse_stock(conn, warehouse_id, status, threshold, query, limit, offset):
@@ -40,17 +40,28 @@ def warehouse_stock(conn, warehouse_id, status, threshold, query, limit, offset)
 
 
 def product_stock(conn, product_id):
-    return conn.execute(text("""
-        SELECT p.product_name, w.warehouse_id, w.name, w.facility_type AS type,
+    return product_stocks(conn, [product_id])
+
+
+def product_stocks(conn, product_ids):
+    query = text("""
+        SELECT p.product_id, p.product_name, w.warehouse_id, w.name, w.facility_type AS type,
                w.latitude AS lat, w.longitude AS lon, s.quantity
         FROM products p
         LEFT JOIN (
             SELECT product_id, warehouse_id, SUM(quantity) AS quantity
             FROM warehouse_lot_stock
-            WHERE product_id = :product_id
+            WHERE product_id IN :product_ids
             GROUP BY product_id, warehouse_id
         ) s ON s.product_id = p.product_id
         LEFT JOIN warehouse w ON w.warehouse_id = s.warehouse_id
-        WHERE p.product_id = :product_id
-        ORDER BY w.warehouse_id
-    """), {"product_id": product_id}).mappings().all()
+        WHERE p.product_id IN :product_ids
+        ORDER BY p.product_id, w.warehouse_id
+    """).bindparams(bindparam("product_ids", expanding=True))
+    return conn.execute(query, {"product_ids": product_ids}).mappings().all()
+
+
+def next_product_ids(conn, after, limit):
+    return conn.scalars(text("""
+        SELECT product_id FROM products WHERE product_id > :after ORDER BY product_id LIMIT :limit
+    """), {"after": after, "limit": limit}).all()
