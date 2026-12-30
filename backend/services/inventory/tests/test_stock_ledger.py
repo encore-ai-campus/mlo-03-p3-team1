@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, event, text
 
 from common.core.exceptions import ConflictException, InvalidRequestException
 from common.stock.ledger import (
-    REASONS, change_stock, pick_center, region_of, restore_order, ship_order,
+    REASONS, _change_order_stock, change_stock, pick_center, region_of, restore_order, ship_order,
 )
 from scripts.rebalance_stock import CENTERS, MISMATCH, capacity, plan
 
@@ -100,7 +100,9 @@ def lot_ledger_db(db):
         for sql in (
             "ALTER TABLE stock_movements ADD COLUMN transfer_id TEXT",
             """CREATE TABLE inventory_lots (lot_id INTEGER PRIMARY KEY, product_id,
-               lot_code, received_on, date_status)""",
+               lot_code, received_on, expires_on, date_status)""",
+            """INSERT INTO inventory_lots VALUES
+                (10,1,'LOT-10','2026-01-01',NULL,'VERIFIED'), (11,1,'LOT-11','2026-01-02',NULL,'VERIFIED')""",
             """CREATE TABLE warehouse_lot_stock (warehouse_id, product_id, lot_id, quantity,
                PRIMARY KEY(warehouse_id, product_id, lot_id))""",
             """CREATE TABLE stock_lot_movements (movement_id, product_id, lot_id, quantity,
@@ -111,9 +113,10 @@ def lot_ledger_db(db):
     return db
 
 
-def test_order_and_return_keep_the_original_lot_and_retry_safely(lot_ledger_db):
+def test_order_and_return_keep_the_original_lot_and_retry_safely(lot_ledger_db, monkeypatch):
+    monkeypatch.setenv("ORDER_LOT_TRACKING_ENABLED", "true")
     with lot_ledger_db.begin() as conn:
-        change_stock(conn, [("DC-1", 1, -4)], "주문 출고", 7)
+        _change_order_stock(conn, [("DC-1", 1, -4)], "주문 출고", 7)
         restore_order(conn, 7, "반품 복구")
         restore_order(conn, 7, "반품 복구")
         assert conn.execute(text("SELECT quantity FROM warehouse_lot_stock WHERE warehouse_id='DC-1' "
@@ -186,9 +189,12 @@ def shop(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'shop.db'}")
     with engine.begin() as c:
         for sql in [
-            "CREATE TABLE warehouse (warehouse_id PRIMARY KEY, region_id, facility_type)",
-            """INSERT INTO warehouse VALUES ('DC-1',1,'중앙 물류센터'),('RC-1',1,'지역 물류센터'),
-                   ('ST-1',1,'오프라인 매장'),('DC-4',4,'중앙 물류센터')""",
+            "CREATE TABLE warehouse (warehouse_id PRIMARY KEY, region_id, facility_type, latitude, longitude)",
+            """INSERT INTO warehouse VALUES
+                   ('DC-1',1,'중앙 물류센터',37.5662,126.9777),
+                   ('RC-1',1,'지역 물류센터',37.7149,126.6886),
+                   ('ST-1',1,'오프라인 매장',37.5000,127.0000),
+                   ('DC-4',4,'중앙 물류센터',35.1726,129.1266)""",
             "CREATE TABLE products (product_id PRIMARY KEY, product_name)",
             "INSERT INTO products VALUES (1,'독도 크림'),(2,'수분 토너')",
             "CREATE TABLE product_stock (product_id PRIMARY KEY, quantity)",
@@ -233,6 +239,13 @@ def test_region_of_postcode(postcode, region):
 def test_pick_center_prefers_home_region_and_one_center(shop, need, region, center):
     with shop.connect() as c:
         assert pick_center(c, need, region) == center
+
+
+def test_pick_center_uses_postcode_distance_before_facility_type(shop):
+    with shop.connect() as c:
+        assert pick_center(c, {1: 2}, "10881") == "RC-1"
+        assert pick_center(c, {1: 2}, "04524") == "DC-1"
+        assert pick_center(c, {1: 2}, "99999") == "DC-1"
 
 
 def test_pick_center_ignores_store_stock_and_explains_shortage(shop):

@@ -1,0 +1,21 @@
+{
+  "name": "shipment_bronze_s3_sink",
+  "config": {
+    "connector.class": "io.aiven.kafka.connect.s3.AivenKafkaConnectS3SinkConnector",
+    "tasks.max": "1",
+    "topics": "event_logistics_shipment,cdc_logistics_shipment",
+    "consumer.override.auto.offset.reset": "earliest",
+    "key.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
+    "value.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
+    "header.converter": "org.apache.kafka.connect.storage.StringConverter",
+    "aws.access.key.id": "${env:BRONZE_S3_ACCESS_KEY}",
+    "aws.secret.access.key": "${env:BRONZE_S3_SECRET_KEY}",
+    "aws.s3.endpoint": "${env:BRONZE_S3_ENDPOINT}",
+    "aws.s3.bucket.name": "omni-lake",
+    "aws.s3.region": "us-east-1",
+    "file.name.template": "bronze/logistics/shipment/topic={{topic}}/partition={{partition}}/{{start_offset}}.parquet",
+    "file.compression.type": "none",
+    "format.output.type": "parquet",
+    "format.output.fields": "key,value,offset,timestamp,headers"
+  }
+}

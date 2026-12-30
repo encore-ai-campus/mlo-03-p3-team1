@@ -7,6 +7,7 @@ from common.core.exceptions import ConflictException, InvalidRequestException
 from common.member.repository import order_with_claim
 from common.product_queries import read_products
 from common.search import literal_contains_pattern, split_keywords
+from common.shipment import settings as shipment_settings, workflow as shipment_workflow
 from common.stock import ledger
 
 from . import order_repository
@@ -29,8 +30,12 @@ def checkout(member, data):
     for pid, qty, price in items:
         member.run("""INSERT INTO order_items(user_id,order_id,product_id,quantity,unit_price)
                     VALUES(:uid,:oid,:pid,:qty,:price)""", oid=oid, pid=pid, qty=qty, price=price)
-    # 배송지 권역 우선으로 고른 한 물류센터에서 출고한다. 재고가 모자라면 409로 주문 전체가 롤백된다.
-    ledger.ship_order(member.db, oid, {pid: qty for pid, qty, _ in items}, data.address.zip)
+    # 배송지 우편번호 대표 좌표에서 가까운 물류센터 중 주문 수량을 채울 수 있는 곳에서 출고한다.
+    need = {pid: qty for pid, qty, _ in items}
+    center = ledger.ship_order(member.db, oid, need, data.address.zip)
+    # 스위치가 켜져 있으면 배정된 센터와 LOT로 피킹·포장·출고 작업을 만든다. 꺼져 있으면 시간 경과로 단계를 진행한다.
+    if shipment_settings.flow_enabled(member.db):
+        shipment_workflow.create(member.db, oid, center, need)
     # 결제대행 연동 전 모의 결제: 항상 승인하고 결제수단과 무작위 승인번호만 남긴다.
     member.run("""INSERT INTO order_payments(user_id,order_id,method,approval_no,amount)
                 VALUES(:uid,:oid,:method,:approval,:amount)""",
@@ -53,6 +58,7 @@ def claim(member, data):
              status="완료" if cancel else "신청", cancel=cancel)
     if cancel:
         # 클레임은 주문당 하나(PK)라 위 INSERT가 중복 취소를 막고, 재고 복원·환불은 한 번만 일어난다.
+        shipment_workflow.cancel(member.db, data.order)
         order_repository.restore_stock(member.db, data.order, "취소 복구")
         order_repository.refund_payment(member.db, data.order)
 

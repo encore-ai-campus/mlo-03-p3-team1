@@ -58,7 +58,7 @@ def test_review_store_failure_returns_503_without_sql(client, monkeypatch, mode)
         reviews = Mock()
         monkeypatch.setenv("MONGO_HOST", "test-mongo")
         reviews.aggregate.side_effect = ServerSelectionTimeoutError("offline")
-        monkeypatch.setattr(mongo, "cdc_database", lambda: {"reviews_cdc": reviews})
+        monkeypatch.setattr(mongo, "cdc_database", lambda: {"cdc_shop_review": reviews})
     assert client.get("/api/v1/user/products/1/reviews").status_code == 503
 
 
@@ -124,7 +124,7 @@ def test_reviews_use_cdc_in_both_detail_modes(client, monkeypatch, detail_collec
     cursor.sort.return_value.skip.return_value.limit.return_value = [
         {"review_id": 99, "created_at": "2026-12-28T12:00:00Z", "stars": 5, "body": "CDC 리뷰"}
     ]
-    monkeypatch.setattr(mongo, "cdc_database", lambda: {"reviews_cdc": reviews})
+    monkeypatch.setattr(mongo, "cdc_database", lambda: {"cdc_shop_review": reviews})
     spy = Mock(wraps=mongo.read_cdc_reviews)
     monkeypatch.setattr(service, "read_cdc_reviews", spy)
     result = client.get(base + "/1/reviews?offset=10&limit=1").json()["data"]
@@ -148,16 +148,16 @@ def cdc(monkeypatch):
     from services.product.repositories import mongo_product_repository as mongo
 
     collections = {name: MagicMock() for name in (
-        "product_cdc", "product_disclosure_cdc", "product_questions_cdc", "reviews_cdc",
+        "cdc_shop_product", "cdc_shop_product_disclosure", "cdc_shop_product_question", "cdc_shop_review",
     )}
-    collections["product_disclosure_cdc"].find_one.return_value = None
-    collections["product_cdc"].find_one.return_value = {
+    collections["cdc_shop_product_disclosure"].find_one.return_value = None
+    collections["cdc_shop_product"].find_one.return_value = {
         "_id": {"product_id": Int64(101)}, "category_id": Int64(103),
         "brand_name": "CDC brand", "product_name": "CDC product",
         "list_price": Int64(20000), "sale_price": Int64(15000), "rating_pct": Decimal128("92.50"),
         "review_count": 12, "review_count_capped": 1, "detail_image_urls": ["/product-detail-images/example.png"],
     }
-    collections["reviews_cdc"].count_documents.return_value = 2
+    collections["cdc_shop_review"].count_documents.return_value = 2
     monkeypatch.setenv("MONGO_HOST", "test")
     monkeypatch.setenv("MONGO_DETAIL_COLLECTION", "ignored_legacy_snapshot")
     monkeypatch.setattr(mongo, "cdc_database", lambda: collections)
@@ -170,7 +170,7 @@ DETAIL_URL = "/api/v1/user/products/101/stats"
 
 @pytest.mark.parametrize("origin", [None, "GENERATED", "ADMIN"])
 def test_cdc_product_reads_disclosure_from_mongo_without_sql(client, cdc, origin):
-    disclosures = cdc["product_disclosure_cdc"]
+    disclosures = cdc["cdc_shop_product_disclosure"]
     if origin is not None:
         disclosures.find_one.return_value = {"ingredients": "정제수, 글리세린", "origin": origin}
 
@@ -187,15 +187,15 @@ def test_cdc_product_reads_disclosure_from_mongo_without_sql(client, cdc, origin
         assert data["disclosure"]["ingredients"] == "정제수, 글리세린"
         assert data["disclosure"]["is_example"] is (origin == "GENERATED")
         assert "origin" not in data["disclosure"]
-    cdc["product_cdc"].find_one.assert_called_once_with({"_id": {"product_id": 101}})
-    cdc["reviews_cdc"].count_documents.assert_called_once_with({"_id.product_id": 101})
+    cdc["cdc_shop_product"].find_one.assert_called_once_with({"_id": {"product_id": 101}})
+    cdc["cdc_shop_review"].count_documents.assert_called_once_with({"_id.product_id": 101})
 
 
 @pytest.mark.parametrize("stored", ["missing", None, []])
 def test_cdc_product_assigns_detail_images_when_not_stored(client, cdc, stored):
     from services.product.repositories.detail_image_urls import detail_image_urls
 
-    row = cdc["product_cdc"].find_one.return_value
+    row = cdc["cdc_shop_product"].find_one.return_value
     if stored == "missing":  # CDC 재적재나 신규 등록 직후의 문서
         del row["detail_image_urls"]
     else:
@@ -209,7 +209,7 @@ def test_cdc_product_assigns_detail_images_when_not_stored(client, cdc, stored):
 def test_cdc_product_never_falls_back_to_sql(client, cdc, broken, status):
     from pymongo.errors import ServerSelectionTimeoutError
 
-    products = cdc["product_cdc"]
+    products = cdc["cdc_shop_product"]
     if broken == "missing":
         products.find_one.return_value = None
     elif broken == "incomplete":
@@ -220,11 +220,11 @@ def test_cdc_product_never_falls_back_to_sql(client, cdc, broken, status):
     assert response.status_code == status
     if broken == "missing":
         assert response.json()["data"] is None
-    cdc["product_disclosure_cdc"].find_one.assert_not_called()
+    cdc["cdc_shop_product_disclosure"].find_one.assert_not_called()
 
 
 def test_cdc_questions_use_public_replica_and_paginate(client, cdc):
-    questions = cdc["product_questions_cdc"]
+    questions = cdc["cdc_shop_product_question"]
     questions.aggregate.return_value = iter([{"count": [{"total": 2}], "items": [
         {"_id": {"is_example": True, "question_id": 7}, "created_at": "2026-12-29",
          "title": "Example", "answer": None, "email": "unexpected@example.com"},

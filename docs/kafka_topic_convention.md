@@ -144,26 +144,28 @@ kafka-topics.sh --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" --describe \
 
 | 토픽 | 원본·생산자 | 키 | 소비자 | 보관 | 상태 |
 |---|---|---|---|---|---|
-| `event_logistics_shipment` | 출고 작업 Outbox | `shipment_id` | Spark | 7일 | 예정 |
-| `event_logistics_shipment_sim` | 출고 작업 시뮬레이터 | `shipment_id` | Spark (시뮬레이션) | 7일 | 예정 |
+| `event_logistics_shipment` | 출고 작업 Outbox(`logistics_outbox`) | `shipment_id` (UTF-8 문자열) | MongoDB Sink, S3 Sink | 7일 | 운영 연결 완료, 출고 작업 스위치가 꺼져 있어 메시지 없음 |
+| `cdc_logistics_shipment` | `shipments` (`claimed_by`, `claimed_until` 제외) | `shipment_id` | MongoDB Sink, S3 Sink | 7일 | 운영 연결 완료, 출고 작업 스위치가 꺼져 있어 메시지 없음 |
+| `event_logistics_shipment_sim` | 출고 작업 시뮬레이터 | `shipment_id` (UTF-8 문자열) | 시뮬레이션용 MongoDB Sink, S3 Sink | 7일 | 운영 중, 정답 대조 완료 |
+| `cdc_logistics_shipment_sim` | 출고 작업 시뮬레이터 | `shipment_id` | 시뮬레이션용 MongoDB Sink, S3 Sink | 7일 | 운영 중, 정답 대조 완료 |
 | `event_shop_customer_behavior` | 사용자 FastAPI(8002), shop 고객 행동 | `session_id` (UTF-8 문자열) | 분석 consumer 후속, 독립 확인 그룹 `shop_behavior_verify` | 7일 | 생성·설정 확인 완료, producer 배포 진행, 고은빈 |
 | `event_shop_customer_behavior_sim` | 같은 수집 API의 명시적 simulation 이벤트 | `session_id` (UTF-8 문자열) | 확인 그룹 `shop_behavior_verify_sim_<실행 식별자>` | 7일 | 생성 완료, 로컬 FastAPI→운영 broker→consumer 10건 대조 완료, 고은빈 |
 | `cdc_logistics_inventory_lot` | `inventory_lots` | `lot_id` | MongoDB Kafka Sink, S3 Sink | 7일 | Debezium 연결, Sink 등록 예정 |
-| `cdc_logistics_warehouse_lot_stock` | `warehouse_lot_stock` | `warehouse_id`, `product_id`, `lot_id` | MongoDB Kafka Sink, S3 Sink | 7일 | Debezium 및 MongoDB Sink 연결, S3 Sink 등록 예정 |
-| `cdc_logistics_stock_lot_movement` | `stock_lot_movements` | `movement_id`, `lot_id` | MongoDB Kafka Sink, S3 Sink | 7일 | Debezium 및 MongoDB Sink 연결, S3 Sink 등록 예정 |
+| `cdc_logistics_warehouse_lot_stock` | `warehouse_lot_stock` | `warehouse_id`, `product_id`, `lot_id` | MongoDB Kafka Sink, S3 Sink, 상품 재고 조회 모델 Worker | 7일 | Debezium 및 MongoDB Sink 연결, Bronze 파일 확인, 조회 모델 Worker 적용 예정 |
+| `cdc_logistics_stock_lot_movement` | `stock_lot_movements` | `movement_id`, `lot_id` | MongoDB Kafka Sink, S3 Sink | 7일 | Debezium 및 MongoDB Sink 연결, Bronze 파일 확인 |
 
 LOT 테이블에는 이미 데이터가 있다. CDC를 연결하면 이후 변경만 오므로 기존 행은 증분 스냅샷으로 따로 보낸다.
 
-세 LOT 토픽은 MongoDB Kafka Sink에서 행 단위 복제에, S3 Sink에서 MinIO Bronze 적재에 사용한다. 초기 적재와 실행 서버는 [LOT Kafka Connect 운영 문서](../infra/kafka_connect/admin_lot_cdc/README.md)를 참고한다.
+세 LOT 토픽은 MongoDB Kafka Sink에서 행 단위 복제에, S3 Sink에서 MinIO Bronze 적재에 사용한다. 초기 적재와 실행 서버는 [LOT Kafka Connect 운영 문서](../infra/kafka_connect/admin_lot_cdc/README.md), 상품별 조회 문서 구성은 [MongoDB 재고 조회 문서](inventory_mongo_read_model.md)를 참고한다.
 
 ### 이름을 바꿀 토픽
 
-규칙 이전에 만든 CDC 토픽이다. 지금은 현재 이름으로 운영 중이며, [5장](#5-기존-cdc-토픽-이름-전환)의 절차에 따라 별도 승인을 받아 전환한다. 전환 전까지 코드와 설정은 현재 이름을 쓴다.
+규칙 이전에 만든 CDC 토픽이다. 이슈 #254에 맞춰 상품·리뷰의 저장소 설정과 검색 consumer를 목표 이름으로 바꾼다. 운영 Kafka Source·Sink는 아직 기존 이름으로 동작하므로 실제 전환과 데이터 대조를 별도로 끝내야 한다. 새 이름이 운영 중이라고 표시하기 전에는 기존 토픽을 유지한다.
 
 | 현재 이름 | 목표 이름 | 원본 테이블 | 소비자 | 상태 |
 |---|---|---|---|---|
-| `product_cdc` | `cdc_shop_product` | `products` | MongoDB Sink, 상품 검색 동기화 | 운영 중, 전환 예정 |
-| `reviews_cdc` | `cdc_shop_review` | `reviews` | MongoDB Sink | 운영 중, 전환 예정 |
+| `product_cdc` | `cdc_shop_product` | `products` | MongoDB Sink, Python/Logstash 상품 검색 동기화 | 기존 토픽 운영 중, 코드·예시 설정 목표 이름 반영, Connect 전환 필요 |
+| `reviews_cdc` | `cdc_shop_review` | `reviews` | MongoDB Sink | 기존 토픽 운영 중, 예시 설정 목표 이름 반영, Connect 전환 필요 |
 | `product_questions_cdc` | `cdc_shop_product_question` | `product_questions` | MongoDB Sink | 운영 중, 전환 예정 |
 | `product_disclosure_cdc` | `cdc_shop_product_disclosure` | `product_disclosures` | MongoDB Sink | 운영 중, 전환 예정 |
 
@@ -182,11 +184,11 @@ LOT 테이블에는 이미 데이터가 있다. CDC를 연결하면 이후 변�
 
 Kafka는 토픽 이름을 바꿀 수 없다. 새 토픽을 만들고 생산자와 소비자를 옮긴다. 소비자의 읽은 위치도 새 토픽으로 이어지지 않는다.
 
-**바꾸는 것:** Source의 `RegexRouter`, MongoDB Sink의 구독 토픽, 상품 검색 소비자의 구독 토픽, 관련 문서
+**바꾸는 것:** Source의 `RegexRouter`, MongoDB Sink의 구독 토픽, 상품 검색 소비자의 구독 토픽, 관련 문서. 저장소의 검색 consumer와 예시 설정은 `cdc_shop_product`·`cdc_shop_review`로 이미 수정했으며, 운영 Connect 설정은 별도 cutover에서 같은 이름으로 바꾼다.
 
 **바꾸지 않는 것:** MongoDB 컬렉션과 Elasticsearch 인덱스, 조회 API, Sink 이름과 소비자 그룹
 
-상품 검색 소비자는 Logstash나 Python 워커(`backend/scripts/sync_product_search.py`) 중 실제로 실행 중인 것을 확인해 바꾼다. 2026-12-30에는 `product_cdc`를 끝까지 읽은 검색 그룹이 `omni-product-search-es-cdc-v2`였고, Python 워커의 그룹은 없었다. 구독이 기존 이름으로 남으면 오류 없이 검색 결과만 갱신되지 않는다.
+상품 검색 consumer는 Logstash나 Python 워커(`backend/scripts/sync_product_search.py`) 중 실제로 실행 중인 것을 확인해 새 토픽을 읽게 한다. 2026-12-30에는 `product_cdc`를 끝까지 읽은 검색 그룹이 `omni-product-search-es-cdc-v2`였고, Python 워커의 그룹은 없었다. 새 토픽은 기존 consumer offset을 승계하지 않으므로 새 consumer group offset이 `earliest`부터 시작하는지 확인한다. 구독이 새 이름과 맞지 않으면 오류 없이 검색 결과만 갱신되지 않는다.
 
 ### 순서
 

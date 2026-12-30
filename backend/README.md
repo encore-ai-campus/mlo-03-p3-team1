@@ -80,14 +80,163 @@ python -m scripts.manage_admin list
 
 상품 API에 `MONGO_HOST`, `MONGO_PORT`, `MONGO_DB`, `MONGO_AUTH_SOURCE`, `MONGO_USER`, `MONGO_PASSWORD`를 설정합니다. 쇼핑몰 조회에서 `MONGO_DETAIL_COLLECTION`은 사용하지 않습니다.
 
-- `GET /api/v1/user/products/{pid}/stats`는 `product_cdc`의 상품·가격·`detail_image_urls`와 `reviews_cdc`의 리뷰 건수를 사용합니다. CDC 지연에 따라 표시 가격은 결제 시점의 가격과 다를 수 있습니다.
+- `GET /api/v1/user/products/{pid}/stats`는 MongoDB 컬렉션 `cdc_shop_product`의 상품·가격·`detail_image_urls`와 `cdc_shop_review`의 리뷰 건수를 사용합니다. Kafka 토픽과 MongoDB 컬렉션에는 같은 이름을 사용합니다. CDC 지연에 따라 표시 가격은 결제 시점의 가격과 다를 수 있습니다.
 - `detail_image_urls`가 문서에 없거나 비어 있으면 API가 적재 스크립트와 같은 규칙으로 상품 ID에서 계산해 반환합니다. 저장된 값이 있으면 그 값을 우선합니다.
-- 리뷰와 공개 Q&A는 각각 `reviews_cdc`, `product_questions_cdc`를 사용합니다. 공개 Q&A는 복제된 문의만 표시합니다. MongoDB 오류 시 503을 반환합니다.
+- 리뷰와 공개 Q&A는 각각 `cdc_shop_review`, `cdc_shop_product_question`를 사용합니다. 공개 Q&A는 복제된 문의만 표시합니다. MongoDB 오류 시 503을 반환합니다.
 - 카탈로그 탐색·매장 재고·결제 검증에는 기존 API를 사용합니다. CDC 상세 응답에는 세 컬렉션에 없는 상품 고시가 비어 있습니다.
 
 #### 상세 문서 적재와 검증
 
-`backend/`에서 `python -m scripts.backfill_cdc_detail_image_urls`로 대상 건수를 확인합니다. `product_cdc` 쓰기 권한으로 `--apply`를 붙이면 상품별로 고정 무작위 배정한 이미지 묶음의 URL을 저장하고 전수 대조합니다. 이 필드는 MariaDB와 Kafka에 없으므로 CDC 문서를 다시 적재하면 사라질 수 있습니다. 상품을 새로 적재하거나 CDC 문서를 재생성한 뒤에는 이 명령을 다시 실행해 URL을 확인합니다. API 응답에 들어 있는 URL로 Blue·Green에서 MinIO 이미지가 열리는지 확인합니다.
+`backend/`에서 `python -m scripts.backfill_cdc_detail_image_urls`로 대상 건수를 확인합니다. MongoDB 컬렉션 `cdc_shop_product` 쓰기 권한으로 `--apply`를 붙이면 상품별로 고정 무작위 배정한 이미지 묶음의 URL을 저장하고 전수 대조합니다. 이 필드는 MariaDB와 Kafka에 없으므로 CDC 문서를 다시 적재하면 사라질 수 있습니다. 상품을 새로 적재하거나 CDC 문서를 재생성한 뒤에는 이 명령을 다시 실행해 URL을 확인합니다. API 응답에 들어 있는 URL로 Blue·Green에서 MinIO 이미지가 열리는지 확인합니다.
+
+### 출고 작업 (피킹·포장·출고)
+
+온라인 결제가 끝나면 주문마다 출고 작업을 만들고 피킹 → 포장 → 출고 → 배송 완료를 기록합니다. 상태, 고객에게 보이는 주문 단계, 이벤트(`logistics_outbox`)를 `common/shipment/workflow.py`에서 한 트랜잭션으로 바꿉니다. 재고는 결제할 때 이미 차감하므로 다시 바꾸지 않습니다. 주문에 배정된 LOT 이력이 있으면 피킹 상품에 연결하고, LOT를 추적하지 않는 주문은 비워 둡니다. 고객은 피킹을 시작하기 전까지만 직접 취소할 수 있습니다.
+
+**배포 전에 DB에 `sql/modules/shipment.sql`이 적용되어 있어야 합니다.** 스위치가 꺼져 있어도 로그인한 회원 요청과 주문 요청이 이 테이블을 조회하므로, 테이블이 없으면 요청이 실패합니다. 통합 앱(8000), 사용자(8002), 상품(8003), 주문(8004)을 모두 배포한 뒤에 스위치를 켭니다. 이전 코드가 남아 있으면 그 서비스가 출고 작업이 있는 주문의 단계를 시간 경과로 올립니다.
+
+스위치는 DB에 저장되어 재시작 없이 다음 결제부터 적용됩니다. 기본은 꺼짐입니다.
+
+```bash
+python -m scripts.manage_shipment_flow status
+python -m scripts.manage_shipment_flow off --admin admin@example.com
+python -m scripts.manage_shipment_flow on --admin admin@example.com
+```
+
+자동 작업자가 멈춰 있으면 새 주문이 피킹 대기에서 멈추므로 켜기를 거절합니다. 시험할 때만 `--without-worker`를 붙입니다. 관리자 API(`PUT /api/v1/admin/shipments/settings`)로도 바꿀 수 있습니다.
+
+#### 자동 작업자
+
+[자동 작업자](../infra/shipment_worker/README.md)가 아래 시간과 인원에 맞춰 출고 작업을 진행합니다. 상품이 한 종류이고 밀린 작업이 없으면 주문부터 배송 완료까지 약 79분입니다.
+
+| 항목 (`minutes` 이름) | 기본값 |
+| --- | --- |
+| 피킹 시작 전 대기 (`wait`) | 10분. 고객이 직접 취소할 수 있는 시간이며 3D 창고의 관리자도 지킵니다. |
+| 피킹 (`pick`, `pick_item`) | 3분 + 상품 종류마다 1분 |
+| 포장 (`pack`) | 3분 |
+| 출고 (`ship`) | 2분 |
+| 출고부터 배송 완료까지 (`delivery`) | 60분 |
+
+| 센터 | 피킹 | 포장 | 출고 |
+| --- | :---: | :---: | :---: |
+| 중앙 물류센터 | 4명 | 3명 | 2명 |
+| 지역 물류센터 | 2명 | 2명 | 1명 |
+
+바꾸면 재시작 없이 몇 초 안에 적용됩니다. 인원은 기본값과 다르게 할 센터만 `warehouse_workforce`에 저장하며, 0명이면 그 작업을 멈춥니다.
+
+```bash
+python -m scripts.manage_shipment_flow minutes wait 30 --admin admin@example.com
+python -m scripts.manage_shipment_flow workers DC-01 PICKING 6 --admin admin@example.com
+```
+
+관리자가 맡은 작업은 자동 작업자가 건너뛰고, 2분 동안 작업이 없으면 이어서 처리합니다.
+
+#### 테이블 적용 순서
+
+결제가 출고 센터와 LOT 배정을 읽으므로 `warehouse.sql` → `stock_movement.sql` → `inventory_lots.sql` → `inventory_admin_operations.sql` → `shipment.sql` 순서로 적용합니다. LOT 추적(`ORDER_LOT_TRACKING_ENABLED`)이 꺼져 있어도 `stock_lot_movements` 테이블은 있어야 합니다.
+
+LOT 추적이 켜져 있거나 주문에 LOT 이력이 있으면 상품별 주문 수량, LOT 배정 합계, 피킹 수량을 대조합니다. 다르면 결제 전체를 롤백하고 409를 돌려주며, 원인은 `출고 작업 생성 중단`으로 시작하는 로그에 남깁니다.
+
+| 코드 | 의미 |
+| --- | --- |
+| `SHIPMENT_LOT_MISSING` | LOT 배정이 없는 상품이 있음 |
+| `SHIPMENT_LOT_MISMATCH` | 배정 합계가 주문 수량과 다름 (일부만 배정, 초과, 주문에 없는 상품) |
+| `SHIPMENT_QUANTITY_MISMATCH` | 저장된 피킹 수량이 총수량과 다름 |
+
+#### 켜기 전 확인
+
+1. 네 서비스(8000, 8002, 8003, 8004)의 Blue·Green **모두** 이 기능이 들어간 버전인지 `/health`의 `revision`으로 확인합니다.
+2. `python -m scripts.manage_shipment_flow status`에서 자동 작업자가 `동작 중`인지 확인합니다.
+3. 아래 후속 작업이 모두 운영에 배포되고 완료 기준을 만족하는지 확인합니다. 담당자는 확인한 항목에 체크하고 PR 링크를 적습니다. **하나라도 남아 있으면 켜지 않습니다.**
+
+   - [ ] **회원 탈퇴 제한** ([#182](https://github.com/encore-ai-campus/mlo-03-p3-team1/issues/182)): 배송이 끝나지 않은 주문이나 처리 중인 취소·교환·반품이 있으면 탈퇴를 거절하고 이유를 안내합니다. 취소가 완료된 주문은 배송 단계가 낮아도 미완료로 세지 않습니다.
+   - [ ] **관리자 화면** ([#265](https://github.com/encore-ai-campus/mlo-03-p3-team1/issues/265)): 출고 작업이 있는 주문은 출고 상태를 표시하고 수동 단계 변경 버튼을 비활성화합니다.
+   - [ ] **쇼핑몰 화면** ([#266](https://github.com/encore-ai-campus/mlo-03-p3-team1/issues/266)): 출고 작업이 있는 주문은 `REQUESTED`에서만 취소 버튼을 보여 주고, 피킹을 시작하면 1:1 문의를 안내합니다.
+
+#### 끄기와 장애 복구
+
+끄면 **새 주문의 출고 작업 생성만 중단**합니다. 이미 만든 작업은 출고 절차로 끝까지 처리하며, 시간 경과로는 단계가 바뀌지 않습니다. 장애가 나면 아래 순서로 처리합니다.
+
+1. 새 주문이 더 쌓이지 않게 스위치를 끕니다.
+2. 끝나지 않은 작업을 조회합니다.
+
+   ```sql
+   SELECT warehouse_id, status, COUNT(*) AS cnt, MIN(status_changed_at) AS oldest
+   FROM shipments WHERE status NOT IN ('DELIVERED', 'CANCELED')
+   GROUP BY warehouse_id, status ORDER BY oldest;
+   ```
+
+3. [자동 작업자](../infra/shipment_worker/README.md#운영)를 복구하고 다시 시작합니다. 이미 처리한 작업을 다시 보내도 한 번만 반영됩니다.
+4. 누락과 불일치를 확인합니다. 아래 두 조회가 모두 0행이어야 합니다.
+
+   ```sql
+   -- 상태에 필요한 이벤트 수와 저장된 이벤트 수가 다른 작업
+   SELECT s.shipment_id, s.status, COUNT(e.id) AS events
+   FROM shipments s LEFT JOIN logistics_outbox e
+     ON e.aggregateid=CAST(s.shipment_id AS CHAR) AND e.aggregatetype='shipment'
+   GROUP BY s.shipment_id, s.status
+   HAVING events<>CASE s.status WHEN 'CANCELED' THEN 2
+     ELSE FIELD(s.status,'REQUESTED','PICKING','PICKED','PACKING','PACKED','SHIPPED','DELIVERED') END;
+
+   -- 주문 단계나 취소 여부가 출고 상태와 다른 주문
+   SELECT o.order_id, o.stage, s.shipment_id, s.status, c.claim_type
+   FROM shipments s JOIN orders o ON o.order_id=s.order_id
+   LEFT JOIN order_claims c ON c.user_id=o.user_id AND c.order_id=o.order_id
+   WHERE (s.status='CANCELED')<>(COALESCE(c.claim_type,'')='취소')
+      OR (s.status<>'CANCELED' AND o.stage<>CASE s.status
+            WHEN 'REQUESTED' THEN 0 WHEN 'SHIPPED' THEN 2 WHEN 'DELIVERED' THEN 3 ELSE 1 END);
+   ```
+
+#### 롤백 제한
+
+끝나지 않은 출고 작업이 있는 동안에는 **이 기능이 없는 이전 버전으로 되돌리지 않습니다.** 이전 버전은 출고 작업을 모르므로 다음 문제가 생깁니다.
+
+- 시간 경과와 관리자의 수동 변경으로 출고 작업이 있는 주문의 단계가 올라갑니다.
+- 피킹·포장 중인 주문도 고객이 취소할 수 있습니다. 환불과 재고 복구는 되지만 출고 작업은 남아 **물건이 나갈 수 있습니다.**
+
+먼저 스위치를 끄고 [끄기와 장애 복구](#끄기와-장애-복구)의 미완료 작업 조회가 0행이 된 뒤에 되돌립니다. 기다릴 수 없을 때만 아래 긴급 절차를 따릅니다.
+
+#### 긴급 롤백
+
+서비스 재시작, HAProxy 변경, 배포는 각각 승인을 받고 진행합니다.
+
+**되돌리기 전**
+
+1. 스위치를 꺼 새 출고 작업이 생기지 않게 합니다.
+2. 두 서버의 [자동 작업자를 멈추고](../infra/shipment_worker/README.md#운영) 센터에 출고 작업 중지를 알립니다.
+3. HAProxy에서 고객의 취소·반품·교환 신청과 관리자의 단계 변경을 점검 상태로 바꿉니다. 이전 버전은 출고 작업이 있는 주문만 골라 막을 수 없으므로 **모든 주문에 적용됩니다.** 아래 규칙을 API를 받는 `frontend`의 `use_backend`보다 위에 넣습니다.
+
+   ```haproxy
+       acl is_order_change path /api/v1/user/auth/claim
+       acl is_order_change path_reg ^/api/v1/admin/orders/[0-9]+/stage$
+       http-request deny deny_status 503 content-type application/json string '{"error":{"code":"MAINTENANCE","message":"점검 중이라 주문을 변경할 수 없어요. 잠시 후 다시 시도해 주세요."}}' if is_order_change
+   ```
+
+   `haproxy.cfg`를 백업한 뒤 `sudo haproxy -c -f /etc/haproxy/haproxy.cfg`를 통과하면 `sudo systemctl reload haproxy`를 실행합니다. 두 주소가 모두 503인지 확인하고, 하나라도 아니면 되돌리지 않습니다.
+4. 이미 처리 중이던 요청이 끝난 뒤 미완료 작업 조회로 남은 작업을 저장해 둡니다. 센터에서 작업마다 실제로 어디까지 진행했는지 확인합니다. 이벤트 누락 조회와 주문·출고 불일치 조회도 실행해 되돌리기 전부터 있던 불일치를 구분합니다.
+5. 되돌릴 버전의 8000·8002·8003·8004에 `ORDER_STAGE_INTERVAL_SECONDS=0`을 설정해 자동 진행을 멈춥니다. 이 동안에는 출고 작업이 없는 주문의 단계도 멈춥니다.
+
+**되돌린 동안**
+
+6. 이전 버전으로 되돌립니다. 자동 작업자와 센터 작업, 3번의 점검 상태는 그대로 둡니다. 급한 취소는 1:1 문의로 받아 기록만 하고 복구한 뒤 처리합니다.
+
+**호환 버전을 복구한 뒤**
+
+7. 호환되는 버전을 네 서비스에 모두 배포하고 `/health`의 `revision`을 확인합니다. 점검 상태와 작업 중지는 아직 유지합니다.
+8. 같은 이벤트 누락 조회와 주문·출고 불일치 조회로 상태를, 아래 조회로 취소 주문의 환불과 재고 복구를 대조합니다.
+
+   ```sql
+   -- 취소했는데 환불이나 재고 복구가 끝나지 않은 주문
+   SELECT s.order_id, s.shipment_id, s.status, p.refunded_at
+   FROM shipments s JOIN order_claims c ON c.order_id=s.order_id AND c.claim_type='취소'
+   LEFT JOIN order_payments p ON p.user_id=c.user_id AND p.order_id=c.order_id
+   WHERE p.refunded_at IS NULL
+      OR EXISTS (SELECT 1 FROM stock_movements m WHERE m.order_id=s.order_id
+                 GROUP BY m.warehouse_id, m.product_id HAVING SUM(m.quantity)<>0);
+   ```
+
+9. 불일치는 실제 물류 상태를 확인해 담당자가 승인한 값으로 고칩니다. 취소됐는데 출고 작업이 남은 주문은 물건이 나가지 않게 먼저 분리합니다. 고친 주문과 이유를 기록합니다. 피킹 이후에 취소로 고친 작업은 이벤트 수가 달라 이벤트 누락 조회에 계속 나오므로 기록과 대조합니다.
+10. 기록으로 설명되지 않는 불일치가 없으면 3번의 HAProxy 규칙을 빼고, 자동 진행 간격을 되돌리고, 자동 작업자와 센터 작업을 다시 시작합니다. 스위치는 [켜기 전 확인](#켜기-전-확인)을 다시 거쳐 마지막에 켭니다.
 
 ### 사용자 매장 재고 조회
 
@@ -165,7 +314,7 @@ HAProxy에서도 각 서버의 8000번 포트로 `GET /health`를 요청합니�
 | `services/inventory/` | 온라인·매장 재고, 관리자 재고·거점, 물류 네트워크 |
 | `services/analytics/` | 데이터 분석 |
 | `sql/`, `scripts/`, `tests/` | 스키마와 초기 데이터, 더미 데이터 생성, 테스트 |
-| `sql/modules/` | 기능 모듈별 테이블 정의 (물류 네트워크, 데이터 분석, 모의 결제, 클레임 처리 상태) |
+| `sql/modules/` | 기능 모듈별 테이블 정의 (물류 네트워크, 데이터 분석, 모의 결제, 클레임 처리 상태, 출고 작업) |
 
 각 서비스 폴더는 `router.py`(API 등록), `main.py`(그 서비스만 실행하는 앱), `api/`, `schemas/`, `services/`, `repositories/`, `tests/`로 이루어집니다.
 

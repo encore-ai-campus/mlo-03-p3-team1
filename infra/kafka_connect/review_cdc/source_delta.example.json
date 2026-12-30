@@ -1,7 +1,10 @@
 {
   "table.include.list": "umni.products,umni.reviews",
   "transforms": "routeProduct,routeReview",
+  "transforms.routeProduct.type": "org.apache.kafka.connect.transforms.RegexRouter",
+  "transforms.routeProduct.regex": "^shop\\.umni\\.products$",
+  "transforms.routeProduct.replacement": "cdc_shop_product",
   "transforms.routeReview.type": "org.apache.kafka.connect.transforms.RegexRouter",
   "transforms.routeReview.regex": "^shop\\.umni\\.reviews$",
-  "transforms.routeReview.replacement": "reviews_cdc"
+  "transforms.routeReview.replacement": "cdc_shop_review"
 }

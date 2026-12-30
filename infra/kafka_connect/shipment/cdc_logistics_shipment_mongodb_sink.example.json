@@ -1,0 +1,17 @@
+{
+  "name": "cdc_logistics_shipment_mongodb_sink",
+  "config": {
+    "connector.class": "com.mongodb.kafka.connect.MongoSinkConnector",
+    "tasks.max": "1",
+    "topics": "cdc_logistics_shipment",
+    "database": "umni",
+    "collection": "cdc_logistics_shipment",
+    "connection.uri": "<mongodb_connection_uri>",
+    "change.data.capture.handler": "com.mongodb.kafka.connect.sink.cdc.debezium.rdbms.RdbmsHandler",
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "true",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "true",
+    "consumer.override.auto.offset.reset": "earliest"
+  }
+}

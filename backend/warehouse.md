@@ -119,4 +119,4 @@ python -m scripts.backfill_inventory_lots --as-of-date 2026-12-30 --apply
 
 최초 적재는 `lot_id`가 작을수록 최근 날짜였다. 2026-12-30에 상품별 날짜 묶음(입고일·제조일·만료일)의 순서를 뒤집어 위 기준에 맞췄고, 적재 스크립트도 같은 순서로 만들도록 고쳤다. LOT별 잔량은 바꾸지 않았으므로 이전에 집계한 만료일별 재고 수량은 다시 계산해야 한다.
 
-LOT 모듈이 있는 환경에서 공용 재고 원장은 주문 출고·취소·반품·입고·조정·이동을 LOT 잔량 및 이력과 같은 트랜잭션으로 변경한다. 취소와 반품은 기존 LOT 이력으로 배정하고, 기존 LOT 정보가 없는 양수 재고에는 UNKNOWN LOT을 기록한다. 상품·거점 수량과 LOT 잔량에 차이가 있으면 해당 쓰기를 409로 거절한다. 배포 시 대조는 [LOT 배치 운영 문서](../pipeline/lot_inventory/README.md), CDC 복제는 [Kafka Connect 운영 문서](../infra/kafka_connect/admin_lot_cdc/README.md)를 참고한다.
+LOT 모듈이 있는 환경에서 공용 재고 원장은 입고·조정·이동을 LOT 잔량 및 이력과 같은 트랜잭션으로 기록한다. 입고와 양수 조정에는 UNKNOWN LOT을 만든다. `ORDER_LOT_TRACKING_ENABLED=true`이면 주문 출고·취소·반품도 같은 트랜잭션에서 LOT에 반영한다. 취소와 반품은 기존 LOT 이력을 따라 배정한다. 상품·거점 수량과 LOT 잔량에 차이가 있으면 해당 LOT 작업을 409로 거절한다. 배포 시 대조는 [LOT 재고 점검 도구](../pipeline/lot_inventory/README.md), CDC 복제는 [Kafka Connect 운영 문서](../infra/kafka_connect/admin_lot_cdc/README.md)를 참고한다.

@@ -45,11 +45,15 @@ export function createNationalMap(host, onRender, onRegion, onError) {
   const camera = new THREE.PerspectiveCamera(37, 1, .1, 100)
   camera.up.set(0, 0, 1)
   const controls = new OrbitControls(camera, canvas)
-  controls.enablePan = false
-  controls.minDistance = 4
-  controls.maxDistance = 25
-  controls.maxPolarAngle = Math.PI / 2.8
-  controls.minPolarAngle = .08
+  controls.cursorStyle = 'grab'
+  controls.enableRotate = false
+  controls.screenSpacePanning = false
+  controls.mouseButtons.LEFT = THREE.MOUSE.PAN
+  controls.touches.ONE = THREE.TOUCH.PAN
+  controls.touches.TWO = THREE.TOUCH.DOLLY_PAN
+  controls.minDistance = .3
+  controls.maxDistance = 36
+  const cameraDirection = new THREE.Vector3(0, -.48, .88).normalize()
   const texture = new THREE.Texture()
   texture.colorSpace = THREE.SRGBColorSpace
   const side = createFuiMapSideGradientMaterial({
@@ -70,6 +74,7 @@ export function createNationalMap(host, onRender, onRegion, onError) {
     const surface = new THREE.MeshBasicMaterial({ color: landColor })
     const mesh = new THREE.Mesh(top, surface)
     mesh.userData.region = regionForFeature(feature)
+    top.computeBoundingBox()
     const outline = []
     for (const polygon of polygons) {
       for (const ring of polygon) {
@@ -122,14 +127,63 @@ export function createNationalMap(host, onRender, onRegion, onError) {
     onRender()
   }
 
-  function reset() {
-    controls.target.set(0, -.4, depth)
-    camera.position.set(0, -.48, .88).normalize().multiplyScalar(fitDistance).add(controls.target)
-    controls.update()
-    render()
+  let area
+  let transition
+  let transitioning = false
+  let usableAspect = 1
+  const overviewTarget = new THREE.Vector3(0, -.4, depth)
+
+  function fit(region, animate = true, place) {
+    area = region
+    const target = overviewTarget.clone()
+    let distance = fitDistance
+    if (region) {
+      const bounds = new THREE.Box3()
+      for (const mesh of regions) {
+        if (mesh.userData.region === region) bounds.union(mesh.geometry.boundingBox)
+      }
+      if (!bounds.isEmpty()) {
+        bounds.getCenter(target)
+        const size = bounds.getSize(new THREE.Vector3())
+        distance = THREE.MathUtils.clamp(
+          Math.max(size.x / usableAspect, size.y) / (2 * Math.tan(THREE.MathUtils.degToRad(18.5))) * 1.24,
+          1.7, fitDistance * .85,
+        )
+      }
+    }
+
+    const startTarget = controls.target.clone()
+    const startOffset = camera.position.clone().sub(startTarget)
+    const endDistance = place ? Math.min(startOffset.length(), 2.2) : distance
+    if (place) target.copy(toMap(siteFor(place)))
+    const offset = cameraDirection.clone().multiplyScalar(endDistance)
+    cancelAnimationFrame(transition)
+    const begin = performance.now()
+    function tick(now) {
+      const t = animate ? Math.min(1, (now - begin) / 460) : 1
+      const eased = 1 - (1 - t) ** 3
+      controls.target.lerpVectors(startTarget, target, eased)
+      camera.position.lerpVectors(startOffset, offset, eased).add(controls.target)
+      controls.update()
+      render()
+      transitioning = t < 1
+      if (transitioning) transition = requestAnimationFrame(tick)
+    }
+    tick(begin)
+  }
+
+  function projectPoint(point, z = depth + .02) {
+    const projected = toMap(point, z).project(camera)
+    return {
+      visible: projected.z >= -1 && projected.z <= 1 &&
+        Math.abs(projected.x) <= 1 && Math.abs(projected.y) <= 1,
+      x: (projected.x + 1) * width / 2,
+      y: (1 - projected.y) * height / 2,
+    }
   }
 
   const ray = new THREE.Raycaster()
+  const surfacePlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -depth)
   let start
   let hovered
   function setRay([x, y]) {
@@ -154,6 +208,10 @@ export function createNationalMap(host, onRender, onRegion, onError) {
 
   canvas.addEventListener('pointerdown', event => {
     start = event.isPrimary && event.button === 0 ? [event.clientX, event.clientY] : null
+    if (start && transitioning) {
+      cancelAnimationFrame(transition)
+      transitioning = false
+    }
     highlight(null)
   })
   canvas.addEventListener('pointermove', event => {
@@ -163,9 +221,12 @@ export function createNationalMap(host, onRender, onRegion, onError) {
   canvas.addEventListener('pointerleave', () => highlight(null))
   canvas.addEventListener('pointercancel', () => { start = null })
   canvas.addEventListener('pointerup', event => {
-    const region = start && event.isPrimary && pick(pointer(event))?.userData.region
+    const clicked = start && event.isPrimary && !transitioning
     start = null
-    if (region) onRegion(region)
+    if (clicked) {
+      const point = pointer(event)
+      onRegion(pick(point)?.userData.region, point)
+    }
   })
   canvas.addEventListener('webglcontextlost', onError)
   controls.addEventListener('change', render)
@@ -177,14 +238,12 @@ export function createNationalMap(host, onRender, onRegion, onError) {
       height = h
       renderer.setSize(w, h)
       camera.setViewOffset(w, h, -panelEdge / 2, 0, w, h)
-      const usableAspect = Math.max(.2, (w - panelEdge) / h)
+      usableAspect = Math.max(.2, (w - panelEdge) / h)
       fitDistance = Math.min(25, Math.max(16, 7 / usableAspect))
-      reset()
+      fit(area, false)
     },
-    reset,
-    regionAt(point) {
-      return pick(point)?.userData.region
-    },
+    fit,
+    projectPoint,
     setRoutes(trips) {
       const segments = []
       for (const trip of trips) {
@@ -198,32 +257,28 @@ export function createNationalMap(host, onRender, onRegion, onError) {
       render()
     },
     zoom(factor, point) {
+      cancelAnimationFrame(transition)
+      transitioning = false
       const offset = camera.position.clone().sub(controls.target)
       const previous = offset.length()
       const distance = THREE.MathUtils.clamp(previous / factor, controls.minDistance, controls.maxDistance)
-      if (point && distance < previous) {
+      if (distance === previous) return
+      if (point) {
         setRay(point)
-        const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -depth)
-        const anchor = ray.ray.intersectPlane(plane, new THREE.Vector3())
+        const anchor = ray.ray.intersectPlane(surfacePlane, new THREE.Vector3())
         if (anchor) controls.target.lerp(anchor, 1 - distance / previous)
       }
       camera.position.copy(controls.target).add(offset.setLength(distance))
       controls.update()
       render()
-      return fitDistance / distance
     },
     locate(place) {
-      const projected = toMap(siteFor(place), depth + .02).project(camera)
-      const visible = projected.z >= -1 && projected.z <= 1 &&
-        Math.abs(projected.x) <= 1 && Math.abs(projected.y) <= 1
-      return {
-        visibility: visible ? 'visible' : 'hidden',
-        left: `${(projected.x + 1) * width / 2}px`,
-        top: `${(1 - projected.y) * height / 2}px`,
-      }
+      const { x, y, visible } = projectPoint(siteFor(place))
+      return { visibility: visible ? 'visible' : 'hidden', left: `${x}px`, top: `${y}px` }
     },
     dispose() {
       disposed = true
+      cancelAnimationFrame(transition)
       image.onload = null
       canvas.removeEventListener('webglcontextlost', onError)
       controls.dispose()

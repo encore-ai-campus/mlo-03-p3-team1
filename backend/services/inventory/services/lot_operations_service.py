@@ -1,11 +1,11 @@
 """Update the aggregate and LOT ledgers in one administrator transaction."""
 
 from common.core.exceptions import ConflictException, InvalidRequestException, NotFoundException
+from common.stock import lots
 from common.stock.ledger import CENTERS, change_stock
-from common.stock.lot_ledger import allocate_outbound, apply_lots, create_unknown_lot, lock_lots
 
 from ..repositories import inventory_history_repository as history
-from ..repositories import lot_operations_repository as lots
+from ..repositories import lot_operations_repository as operations
 
 STOCK_FACILITIES = (*CENTERS, "오프라인 매장")
 REASONS = {"receipt": "입고", "issue": "출고", "transfer": "이동"}
@@ -19,11 +19,11 @@ class LotOperationsService:
         request_id = data.request_id.hex
         payload = data.model_dump(mode="json", exclude={"request_id"})
         with self.engine.begin() as conn:
-            saved = lots.claim_operation(conn, request_id, payload)
+            saved = operations.claim_operation(conn, request_id, payload)
             if saved is not None:
                 return saved
             result = self._change(conn, data, request_id)
-            lots.complete_operation(conn, request_id, result)
+            operations.complete_operation(conn, request_id, result)
             return result
 
     @staticmethod
@@ -43,14 +43,14 @@ class LotOperationsService:
         holdings = {}
         for site in sites:
             total = lots.lock_stock(conn, site, pid)
-            holdings[site] = lock_lots(conn, site, pid)
+            holdings[site] = dict(lots.lock_lots(conn, site, pid))
             if sum(holdings[site].values()) != total:
                 raise ConflictException(f"{site}의 상품 재고와 LOT 합계가 일치하지 않습니다.")
 
         if data.action == "receipt":
-            allocation = {create_unknown_lot(conn, pid, f"ADMIN-{request_id}"): data.quantity}
+            allocation = {lots.create_unknown_lot(conn, pid, f"ADMIN-{request_id}"): data.quantity}
         else:
-            allocation = allocate_outbound(holdings[source], data.quantity)
+            allocation = lots.allocate_outbound(holdings[source], data.quantity)
         quantities = {source: allocation}
         if target:
             quantities[target] = {lot_id: -delta for lot_id, delta in allocation.items()}
@@ -61,7 +61,7 @@ class LotOperationsService:
         result = []
         for site, _, delta in changes:
             movement_id = movement_ids[(site, pid)]
-            apply_lots(conn, site, pid, movement_id, quantities[site], holdings[site])
+            lots.apply_lots(conn, site, pid, movement_id, quantities[site], holdings[site])
             result.append({"warehouse_id": site, "product_id": pid, "quantity": delta,
                            "stock": sum(holdings[site].values()) + delta,
                            "movement_id": movement_id, "lots": quantities[site]})

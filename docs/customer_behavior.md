@@ -12,7 +12,7 @@
 
 | event_type | 발생 기준 | 행동별 필드 |
 |---|---|---|
-| `BANNER_CLICKED` | 홈 기획전의 '지금 보러가기' 클릭 | `banner_id`, `banner_name` |
+| `BANNER_CLICKED` | 홈 기획전 배너 또는 '지금 보러가기' 클릭 | `banner_id`, `banner_name` |
 | `CATEGORY_VIEWED` | 유효한 카테고리 목록 표시 | `category_id`, `result_count` |
 | `SEARCH_PERFORMED` | 유효한 검색 응답을 현재 화면에 적용 | `search_request_id`, `query_length`, `result_count`, `page`, `search_action`, 선택적 `category_id` |
 | `PRODUCT_VIEWED` | 현재 상품의 상세 응답을 받은 뒤 화면 표시, 숨겨진 탭 제외 | `product_id` |
@@ -25,7 +25,7 @@
 
 `entry_source`는 `banner/search/category/home/product_detail/cart/direct`를 구분한다. 수분·립 등 기존 배너와 추가 기획전 모두 같은 필드를 사용한다. **테마 탐색 진입점은 홈 기획전 배너로 한정한다. 별도 테마 메뉴나 버튼은 만들지 않는다.**
 
-배너 목록은 `frontend/shop/src/services/banner_catalog.js`에 있고 서버의 ID/이름 검증 목록과 일치해야 한다. 상품명·카테고리의 주제별 규칙으로 기존 실제 상품을 고르고 재고 0 상품을 제외한다. 폭염 배너는 선케어·쿨링/수딩·데오드란트/피지 관리 상품을 섞는다. 목록 진입 후 최신 온라인 재고도 갱신한다. 'SNS 뷰티'는 편집 주제이며 실제 바이럴 순위라고 주장하지 않는다. 상품 등록·가격·재고·LOT·주문 로직은 바꾸지 않는다.
+홈 배너는 설날, SNS 뷰티 아이템, 깊은 수분감, 맑은 립 컬러 순으로 표시한다. 배너 목록은 `frontend/shop/src/services/banner_catalog.js`에 있고 서버의 ID/이름 검증 목록과 일치해야 한다. `holiday_gifts`의 이름은 `설날`이며 이전 Shop이 전송한 `명절 선물 고르기`도 받는다. 상품명·카테고리의 주제별 규칙으로 기존 실제 상품을 고르고 재고 0 상품을 제외한다. 목록 진입 후 최신 온라인 재고도 갱신한다. SNS 뷰티는 편집 주제다.
 
 배너 유입 문맥은 탭 안에서 최대 30분 유지해 이후 상품·장바구니·주문에 붙인다. 새 배너는 이전 배너를 대체하고 일반 검색·카테고리·홈·브랜드 탐색은 배너 문맥을 해제한다. URL 배너 ID는 등록된 값만 허용한다. 실제 배너 이름은 `banner_name` 필드의 값이며 별도 DB 컬럼명이 아니다.
 

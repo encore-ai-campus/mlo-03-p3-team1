@@ -1,10 +1,16 @@
 # 재고 관련 SQL을 SQLAlchemy text()로 작성하고 전달받은 연결에서 실행합니다.
+import os
+import csv
+import math
 from collections import Counter, defaultdict
+from functools import lru_cache
+from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import bindparam, text
 
 from ..core.exceptions import ConflictException, InvalidRequestException
+from . import lots
 from .lot_ledger import apply_stock_lots, lot_tables_ready
 
 # 원장은 거점 재고(warehouse_stock)이고, 상품 총재고(product_stock)는 상품별 거점 재고 합계와 항상 같다.
@@ -21,6 +27,21 @@ ONLINE_STOCK = """(
 # 우편번호 앞 두 자리의 상한 → 권역(warehouse.region_id).
 # 서울·경기·인천 1, 강원 2, 충북·세종·충남·대전 5, 경북·대구·울산·부산·경남 4, 전북·전남·광주 3, 제주 6
 _POSTCODE_REGIONS = ((23, 1), (26, 2), (35, 5), (53, 4), (62, 3), (63, 6))
+_POSTCODE_COORDINATES = Path(__file__).with_name("data") / "postcode_centroids.csv"
+
+
+@lru_cache(maxsize=1)
+def _postcode_points():
+    with _POSTCODE_COORDINATES.open(encoding="utf-8", newline="") as source:
+        return {row["postcode"]: (float(row["latitude"]), float(row["longitude"]))
+                for row in csv.DictReader(source)}
+
+
+def _distance_km(start, end):
+    lat1, lon1 = map(math.radians, start)
+    lat2, lon2 = map(math.radians, end)
+    arc = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 6371.0 * 2 * math.asin(min(1.0, math.sqrt(arc)))
 
 
 def region_of(postcode):
@@ -42,16 +63,38 @@ def pick_center(connection, need, region):
     배송지 권역의 센터를 먼저, 없으면 다른 권역의 센터를 고른다. 한 주문은 한 센터에서만 보낸다.
     센터 재고 합계가 모자라면 상품별 남은 수량을, 합계는 되지만 한 곳에 모이지 않으면 나눠 주문하라고 알린다.
     """
-    rows = connection.execute(text("""
-        SELECT w.warehouse_id, w.region_id, w.facility_type, ws.product_id, ws.quantity
+    point = _postcode_points().get(region) if isinstance(region, str) else None
+    if isinstance(region, str):
+        region = region_of(region)
+    tracking = os.getenv("ORDER_LOT_TRACKING_ENABLED", "").lower() == "true"
+    stock_query = """
+        SELECT w.warehouse_id, w.region_id, w.facility_type, w.latitude, w.longitude,
+               ws.product_id, ws.quantity
         FROM warehouse_stock ws JOIN warehouse w ON w.warehouse_id = ws.warehouse_id
         WHERE w.facility_type IN :kinds AND ws.product_id IN :ids AND ws.quantity > 0
-    """).bindparams(bindparam("kinds", expanding=True), bindparam("ids", expanding=True)),
+    """
+    if tracking:
+        stock_query = """
+            SELECT w.warehouse_id, w.region_id, w.facility_type, w.latitude, w.longitude,
+                   s.product_id, SUM(s.quantity) AS quantity
+            FROM warehouse_lot_stock s
+            JOIN inventory_lots l ON l.lot_id=s.lot_id
+            JOIN warehouse w ON w.warehouse_id=s.warehouse_id
+            WHERE w.facility_type IN :kinds AND s.product_id IN :ids AND s.quantity > 0
+              AND l.date_status IN ('GENERATED','VERIFIED')
+              AND (l.expires_on IS NULL OR l.expires_on >= CURRENT_DATE)
+            GROUP BY w.warehouse_id, w.region_id, w.facility_type, w.latitude, w.longitude, s.product_id
+        """
+    rows = connection.execute(text(stock_query).bindparams(
+        bindparam("kinds", expanding=True), bindparam("ids", expanding=True)),
         {"kinds": list(CENTERS), "ids": sorted(need)}).all()
     stock, rank, totals = defaultdict(dict), {}, Counter()
-    for warehouse_id, area, kind, product_id, quantity in rows:
+    for warehouse_id, area, kind, latitude, longitude, product_id, quantity in rows:
         stock[warehouse_id][product_id] = quantity
-        rank[warehouse_id] = _center_rank(region, area, kind, warehouse_id)
+        if point is not None and latitude is not None and longitude is not None:
+            rank[warehouse_id] = (0, _distance_km(point, (float(latitude), float(longitude))), warehouse_id)
+        else:
+            rank[warehouse_id] = (1, *_center_rank(region, area, kind, warehouse_id))
         totals[product_id] += quantity
     ready = [w for w, held in stock.items() if all(held.get(pid, 0) >= qty for pid, qty in need.items())]
     if ready:
@@ -69,8 +112,8 @@ def pick_center(connection, need, region):
 def ship_order(connection, order_id, need, postcode):
     """주문 상품을 배송지 권역 우선으로 고른 한 물류센터에서 출고하고, 고른 센터 ID를 돌려준다.
     출고 거점은 재고 이동 이력(stock_movements)의 '주문 출고' 행으로 남는다."""
-    center = pick_center(connection, need, region_of(postcode))
-    change_stock(connection, [(center, pid, -qty) for pid, qty in need.items()], "주문 출고", order_id)
+    center = pick_center(connection, need, postcode)
+    _change_order_stock(connection, [(center, pid, -qty) for pid, qty in need.items()], "주문 출고", order_id)
     return center
 
 
@@ -93,7 +136,35 @@ def restore_order(connection, order_id, reason):
                                    {"oid": order_id}).all()
         center = _home_center(connection, region_of(postcode)) if items else None
         changes = [(center, pid, qty) for pid, qty in items]
-    change_stock(connection, changes, reason, order_id)
+    _change_order_stock(connection, changes, reason, order_id)
+
+
+def _change_order_stock(connection, changes, reason, order_id):
+    if os.getenv("ORDER_LOT_TRACKING_ENABLED", "").lower() != "true":
+        return change_stock(connection, changes, reason, order_id)
+    if not changes:
+        return
+
+    for product_id in sorted({pid for _, pid, _ in changes}):
+        if lots.lock_product(connection, product_id) is None:
+            raise ConflictException(f"상품 {product_id}의 재고 원장을 찾을 수 없습니다.")
+
+    by_site = {}
+    for warehouse_id, product_id, quantity in sorted(changes, key=lambda row: (row[1], row[0])):
+        key = (warehouse_id, product_id)
+        total = lots.lock_stock(connection, *key)
+        available = dict(lots.lock_lots(connection, *key))
+        if sum(available.values()) != total:
+            raise ConflictException(f"{warehouse_id}의 상품 재고와 LOT 합계가 일치하지 않습니다.")
+        if quantity < 0:
+            allocation = lots.allocate_outbound(dict(lots.lock_saleable_lots(connection, *key)), -quantity)
+        else:
+            allocation = lots.order_restore_allocation(connection, order_id, *key, quantity)
+        by_site[key] = (available, allocation)
+
+    movement_ids = change_stock(connection, changes, reason, order_id, capture_movement_ids=True)
+    for key, (available, allocation) in by_site.items():
+        lots.apply_lots(connection, *key, movement_ids[key], allocation, available)
 
 
 def _home_center(connection, region):
@@ -105,7 +176,7 @@ def _home_center(connection, region):
     return min(centers, key=lambda c: _center_rank(region, c[1], c[2], c[0]))[0]
 
 
-def change_stock(connection, changes, reason, order_id=None, *, operation_id=None):
+def change_stock(connection, changes, reason, order_id=None, *, operation_id=None, capture_movement_ids=False):
     """재고를 바꾸는 유일한 함수. changes는 (거점 ID, 상품 ID, 증감 수량) 목록이다.
 
     거점 재고, 상품 총재고, 이동 이력을 같은 연결에서 함께 바꾼다. 호출하는 쪽의 트랜잭션(engine.begin()) 안에서
@@ -121,14 +192,15 @@ def change_stock(connection, changes, reason, order_id=None, *, operation_id=Non
     if not deltas:
         return
 
-    synchronize_lots = operation_id is None and lot_tables_ready(connection)
+    synchronize_lots = (
+        order_id is None and operation_id is None and not capture_movement_ids and lot_tables_ready(connection)
+    )
     totals = Counter()
     for (product_id, _), qty in deltas.items():
         totals[product_id] += qty
     for product_id, qty in sorted(totals.items()):
-        if synchronize_lots and not qty:
-            connection.execute(text("SELECT quantity FROM product_stock WHERE product_id=:pid FOR UPDATE"),
-                               {"pid": product_id}).scalar_one()
+        if synchronize_lots and not qty and lots.lock_product(connection, product_id) is None:
+            raise InvalidRequestException(f"없는 상품입니다: {product_id}")
         if qty and not _apply(connection, "product_stock", "product_id=:pid", {"pid": product_id}, qty):
             if qty > 0:
                 raise InvalidRequestException(f"없는 상품입니다: {product_id}")
@@ -147,7 +219,7 @@ def change_stock(connection, changes, reason, order_id=None, *, operation_id=Non
             INSERT INTO warehouse_stock (warehouse_id, product_id, quantity) VALUES (:wid, :pid, :qty)
         """), {**keys, "qty": qty})
 
-    if operation_id is not None or synchronize_lots:
+    if operation_id is not None or capture_movement_ids or synchronize_lots:
         statement = text("""
             INSERT INTO stock_movements (warehouse_id, product_id, quantity, reason, order_id, transfer_id)
             VALUES (:wid, :pid, :qty, :reason, :oid, :transfer)
@@ -161,7 +233,7 @@ def change_stock(connection, changes, reason, order_id=None, *, operation_id=Non
             })
             movement_ids[(wid, pid)] = result.lastrowid
         if synchronize_lots:
-            apply_stock_lots(connection, deltas, reason, order_id, movement_ids)
+            apply_stock_lots(connection, deltas, reason, movement_ids)
         return movement_ids
 
     connection.execute(text("""

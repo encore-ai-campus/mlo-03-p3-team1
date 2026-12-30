@@ -221,7 +221,10 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 | 토픽 | 생산자 | 소비자 | 설명 |
 | --- | --- | --- | --- |
 | `add_product` | 관리자 상품 등록 API | [MongoDB 저장 컨슈머](infra/consumer/README.md) | 상품 정보와 상품정보제공고시. 미사용으로 결정해 폐기 예정 |
-| `product_cdc` | Debezium MariaDB Source | [Debezium MongoDB Sink](infra/kafka_connect/README.md) | `products` 테이블의 변경 |
+| `cdc_shop_product` | Debezium MariaDB Source | MongoDB Sink, Elasticsearch 상품 검색 동기화 | `products` 테이블의 변경; MongoDB의 `cdc_shop_product`로 복제 |
+| `cdc_shop_review` | Debezium MariaDB Source | MongoDB Sink | `reviews` 테이블의 변경; MongoDB의 `cdc_shop_review`로 복제 |
+
+상품정보제공고시와 상품 Q&A도 각각 `cdc_shop_product_disclosure`, `cdc_shop_product_question` 토픽과 같은 이름의 MongoDB 컬렉션을 사용합니다. 상품 검색용 Logstash는 상품 토픽을 소비하며 Elasticsearch 별칭 `shop_products_v1`에 씁니다.
 
 - **정제 · 가공**:
 - **결과 적재**:
@@ -262,10 +265,10 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 홈 | `/` | `BeautyShop` | 헤더 오른쪽 `엄니도영 매장` hover 메뉴에서 현재 등록된 관심 매장을 표시하며, 헤더 클릭은 해당 매장 지도·주소로 이동. 매장 미등록이면 임의 지점을 기본 관심 매장으로 지정하지 않고 매장 찾기를 엶 |
 | 홈 기획전 배너·선정 상품 | `/?banner={배너 ID}` | `BeautyShop` | 배너 전체 클릭 또는 `지금 보러가기`; 설날 배너 제목은 `설날을 더 특별하게`·`설날 필수 아이템`. 설날 설빔·수분·립·SNS 기획전 상품은 실제 상품명·카테고리·재고로 자동 선정, `GET /products/stock`으로 재고 갱신. 배너 클릭 후 `POST /auth/behavior` |
 | 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 메인 상품 검색어 입력 시 `GET /search/storefront/products` |
-| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products`로 카탈로그를 조회하고 `GET /products/{pid}/stats`의 `detail_image_urls`와 `disclosure`로 상세 이미지와 등록된 고시를 표시한다. 주문하기 hover·클릭 메뉴에서 단독 주문 또는 장바구니 추가를 선택하고, 장바구니 추가 성공 시 장바구니 화면으로 이동한다. 리뷰·공개 Q&A는 각각 `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`로, 매장 재고는 `GET /store-stock/stores/{store_code}`로 조회한다. 고시·리뷰·공개 Q&A 목록 위 안내 문구와 예시 질문의 제목 접두어·작성자 표시는 생략한다. 리뷰 작성 권한은 주문 내역과 `GET /auth/session`으로 확인한다. |
+| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products`로 카탈로그를 조회하고 `GET /products/{pid}/stats`의 `detail_image_urls`와 `disclosure`로 상세 이미지와 등록된 고시를 표시한다. 주문하기 hover·클릭 메뉴에서 단독 주문 또는 장바구니 추가를 선택하고, 장바구니 추가 성공 시 장바구니 화면으로 이동한다. 계정에 저장된 관심 매장을 표시하고 `GET /store-stock/stores/{store_code}`로 해당 매장 재고를 조회한다. 리뷰·공개 Q&A는 각각 `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`로 조회한다. 고시·리뷰·공개 Q&A 목록 위 안내 문구와 예시 질문의 제목 접두어·작성자 표시는 생략한다. 리뷰 작성 권한은 주문 내역과 `GET /auth/session`으로 확인한다. |
 | 브랜드관, 최근 본 상품 | `/?page={화면명}` | `BeautyShop` | 공통 API만 사용 |
 | 랭킹, 신상품, 세일, 뷰티 추천 | - | `BeautyShop` | 임시 비활성화 (`catalog.js`의 `pausedMenus`) |
-| 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop`, `StoreLocationMap` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products`. OpenStreetMap 기반 단일 지도에 매장·허용된 GPS 위치 핀을 표시하고 핀 선택 시 이름·주소를 팝업으로 표시. 가까운 매장 세 행에서 지도 위치 확인 또는 관심 매장 등록 |
+| 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop`, `StoreLocationMap` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products`. OpenStreetMap 기반 단일 지도에 매장·허용된 GPS 위치 핀을 표시하고 핀 선택 시 이름·주소 팝업을 표시. 매장 위치 찾기에서 지도까지 이동, 현재 위치 재확인 시 내 위치 핀으로 이동, 휠 확대·축소. 가까운 매장 세 행에서 지도 위치 확인 또는 관심 매장 등록 |
 | 장바구니 | `/?page=장바구니` | `BeautyShop` | `GET /products/stock`, 로그인 후 수량 변경 시 `POST /auth/preferences` |
 | 주문서 | `/?page=주문서` | `BeautyShop` | `GET /products/stock`, `GET /auth/delivery-addresses`로 최근 본인 주문 배송지 사용하기, 저장된 배송지 선택·추가와 다음에도 사용하기는 `POST /auth/preferences`; 최근·저장 배송지 선택 문구를 통일하고 새 배송지 입력·미입력 사유 안내를 표시. 장바구니 주문 `POST /auth/checkout`, 바로 구매 `POST /auth/direct-checkout` |
 | 주문 완료 | `/?page=주문 완료` | `BeautyShop` | 공통 API만 사용 |
@@ -289,10 +292,10 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | --- | --- | --- | --- |
 | 로그인 | `/admin/login` | `LoginPage`, `LoginForm` (작업 중 만료되면 화면을 가리고 `LoginDialog`) | `POST /auth/login` |
 | 관리자 공통 | `/admin/*` | `AdminLayout` (로그인하지 않으면 `/admin/login`으로 이동, 탭으로 돌아올 때와 저장 직전에 계정 재확인, 확인하지 못하면 `VerifyDialog`) | `GET /auth/session`, `POST /auth/logout` |
-| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(전국 3D·2D 보기, 휠 확대·축소로 거점 상세 진입·복귀, 거점 상태 비율·적재율 도넛), `InventoryFilter`, `FacilityDialog`(오프라인 매장 3D 시뮬레이션), `IntegratedStock`(LOT 품절·부족 및 가까운 보유 매장 조회) | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `GET /inventory/integrated-stock/warehouses/{warehouse_id}`, `GET /inventory/integrated-stock/products/{product_id}` |
+| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(북쪽 고정, 드래그로 이동, 휠로 확대·축소, 권역 클릭으로 지역 3D 보기, 유형별 거점 도넛), `InventoryFilter`, `FacilityDialog`(오프라인 매장 상세의 상품별 우선순위 아래에 3D 매장 시뮬레이션 표시), `IntegratedStock`(LOT 품절·부족 및 가까운 보유 매장 조회) | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `GET /inventory/integrated-stock/warehouses/{warehouse_id}`, `GET /inventory/integrated-stock/products/{product_id}` |
 | 입출고 내역 | `/admin/network/movements` | `NetworkPage`, `InventoryMovements` | `GET /inventory/movements`로 실이력과 신규 이동 ID 조회 |
 | 재고 현황·관리 | `/admin/network/stock` | `NetworkPage`, `FacilityDialog`, `StockOperation` | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `POST /inventory/lot-operations` |
-| 주문 관리 | `/admin/orders` | `OrdersPage` | `GET /orders`, `POST /orders/{order_id}/stage`, `POST /orders/{order_id}/claim` |
+| 주문 관리 | `/admin/orders` | `OrdersPage`(주문별 출고 센터 표시) | `GET /orders`, `POST /orders/{order_id}/stage`, `POST /orders/{order_id}/claim` |
 | 문의 관리 | `/admin/inquiries` | `InquiriesPage` | `GET /inquiries`, `GET /inquiries/{inquiry_id}`, `POST /inquiries/{inquiry_id}/answer` |
 | 상품 등록 | `/admin/products` | `ProductRegistration` | `GET /products/options`, 상품정보제공고시 13개 항목을 포함해 `POST /products`(입력 오류는 항목별로 표시), 발행 미확인 시 `POST /products/{product_id}/publish` |
 | 데이터 분석 요약 | `/admin/analytics` | `AnalyticsPage` | 미연동 (`/analytics/*` 연동 예정) |
@@ -337,9 +340,9 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | --- | --- | :---: | --- | --- | --- |
 | GET | `/products` | | 상품 카탈로그 전체 조회 | `detail`(기존 호출 호환용) | `categories`, `products`, `links` |
 | GET | `/products/stock` | | 상품별 최신 온라인 재고(중앙·지역 물류센터 재고 합계) 조회 | `ids` (쉼표로 구분, 최대 100개) | 상품 ID별 수량 |
-| GET | `/products/{pid}/stats` | | 상품 상세·리뷰 집계 조회 | `pid` | MongoDB 설정 시 `product_cdc`의 `product`, `detail_image_urls`, `reviews_capped`, `reviews_cdc`를 합산한 `reviews`, `product_disclosure_cdc`의 `disclosure` 반환. 저장된 `detail_image_urls`가 없으면 상품 ID로 계산해 반환. 상품이 없으면 `data: null`, 고시가 없으면 `disclosure: null`, MongoDB 오류 시 503. SQL 전용 환경은 `likes`, `stock`도 포함 |
+| GET | `/products/{pid}/stats` | | 상품 상세·리뷰 집계 조회 | `pid` | MongoDB 설정 시 컬렉션 `cdc_shop_product`의 `product`, `detail_image_urls`, `reviews_capped`와 `cdc_shop_review`의 리뷰 건수를 합산한 `reviews`, `cdc_shop_product_disclosure`의 `disclosure` 반환. 저장된 `detail_image_urls`가 없으면 상품 ID로 계산해 반환. 상품이 없으면 `data: null`, 고시가 없으면 `disclosure: null`, MongoDB 오류 시 503. SQL 전용 환경은 `likes`, `stock`도 포함 |
 | GET | `/products/{pid}/reviews` | | 상품 리뷰 목록 (CDC 문서 최신순, 동일 시각은 리뷰 번호 내림차순) | `limit`(1~50, 기본 10), `offset` | 열람 가능한 리뷰 수 `total`, 해당 리뷰 평점 `average`, 현재 페이지 `items` |
-| GET | `/products/{pid}/questions` | | 공개 상품 Q&A 목록 (MongoDB 설정 시 `product_questions_cdc`, 공개 문의 뒤에 예시 표시) | `limit`(1~50, 기본 10), `offset` | `total`, `items` (회원 작성자 마스킹, 예시의 `id`는 음수) |
+| GET | `/products/{pid}/questions` | | 공개 상품 Q&A 목록 (MongoDB 설정 시 `cdc_shop_product_question`, 공개 문의 뒤에 예시 표시) | `limit`(1~50, 기본 10), `offset` | `total`, `items` (회원 작성자 마스킹, 예시의 `id`는 음수) |
 | GET | `/search/products` | | 매장 재고·상품 Q&A 등 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` (MariaDB) |
 | GET | `/search/storefront/products` | | 판매 페이지 메인 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` (기본 MariaDB, ES 사용 시 MariaDB 현재 재고 포함, ES 오류 503, 10,000건 조회 범위 초과 400) |
 | GET | `/search/stores` | | DB 오프라인 매장 검색 (코드·이름·주소·권역·시, `stock_product_id`가 있으면 그 상품 매장 재고 많은 순) | `q`, `region`, `city`, `stock_product_id`, `page`, `page_size` | `items`(매장 ID `ST-…`), `total`, `page`, `page_size` |
@@ -358,9 +361,9 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | POST | `/auth/behavior` | | 회원·비회원 행동 수집 (8002, 통합 앱 8000에도 포함). `X-Omni-Request: 1` 필수 | `events`(1~20건): 이벤트·익명/세션 ID, UTC 시각, 유입 경로, 배너 ID·이름 또는 행동별 필드 | Kafka ack 후 202, `accepted_event_ids`, `stage: kafka`, `kafka_published: true`, `records`(topic/key/partition/offset); 장애 시 503, DB·LOT 변경 없음 |
 | POST | `/auth/profile` | 🔒 | 회원정보 수정 (`preferred_store_id`는 DB 매장 `ST-…`) | `name`, `age`, `gender`, `preferred_store_id` | 회원 정보 |
 | POST | `/auth/password` | 🔒 | 비밀번호 변경 후 전체 로그아웃 | `current`, `new_password`(영문·특수문자 포함 8~128자) | `null` |
-| POST | `/auth/checkout` | 🔒 | 장바구니 주문 (배송지 권역 물류센터 한 곳에서 출고, 보낼 센터가 없으면 409) | `address`, `amount`, `method` | 회원 정보 |
+| POST | `/auth/checkout` | 🔒 | 장바구니 주문 (배송지 우편번호 거리순으로 재고가 있는 물류센터 한 곳에서 출고, 없으면 409) | `address`, `amount`, `method` | 회원 정보 |
 | POST | `/auth/direct-checkout` | 🔒 | 상품 바로 주문 (출고 규칙은 장바구니 주문과 같음) | `direct`(`id`, `quantity`), `address`, `amount`, `method` | 회원 정보 |
-| POST | `/auth/claim` | 🔒 | 주문 취소·반품·교환 신청 | `order`, `action` | 회원 정보 |
+| POST | `/auth/claim` | 🔒 | 주문 취소·반품·교환 신청 (취소: 배송 중·배송 완료는 400, 출고 작업이 있는 주문은 피킹·포장 중에도 409) | `order`, `action` | 회원 정보 |
 | POST | `/auth/review` | 🔒 | 리뷰 등록, `edit=true`면 본인 리뷰 수정, `remove=true`면 삭제 (동시 지정 불가) | `order`, `id`, `stars`, `body`, `remove`, `edit` | 회원 정보 |
 | POST | `/auth/inquiry` | 🔒 | 1:1 문의·상품 Q&A 등록 | `category`, `product`, `title`, `body`, `public` | 회원 정보 |
 
@@ -395,8 +398,8 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |
-| GET | `(기본 경로)` | 전체 주문 목록 | `stage`(0~3), `claim_status`, `limit`, `offset` (모두 선택) |
-| POST | `/{order_id}/stage` | 주문을 다음 단계로 변경 (단계가 이미 바뀌었으면 409) | `expected_stage` |
+| GET | `(기본 경로)` | 전체 주문 목록 (출고 센터 ID·이름 포함) | `stage`(0~3), `claim_status`, `limit`, `offset` (모두 선택) |
+| POST | `/{order_id}/stage` | 주문을 다음 단계로 변경 (단계가 이미 바뀌었거나 출고 작업이 있는 주문이면 409) | `expected_stage` |
 | POST | `/{order_id}/claim` | 반품·교환 신청 처리 (반품 완료 시 출고한 물류센터로 재고 복구) | `decision`(`완료`, `거절`) |
 
 **관리자 · 문의 관리 — `/api/v1/admin/inquiries`**
@@ -428,6 +431,18 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | POST | `/adjustments` | 거점 재고 조정, 증감 수량 (0 미만이 되면 409, 전체 롤백) | `warehouse_id`, `items`(`product_id`, `quantity` ±) |
 | POST | `/transfers` | 물류센터 → 다른 거점 이동 (상품 총재고 유지, 재고 부족 409) | `from_warehouse_id`, `to_warehouse_id`, `items` |
 | GET | `/movements` | 재고 이동 이력, 최근순 (`transfer_id` 포함) | `warehouse_id`, `product_id`, `reason`, `order_id`, `limit`, `offset` (모두 선택) |
+
+**관리자 · 출고 작업 — `/api/v1/admin/shipments`**
+
+변경 API는 작업한 관리자를 남기므로 관리자 로그인이 필요합니다(공용 토큰은 401). 아직 연결된 화면은 없습니다. [작업 규칙과 스위치](backend/README.md#출고-작업-피킹포장출고)를 참고하세요.
+
+| 메서드 | 경로 | 설명 | 주요 요청 |
+| --- | --- | --- | --- |
+| GET | `(기본 경로)` | 출고 작업 목록, 상품별 LOT 포함 (상태를 지정하지 않으면 출고 전 작업) | `warehouse_id`, `status`, `limit`, `offset` (모두 선택) |
+| POST | `/claim` | 이 센터에서 처리할 작업 하나를 2분 동안 맡기. 다시 호출하면 연장, 없으면 `null` | `warehouse_id` |
+| POST | `/{shipment_id}/events` | 맡은 작업의 다음 단계 기록 (같은 요청 반복은 `changed: false`, 순서가 틀리거나 맡지 않았으면 409) | `event_type`(`PICKING_STARTED`~`SHIPPING_COMPLETED`) |
+| GET | `/settings` | 스위치, 마지막 변경, 자동 작업자 동작 여부, 단계별 작업 시간 | - |
+| PUT | `/settings` | 스위치 켜기·끄기 (자동 작업자가 멈춰 있으면 켜기 409) | `enabled` |
 
 **관리자 · 물류 네트워크 — `/api/v1/admin/logistics-network`**
 
@@ -545,7 +560,7 @@ npm run dev
 | Vue 컴포넌트 | PascalCase | `ProductList.vue` |
 | 환경변수 | SCREAMING_SNAKE_CASE, 값은 `.env`에만 저장 | `DB_HOST` |
 | 병합 | PR과 코드 리뷰를 거쳐 병합 | |
-| PR 라벨 | 작업 영역 라벨을 모두 지정, 프론트엔드는 `🛍️ Shop`·`🛠️ Admin`·`🏭 Warehouse`로 앱 구분 ([목록](docs/git_convention.md#pr-라벨)) | `🖥️ Frontend` + `🛍️ Shop` |
+| PR 라벨 | 작업 영역 라벨을 모두 지정, 프론트엔드는 `🛍️ Shop`·`🛠️ Admin`·`🏭 Warehouse`로 앱 구분 ([목록](docs/git_convention.md#pr-라벨), [배포 규칙](AGENTS.md#deployment-rules)) | `🖥️ Frontend` + `🛍️ Shop` |
 
 ---
 

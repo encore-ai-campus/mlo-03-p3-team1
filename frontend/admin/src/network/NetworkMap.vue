@@ -8,7 +8,7 @@ import { areaOf, palette, regionalStock } from './warehouse'
 import terrainUrl from './terrain.webp'
 
 const props = defineProps(['region', 'places', 'trips', 'selected', 'speed', 'focus', 'progress', 'filtered','quantities'])
-const emit = defineEmits(['select', 'region', 'track', 'overview'])
+const emit = defineEmits(['select', 'region', 'track'])
 const root = ref()
 const base = ref()
 const traffic = ref()
@@ -16,10 +16,10 @@ const nationalHost = ref()
 const nationalOverview = computed(() => !props.region && !props.focus && props.progress == null)
 const mode = ref('3d')
 const nationalError = ref(false)
-const showNational3d = computed(() => nationalOverview.value && mode.value === '3d' && !nationalError.value)
+const show3d = computed(() => !props.focus && props.progress == null && !nationalError.value &&
+  (Boolean(props.region) || mode.value === '3d'))
 const cameraRevision = ref(0)
 let nationalMap
-let wheelLockedUntil = 0
 const view = shallowRef({ x:0, y:0, k:1 })
 const small = ref(false)
 const error = ref('')
@@ -42,12 +42,26 @@ let lastTime = 0
 
 const labels = computed(() => {
   if (props.focus) return [props.focus.from, props.focus.to]
-  if (props.filtered && props.places.length === 1) return props.places
-  if (props.region || props.filtered) return props.places.filter(p => p.id === props.selected?.id || p.id === props.region?.hub)
-  return props.places.filter(p => p.id === areaOf(p)?.hub)
+  if (props.region) return props.places
+  return props.places.filter(p => markerFor(p).kind === 'central')
 })
 const summaries = computed(() => props.focus || props.region || props.filtered
   ? new Map() : regionalStock(props.places))
+const markerTypes = [
+  { type: '중앙 물류센터', kind: 'central', size: 56, rim: '#183f32', layer: 3 },
+  { type: '지역 물류센터', kind: 'regional', size: 32, rim: '#087d78', layer: 2 },
+  { type: '오프라인 매장', kind: 'store', size: 10, rim: '#fff', layer: 0 },
+]
+const otherMarker = { type: '기타 거점', kind: 'other', size: 18, rim: '#687785', layer: 1 }
+const markersByType = new Map(markerTypes.map(marker => [marker.type, marker]))
+const markerFor = place => markersByType.get(place.type) ?? otherMarker
+const legend = computed(() => props.places.some(place => markerFor(place) === otherMarker)
+  ? [...markerTypes, otherMarker] : markerTypes)
+
+function markerStyle(marker) {
+  return { '--marker-size': marker.size + 'px', '--marker-rim': marker.rim, '--marker-layer': marker.layer }
+}
+
 function ring(p) {
   const summary = summaries.value.get(p.id)
   if (!summary) {
@@ -67,10 +81,10 @@ function describe(p) {
   const summary = summaries.value.get(p.id)
   if (summary) return [areaOf(p).name, p.name, ...Object.entries(summary.counts)
     .map(([status,count]) => status+' '+count+'곳')].join(' · ')
-  return p.name+' · '+p.status+(Number.isFinite(p.utilization) ? ' · 적재율 '+Math.round(p.utilization)+'%' : '')
+  return p.name+' · '+p.type+' · '+p.status+(Number.isFinite(p.utilization) ? ' · 적재율 '+Math.round(p.utilization)+'%' : '')
 }
 function locate(p) {
-  if (showNational3d.value && nationalMap) {
+  if (show3d.value && nationalMap) {
     cameraRevision.value
     return nationalMap.locate(p)
   }
@@ -87,7 +101,7 @@ function move(target, animate = true) {
     const v = {}
     for (const key of ['x','y','k']) v[key] = target[key] + (start[key]-target[key]) * (1-t)**3
     view.value = v
-    if (props.progress == null) tiles.update(v,width,height,ratio)
+    if (props.progress == null && props.focus && !props.region) tiles.update(v,width,height,ratio)
     draw()
     if (t < 1) transition = requestAnimationFrame(tick)
   }
@@ -97,9 +111,9 @@ function move(target, animate = true) {
 function center() {
   return [small.value ? width/2 : (width + panelEdge - 68)/2, height/2 - (small.value ? 8 : 0)]
 }
-function fit(animate = true, flatOverview = false) {
-  if (showNational3d.value && !flatOverview) {
-    nationalMap?.reset()
+function fit(animate = true) {
+  if (show3d.value) {
+    nationalMap?.fit(props.region, animate && !reduced.matches)
     return
   }
   const [cx,cy] = center()
@@ -107,19 +121,19 @@ function fit(animate = true, flatOverview = false) {
   minScale = Math.min(usable / Math.abs(national[1][0]-national[0][0]),
     (height-55) / Math.abs(national[1][1]-national[0][1]))
   const points = props.focus ? laneFor(props.focus).points
-    : !flatOverview && props.region && props.places.length ? props.places.map(siteFor) : national
+    : props.region && props.places.length ? props.places.map(siteFor) : national
   const xs = points.map(p => p[0])
   const ys = points.map(p => p[1])
   const dx = Math.max(...xs) - Math.min(...xs)
   const dy = Math.max(...ys) - Math.min(...ys)
   if (small.value) minScale = Math.min(minScale, Math.max(.12,(width/2-110)/450))
   const k = props.focus ? Math.min(26, (usable-20)/(dx+8), (height-100)/(dy+8))
-    : !flatOverview && props.region ? Math.max(minScale, Math.min(usable/(dx+75),(height-96)/(dy+72))) : minScale
+    : props.region ? Math.max(minScale, Math.min(usable/(dx+75),(height-96)/(dy+72))) : minScale
   move({ x:cx-(Math.min(...xs)+dx/2)*k, y:cy-(Math.min(...ys)+dy/2)*k, k }, animate)
 }
 function zoom(factor, point = center(), animate = true) {
-  if (showNational3d.value) {
-    nationalMap?.zoom(factor)
+  if (show3d.value) {
+    nationalMap?.zoom(factor, point)
     return
   }
   const { x, y, k } = view.value
@@ -131,45 +145,9 @@ function wheel(event) {
   if (!event.target.closest('canvas, .pin') || event.deltaY === 0) return
   event.preventDefault()
   event.stopPropagation()
-  if (performance.now() < wheelLockedUntil) return
-  const point = local(event)
   const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1)
   const factor = Math.exp(-Math.max(-160, Math.min(160, delta)) * .0025)
-  if (props.region && !props.focus && props.progress == null && factor < 1 &&
-      view.value.k * factor <= minScale * 1.08) {
-    wheelLockedUntil = performance.now() + 480
-    emit('overview')
-    return
-  }
-  // Resolve the same visible marker that a click would select before moving the camera.
-  const target = nationalOverview.value && factor > 1 && wheelSite(event, point)
-  let magnification
-  if (showNational3d.value) magnification = nationalMap?.zoom(factor, point)
-  else {
-    zoom(factor, point, false)
-    magnification = view.value.k / minScale
-  }
-  if (target && magnification >= 1.6) {
-    wheelLockedUntil = performance.now() + 480
-    emit('select', target.id)
-  }
-}
-function wheelSite(event, point) {
-  const id = event.target.closest('.pin')?.dataset.site
-  if (id) return labels.value.find(place => place.id === id)
-  const region = showNational3d.value ? nationalMap?.regionAt(point) : hit(point)
-  let best = 34
-  let target = labels.value.find(place => place.id === region?.hub)
-  for (const place of labels.value) {
-    const position = locate(place)
-    if (position.visibility === 'hidden') continue
-    const distance = Math.hypot(parseFloat(position.left) - point[0], parseFloat(position.top) - point[1])
-    if (distance < best) {
-      best = distance
-      target = place
-    }
-  }
-  return target
+  zoom(factor, local(event), false)
 }
 function resize() {
   width = root.value.clientWidth
@@ -182,12 +160,12 @@ function resize() {
     canvas.width = width*ratio
     canvas.height = height*ratio
   }
-  if (showNational3d.value) nationalMap?.resize(width, height, panelEdge)
-  fit(false, showNational3d.value)
+  if (show3d.value) nationalMap?.resize(width, height, panelEdge)
+  else fit(false)
 }
 
 function draw() {
-  if (showNational3d.value) return
+  if (show3d.value) return
   const ctx = base.value.getContext('2d')
   const { x,y,k } = view.value
   ctx.setTransform(ratio,0,0,ratio,0,0)
@@ -202,7 +180,7 @@ function draw() {
     ctx.drawImage(terrain,0,0)
     ctx.restore()
   }
-  const detailed = tiles.draw(ctx,k)
+  const detailed = props.focus && !props.region && tiles.draw(ctx,k)
   ctx.lineJoin = ctx.lineCap = 'round'
   for (const {path,region} of provinces) {
     ctx.fillStyle = region === hover ? mapHover
@@ -225,35 +203,6 @@ function draw() {
     ctx.strokeStyle = outgoing ? outbound : inbound
     ctx.stroke(path)
   }
-  if (props.region || props.filtered) {
-    for (const p of props.places) {
-      if (labels.value.includes(p)) continue
-      const [a,b] = siteFor(p)
-      const store = p.id.startsWith('ST')
-      const radius = (store ? Math.min(10,4+k*.7) : 10)/k
-      ctx.fillStyle = 'white'
-      ctx.beginPath()
-      ctx.arc(a,b,radius,0,Math.PI*2)
-      ctx.fill()
-      ctx.lineCap = 'butt'
-      ctx.lineWidth = radius*.42
-      const fill = Number.isFinite(p.utilization) ? Math.min(1,Math.max(0,p.utilization/100)) : 1
-      ctx.strokeStyle = '#e1e9de'
-      ctx.beginPath()
-      ctx.arc(a,b,radius*.68,0,Math.PI*2)
-      if (fill < 1) ctx.stroke()
-      ctx.strokeStyle = palette[p.status] ?? palette['미집계']
-      ctx.beginPath()
-      ctx.arc(a,b,radius*.68,-Math.PI/2,Math.PI*(2*fill-.5))
-      ctx.stroke()
-      if (k >= 7 && p.status !== '정상') {
-        ctx.fillStyle = '#121c30'
-        ctx.font = 'bold ' + 11/k + 'px sans-serif'
-        ctx.textAlign = 'center'
-        ctx.fillText({'재고 부족':'↓','재고 과잉':'↑','배송 지연':'!'}[p.status] ?? '·', a, b+3.5/k)
-      }
-    }
-  }
   ctx.restore()
   drawFleet()
 }
@@ -272,18 +221,26 @@ function drawFleet() {
   const captions = []
   for (const t of shown()) {
     const lane = laneFor(t)
-    if (!props.focus && lane.length*k < 36) continue
+    if (!show3d.value && !props.focus && lane.length*k < 36) continue
     const seed = Number(t.vehicle.slice(3))
     const d = (props.progress ?? ((seed*.618 + elapsed/Math.max(8,lane.length/13)) % 1)) * lane.length
     const [a,b] = along(lane,d)
-    const [u,v] = along(lane, Math.max(0,d-5/k))
-    const [s,r] = along(lane, Math.min(lane.length,d+5/k))
-    const px = x+a*k, py = y+b*k
+    const step = show3d.value ? 5 : 5/k
+    const before = along(lane, Math.max(0,d-step))
+    const after = along(lane, Math.min(lane.length,d+step))
+    const project = show3d.value
+      ? nationalMap?.projectPoint
+      : ([u,v]) => ({ x: x+u*k, y: y+v*k })
+    if (!project) continue
+    const { x: px, y: py, visible } = project([a,b])
+    if (visible === false) continue
+    const from = project(before)
+    const to = project(after)
     if (px < -40 || py < -40 || px > width+40 || py > height+40) continue
     moving.push({ px, py, t })
     ctx.save()
     ctx.translate(px,py)
-    ctx.rotate(Math.atan2(r-v,s-u))
+    ctx.rotate(Math.atan2(to.y-from.y,to.x-from.x))
     if (props.focus) ctx.scale(1.5,1.5)
     const outgoing = direction(t,props.selected) === '출고'
     ctx.drawImage(sprites[Number(outgoing)],-18,-11,50,22)
@@ -305,7 +262,7 @@ function drawFleet() {
     ctx.font = 'bold 11px sans-serif'
     ctx.textAlign = 'center'
     ctx.fillText(outgoing ? '출' : '입',0,-12)
-    if (k >= 3 || props.focus) {
+    if (show3d.value || k >= 3 || props.focus) {
       const caption = t.from.name + ' → ' + t.to.name
       ctx.font = '600 12px sans-serif'
       const w = ctx.measureText(caption).width + 16
@@ -361,26 +318,11 @@ function vehicleAt([x,y]) {
   return moving.find(m => Math.hypot(m.px-x,m.py-y)<12 ||
     (Math.abs(m.px-x)<12 && Math.abs(m.py-16-y)<9))?.t
 }
-const hoveredSite = shallowRef(null)
-function siteAt([a,b]) {
-  const {x,y,k} = view.value
-  if (props.region || props.filtered) {
-    let best = 10
-    let target
-    for (const p of props.places) {
-      const [u,v] = siteFor(p)
-      const d = Math.hypot(a-x-u*k,b-y-v*k)
-      if (d < best) { best = d; target = p }
-    }
-    return target
-  }
-}
 function drag(e) {
   const p = local(e)
   const prev = pointers.get(e.pointerId)
   if (!prev) {
-    hoveredSite.value = siteAt(p)
-    inspected.value = hoveredSite.value ? null : vehicleAt(p)
+    inspected.value = vehicleAt(p)
     const region = hit(p)
     if (hover !== region) { hover = region; draw() }
     return
@@ -398,8 +340,6 @@ function up(e) {
   pointers.delete(e.pointerId)
   if (dragged || e.type === 'pointercancel') return
   const [a,b] = local(e)
-  const target = siteAt([a,b])
-  if (target) return emit('select',target.id)
   const car = vehicleAt([a,b])
   if (car) return emit('track',car)
   const region = hit([a,b])
@@ -407,53 +347,66 @@ function up(e) {
 }
 watch(() => props.region, () => {
   hover = null
-  wheelLockedUntil = Math.max(wheelLockedUntil, performance.now() + 320)
   fit()
 })
 watch(() => props.progress, drawFleet)
 watch(() => props.focus, () => fit())
 watch(() => [props.places,props.trips,props.selected], () => {
   inspected.value = null
-  hoveredSite.value = null
   nationalMap?.setRoutes(shown())
   draw()
 })
 watch(() => props.selected, p => {
   if (!p || !props.region || props.focus || p.id === props.region.hub) return
+  if (show3d.value) {
+    nationalMap?.fit(props.region, !reduced.matches, p)
+    return
+  }
   const [cx,cy] = center()
   const [a,b] = siteFor(p)
-  const k = Math.max(view.value.k, p.id.startsWith('ST') ? 10 : 2)
+  const k = Math.max(view.value.k, markerFor(p).kind === 'store' ? 10 : 2)
   move({x:cx-a*k,y:cy-b*k,k})
 })
 watch(() => props.speed,setPlayback)
 watch(nationalOverview, () => {
   inspected.value = null
-  hoveredSite.value = null
   if (nationalOverview.value) drawFleet()
   setPlayback()
 })
 function onNationalError() {
   nationalError.value = true
 }
+function clickMap(region, point) {
+  const vehicle = vehicleAt(point)
+  if (vehicle) emit('track', vehicle)
+  else if (region && region !== props.region) emit('region', region)
+}
 function disposeNationalMap() {
   nationalMap?.dispose()
   nationalMap = null
 }
 function updateRenderer() {
-  if (showNational3d.value) {
+  if (show3d.value) {
     try {
-      nationalMap ??= createNationalMap(nationalHost.value, () => { cameraRevision.value++ },
-        region => emit('region', region), onNationalError)
-      fit(false, true)
+      if (!nationalMap) {
+        nationalMap = createNationalMap(nationalHost.value, () => {
+          cameraRevision.value++
+          drawFleet()
+        }, clickMap, onNationalError)
+        nationalMap.resize(width, height, panelEdge)
+      }
+      fit(false)
       nationalMap.setRoutes(shown())
-      nationalMap.resize(width, height, panelEdge)
     } catch (error) {
       console.error('National map WebGL initialization failed', error)
       onNationalError()
     }
-  } else if (nationalOverview.value) fit(false)
+  } else {
+    if (nationalError.value) disposeNationalMap()
+    fit(false)
+  }
 }
-watch(showNational3d, updateRenderer, { flush: 'post' })
+watch(show3d, updateRenderer, { flush: 'post' })
 let mapLand, mapHover, mapBoundary
 onMounted(() => {
   const styles = getComputedStyle(root.value)
@@ -491,16 +444,15 @@ defineExpose({fit})
 <template>
   <div ref="root" class="atlas" @wheel.capture="wheel">
     <canvas ref="base" />
-    <canvas ref="traffic" :aria-hidden="showNational3d" aria-label="물류 지도. 권역과 거점은 목록에서도 선택할 수 있습니다."
+    <div v-show="show3d" ref="nationalHost" class="national-stage"
+      @pointermove="inspected = vehicleAt(local($event))" @pointerleave="inspected = null" />
+    <canvas ref="traffic" :class="{'fleet-overlay':show3d}" :aria-hidden="show3d" aria-label="물류 지도. 권역과 거점은 목록에서도 선택할 수 있습니다."
       @pointerdown="down" @pointermove="drag" @pointerup="up" @pointercancel="up"
-      @pointerleave="hover=null; inspected=null; hoveredSite=null; draw()" />
-    <Transition name="map-scope" @after-leave="disposeNationalMap">
-      <div v-show="showNational3d" ref="nationalHost" class="national-stage" />
-    </Transition>
-    <button v-for="p in labels" :key="p.id" :data-site="p.id" :style="{...locate(p), '--state':palette[p.status], '--ring':ring(p)}" :aria-label="describe(p)"
-      :class="['pin',p.id,{donut:progress == null,detail:region || focus, chosen:p.id===selected?.id && region, store:p.id.startsWith('ST'), depot:!p.id.startsWith('DC')}]"
+      @pointerleave="hover=null; inspected=null; draw()" />
+    <button v-for="p in labels" :key="p.id" :data-site="p.id" :style="{...locate(p), ...markerStyle(markerFor(p)), '--state':palette[p.status], '--ring':ring(p)}" :aria-label="describe(p)" :title="region ? describe(p) : undefined"
+      :class="['pin',p.id,markerFor(p).kind,{donut:progress == null,detail:region || focus, chosen:p.id===selected?.id && region}]"
       @click="emit('select',p.id)">
-      <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+      <svg v-if="markerFor(p).layer >= 2 || progress != null" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
         <path d="M2 8 12 2 22 8V21H18V10H6V21H2ZM8 12H16V14H8ZM8 16H16V18H8ZM8 20H16V22H8Z"/>
       </svg>
       <span v-if="summaries.has(p.id)" class="summary">
@@ -510,25 +462,25 @@ defineExpose({fit})
           {{status}} <strong>{{count}}곳</strong>
         </em>
       </span>
-      <span v-else-if="focus || !region || p.id===selected?.id || places.length===1"><b v-if="!region">{{areaOf(p).name}}</b>{{p.name}}<em>{{p.status}} {{quantities?.has(p.id) ? "· "+quantities.get(p.id)+"개" : ""}}</em>
+      <span v-else-if="focus || !region || p.id===selected?.id || p.id===region?.hub || places.length===1"><b v-if="!region">{{areaOf(p).name}}</b>{{p.name}}<em>{{p.status}} {{quantities?.has(p.id) ? "· "+quantities.get(p.id)+"개" : ""}}</em>
         <template v-if="progress == null && Number.isFinite(p.utilization)">적재율 {{Math.round(p.utilization)}}%</template>
       </span>
     </button>
-    <div v-if="hoveredSite" class="site-info" :style="locate(hoveredSite)">
-      {{hoveredSite.name}} <b :data-status="hoveredSite.status">{{hoveredSite.status}}</b>
-      <span v-if="Number.isFinite(hoveredSite.utilization)"> · 적재율 {{Math.round(hoveredSite.utilization)}}%</span>
-      <span v-if="quantities?.has(hoveredSite.id)"> · {{quantities.get(hoveredSite.id)}}개</span>
-    </div>
     <div v-if="highlighted && progress == null" class="route-info">
       <b>{{direction(highlighted,selected)}} · {{highlighted.vehicle}}</b>
       {{highlighted.from.name}} → {{highlighted.to.name}}
     </div>
+    <ul v-if="region && !focus && progress == null" class="facility-legend" aria-label="거점 유형">
+      <li v-for="marker in legend" :key="marker.kind" :style="markerStyle(marker)">
+        <i aria-hidden="true" />{{ marker.type }}
+      </li>
+    </ul>
     <div class="nav-tools">
       <div v-if="nationalOverview && !nationalError" class="view-switch" role="group" aria-label="지도 보기 방식">
         <button :aria-pressed="mode === '3d'" @click="mode = '3d'">3D</button>
         <button :aria-pressed="mode === '2d'" @click="mode = '2d'">2D</button>
       </div>
-      <svg v-if="!showNational3d" viewBox="0 0 44 58" width="42" aria-label="북쪽">
+      <svg viewBox="0 0 44 58" width="42" aria-label="북쪽">
         <text x="22" y="12" text-anchor="middle" fill="#1b482a" font-size="12" font-weight="800">N</text>
         <circle cx="22" cy="37" r="19" stroke="#ffffff77" fill="#08172488"/>
         <path fill="#ff8768" d="M22 18 29 42 22 38 15 42Z"/><path fill="white" d="M22 54 28 43 22 40 16 43Z"/>
@@ -541,17 +493,17 @@ defineExpose({fit})
         </svg>
       </button>
     </div>
-    <small v-if="nationalOverview && nationalError" role="alert">WebGL로 3D 지도를 열 수 없어 2D 지도를 표시합니다.</small>
-    <small v-else-if="error && !showNational3d" role="alert">{{error}}</small>
+    <small v-if="nationalError && !focus && progress == null" role="alert">WebGL로 3D 지도를 열 수 없어 2D 지도를 표시합니다.</small>
+    <small v-else-if="error && !show3d" role="alert">{{error}}</small>
   </div>
 </template>
 
 <style scoped>
-.site-info {position:absolute;z-index:3;pointer-events:none;transform:translate(-50%,calc(-100% - 14px));background:white;color:#203727;box-shadow:0 3px 16px #192b1929;font-size:13px;border-radius:6px;padding:9px;white-space:nowrap}
 .route-info {position:absolute;bottom:27px;left:60%;transform:translateX(-50%);padding:12px;background:white;color:#203727;border-radius:8px;pointer-events:none;z-index:2;font-size:14px;width:max-content;max-width:45%}
 .route-info b {color:#226419;margin-right:8px}
 @media(max-width:859px){.route-info{left:50%;max-width:92%}}
 .atlas, canvas {position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+.atlas {isolation:isolate}
 .atlas::after {content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(#a3eaff0a 1px,transparent 1px),linear-gradient(90deg,#a3eaff0a 1px,transparent 1px);background-size:64px 64px;box-shadow:inset 0 0 90px #8aa59522}
 canvas {touch-action:none;cursor:grab}
 canvas:active {cursor:grabbing}
@@ -572,8 +524,6 @@ canvas:active {cursor:grabbing}
 .pin.DC-06 {--gap:55px}
 .pin.detail {--gap:38px}
 .pin.detail.chosen {z-index:1}
-.atlas .pin.depot {background:#6af5f5;box-shadow:0 0 0 3px #6af5f566}
-.atlas .pin.store {background:#ff9879;box-shadow:0 0 0 3px #ff987966}
 .atlas .pin.pin {background:var(--state);box-shadow:0 0 0 3px white,0 2px 12px #13221455;color:#091827}
 .pin em::before {content:'';display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:var(--state)}
 .pin em {display:block;color:#324735;font-style:normal;font-size:12px;font-weight:700}
@@ -597,18 +547,14 @@ canvas:active {cursor:grabbing}
 .nav-tools button svg {margin:0}
 .atlas small {position:absolute;right:10px;bottom:50px;color:#8f2132;background:white}
 .national-stage {position:absolute;inset:0;background:var(--map-water,#deeff0)}
-.map-scope-enter-active,.map-scope-leave-active {transition:opacity 320ms ease-out}
-.map-scope-leave-active {pointer-events:none}
-.map-scope-enter-from,.map-scope-leave-to {opacity:0}
-.atlas .pin {transition:opacity 120ms ease-out}
-.atlas:has(.map-scope-enter-active,.map-scope-leave-active) .pin {opacity:0;visibility:hidden;transition:none}
+.fleet-overlay {pointer-events:none}
 .national-stage :deep(canvas) {display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .national-stage :deep(canvas:active) {cursor:grabbing}
 .view-switch {display:grid;gap:4px;margin-bottom:10px}
 .nav-tools .view-switch button {font-size:13px;font-weight:800}
 .nav-tools .view-switch button[aria-pressed="true"] {background:var(--lime);color:#13330c}
 @media(prefers-reduced-motion:reduce) {
-  .map-scope-enter-active,.map-scope-leave-active,.atlas .pin {transition:none}
+  .atlas .pin {transition:none}
 }
 .atlas .pin.donut {width:56px;height:56px}
 .atlas .pin.donut.detail {--gap:64px}
@@ -635,5 +581,30 @@ canvas:active {cursor:grabbing}
   .pin:not(.detail) em {font-size:10px}
   .pin.DC-02 span {top:-19px}
   .pin.DC-02 span::before {display:none}
+}
+.atlas .pin.donut.detail {
+  width:var(--marker-size);height:var(--marker-size);
+  z-index:var(--marker-layer);
+  --gap:calc(var(--marker-size) / 2 + 14px);
+  box-shadow:0 0 0 1.5px var(--marker-rim),0 2px 6px #13221455;
+}
+.atlas .pin.donut.detail.regional svg {width:16px;height:16px}
+.atlas .pin.donut.detail:is(.chosen,:hover,:focus-visible) {z-index:4}
+.pin.donut.detail span::before {width:14px}
+.facility-legend {
+  position:absolute;bottom:26px;right:24px;display:flex;flex-wrap:wrap;gap:6px 14px;
+  margin:0;padding:8px 12px;list-style:none;background:#fffffff2;border:1px solid #d5e3d4;
+  border-radius:8px;color:#23382c;font-size:12px;pointer-events:none;z-index:5;
+}
+.facility-legend li {display:flex;align-items:center;gap:6px}
+.facility-legend i {
+  display:block;width:max(6px,calc(var(--marker-size) * .38));aspect-ratio:1;
+  border-radius:50%;border:2px solid var(--marker-rim);background:#d9e8dd;
+}
+.facility-legend li:nth-child(3) i {box-shadow:0 0 0 1px #687785}
+.nav-tools {z-index:5}
+@media(max-width:859px) {
+  .facility-legend {left:8px;right:8px;gap:4px 10px;padding:5px 8px}
+  .atlas .pin.donut.detail.central {width:46px;height:46px}
 }
 </style>

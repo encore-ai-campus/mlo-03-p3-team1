@@ -74,6 +74,7 @@ SPA 경로는 Nginx에서 `try_files $uri $uri/ /index.html`로 처리하고 `/a
 - 동일한 기준 커밋에서 각자 브랜치를 만들고 전용 디렉터리 안에 컴포넌트, 로직, 스타일을 추가합니다. 개별 테스트는 해당 디렉터리에 두고 서로의 화면 모듈을 직접 가져오지 않습니다.
 - 공통 메뉴는 `src/AdminLayout.vue`, 스타일은 `admin.css`, 라우팅은 `src/router/index.js`에서 관리합니다. 공통 변경은 별도 PR로 조율합니다.
 - 두 화면은 `src/shared/simulation.js`의 읽기 전용 거점 정보를 공유합니다. 선택한 거점은 `?facility=DC-02`처럼 ID로 전달합니다. ID가 없거나 유효하지 않으면 지도는 전국의 중앙센터를, 분석은 전국 집계를 표시합니다.
+- 지도는 북쪽을 위로 고정합니다. 마우스 왼쪽 버튼을 누르고 끌면 지도가 이동하며, 휠은 커서 위치를 기준으로 확대·축소합니다. 권역을 클릭하면 지역 3D 지도로 이동하고, `전국 보기`로 돌아갑니다. 전국에는 중앙 물류센터만 표시합니다. 지역에서는 거점 유형을 기준으로 중앙 물류센터, 지역 물류센터, 오프라인 매장 순으로 도넛 크기를 줄이고 범례로 구분합니다. 거점을 클릭하면 상세 창이 열립니다.
 - 네트워크는 Deck.gl의 WebMercatorViewport와 Canvas 2D로 17개 시도와 도로망을 표시합니다. 권역을 누르면 지역센터와 매장이 나타납니다. 운송 탭에서 차량을 선택해 개별 노선을 확대할 수 있습니다. 재생 속도는 모의 시간 기준이며 동작 줄이기 설정 시 정지 상태로 시작합니다.
 - [올리브영 국내 매장 수](https://corp.oliveyoung.com/ko/about/business)와 [2026년 7월 MFC 현황](https://corp.oliveyoung.com/ko/newsroom/press/132)을 참고해 매장 1,360개와 지역센터 25개를 배치했습니다. 권역별 중앙센터 6개와 기존 대전 허브·부산 터미널은 별도입니다. 거점별 배분·좌표·차량은 모의 데이터이며 실제 매장 주소나 실시간 GPS 정보가 아닙니다.
 - `korea.json` 경계는 [geoBoundaries gbOpen KOR ADM1](https://www.geoboundaries.org/api/current/gbOpen/KOR/ADM1/)의 Natural Earth 2021 자료(공개 도메인, KOR-ADM1-68945753)입니다. `terrain.webp`는 [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)의 고도값으로 생성한 음영 기복도입니다. [출처 및 이용 조건](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)

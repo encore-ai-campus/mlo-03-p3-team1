@@ -108,3 +108,39 @@ def catalog_engine(target_app):
     target_app.dependency_overrides[get_db_engine] = lambda: engine
     yield engine
     engine.dispose()
+
+
+@pytest.fixture
+def shipment_db(tmp_path):
+    """출고 작업 테이블이 있는 SQLite. 잠금과 동시 요청은 MariaDB에서 따로 확인한다."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'shipment.db'}")
+
+    @event.listens_for(engine, "before_cursor_execute", retval=True)
+    def adapt_lock_syntax(conn, cursor, statement, parameters, context, executemany):
+        return statement.replace(" FOR UPDATE", ""), parameters
+
+    with engine.begin() as c:
+        for sql in (
+            "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, stage)",
+            "INSERT INTO orders VALUES (7,0),(8,0)",
+            "CREATE TABLE stock_movements (movement_id INTEGER PRIMARY KEY, warehouse_id, product_id, quantity, reason, order_id)",
+            "CREATE TABLE stock_lot_movements (movement_id, product_id, lot_id, quantity)",
+            """CREATE TABLE shipments (shipment_id INTEGER PRIMARY KEY, order_id UNIQUE, warehouse_id, status,
+                   status_changed_at, item_count, total_quantity, promised_ship_at, claimed_by, claimed_until, created_at)""",
+            "CREATE TABLE shipment_items (shipment_id, line_no, product_id, lot_id, quantity, PRIMARY KEY (shipment_id, line_no))",
+            """CREATE TABLE logistics_outbox (id PRIMARY KEY, aggregatetype, aggregateid, type, payload, created_at,
+                   UNIQUE (aggregateid, type))""",
+            "CREATE TABLE logistics_settings (setting_key PRIMARY KEY, setting_value, updated_at, updated_by)",
+            "CREATE TABLE warehouse (warehouse_id PRIMARY KEY, name, facility_type)",
+            """INSERT INTO warehouse VALUES ('DC-1','이천','중앙 물류센터'),('MFC-1','강남','지역 물류센터'),
+                   ('ST-1','명동','오프라인 매장')""",
+            "CREATE TABLE warehouse_workforce (warehouse_id, task, worker_count, PRIMARY KEY (warehouse_id, task))",
+            "CREATE TABLE products (product_id INTEGER PRIMARY KEY, product_name)",
+            "INSERT INTO products VALUES (12,'크림'),(906,'토너')",
+            "CREATE TABLE inventory_lots (lot_id INTEGER PRIMARY KEY, lot_code, expires_on)",
+            "CREATE TABLE admin_users (admin_id INTEGER PRIMARY KEY, name, email, is_active)",
+            "INSERT INTO admin_users VALUES (3,'담당자','admin@example.com',1),(4,'이전 담당자','old@example.com',0)",
+        ):
+            c.execute(text(sql))
+    yield engine
+    engine.dispose()

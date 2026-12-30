@@ -1,7 +1,7 @@
 input {
   kafka {
     bootstrap_servers => "${KAFKA_BOOTSTRAP_SERVERS}"
-    topics => ["product_cdc"]
+    topics => ["cdc_shop_product"]
     group_id => "${PRODUCT_SEARCH_KAFKA_GROUP_ID}"
     auto_offset_reset => "earliest"
     enable_auto_commit => false
