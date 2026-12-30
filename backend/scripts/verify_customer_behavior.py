@@ -20,7 +20,7 @@ def demo_events(product_id, category_id, run_id):
                   "data_source": "simulation", "simulation_run_id": run_id,
                   "region_id": 2, "region_source": "generated", "region_is_generated": True}
         if source == "banner":
-            common.update(banner_id="heatwave_care", banner_name="폭염 대비 뷰티")
+            common.update(banner_id="holiday_gifts", banner_name="설날")
             first = {"event_type": "BANNER_CLICKED", "entry_source": source}
         elif source == "search":
             first = {"event_type": "SEARCH_PERFORMED", "entry_source": source,

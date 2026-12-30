@@ -46,6 +46,7 @@ def test_anonymous_collection_returns_acknowledged_metadata(app, capsys):
     {"email": "private@example.test"}, {"lot_id": 2}, {"scenario_id": "heatwave"},
     {"query": "private text"}, {"event_time": "2026-01-01T00:00:00"}, {"product_id": -1},
     {"data_source": "simulation"}, {"banner_id": "heatwave_care", "banner_name": "wrong"},
+    {"banner_id": "sns_beauty", "banner_name": "설날"}, {"banner_name": "설날"},
     {"region_id": 1},
     {"region_id": 1, "region_source": "generated", "region_is_generated": False},
     {"region_id": 1, "region_source": "generated", "region_is_generated": True},
@@ -57,19 +58,23 @@ def test_invalid_or_private_fields_are_rejected_without_echo_or_log(changes, cap
     assert not capsys.readouterr().out
 
 
-def test_banner_identity_and_organic_category(capsys):
+@pytest.mark.parametrize(("banner_id", "banner_name"), [
+    ("holiday_gifts", "설날"), ("holiday_gifts", "명절 선물 고르기"),
+    ("sns_beauty", "SNS 뷰티 아이템"), ("moisture_care", "깊은 수분감"), ("lip_makeup", "맑은 립 컬러"),
+])
+def test_banner_identity_and_organic_category(capsys, banner_id, banner_name):
     base = event()
     base.pop("product_id")
     records = [
         {**base, "event_type": "BANNER_CLICKED", "entry_source": "banner",
-         "banner_id": "moisture_care", "banner_name": "깊은 수분감"},
+         "banner_id": banner_id, "banner_name": banner_name},
         {**base, "event_id": str(uuid4()), "event_type": "CATEGORY_VIEWED", "entry_source": "category",
          "category_id": 101, "result_count": 10},
     ]
     response = TestClient(user_app).post(PATH, json={"events": records}, headers=HEADERS)
     assert response.status_code == 202
     logs = [json.loads(line)["event"] for line in capsys.readouterr().out.splitlines()]
-    assert logs[0]["banner_name"] == "깊은 수분감"
+    assert (logs[0]["banner_id"], logs[0]["banner_name"]) == (banner_id, banner_name)
     assert "banner_id" not in logs[1]
 
 
