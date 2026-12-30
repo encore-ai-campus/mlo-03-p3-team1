@@ -1,29 +1,56 @@
-import os
-from functools import lru_cache
-
-from pymongo import MongoClient
-
-from common.core.exceptions import AppException
+from sqlalchemy import text
 
 
-class InventoryProjectionUnavailable(AppException):
-    status_code = 503
-    code = "INVENTORY_PROJECTION_UNAVAILABLE"
+def warehouse_stock(conn, warehouse_id, status, threshold, query, limit, offset):
+    search_filter = ""
+    params = {"warehouse_id": warehouse_id, "threshold": threshold, "limit": limit, "offset": offset}
+    if query:
+        search_filter = """
+            WHERE INSTR(LOWER(p.product_name), LOWER(:query)) > 0
+               OR INSTR(LOWER(p.brand_name), LOWER(:query)) > 0
+               OR p.product_id = :product_id
+        """
+        params["query"] = query
+        product_id = int(query) if query.isascii() and query.isdecimal() else None
+        params["product_id"] = product_id if product_id is not None and product_id < 2**63 else None
+
+    quantity_filter = {
+        "all": "",
+        "out": "HAVING SUM(quantity) = 0",
+        "low": "HAVING SUM(quantity) BETWEEN 1 AND :threshold",
+    }[status]
+    stock = f"""
+        FROM (
+            SELECT product_id, SUM(quantity) AS quantity
+            FROM warehouse_lot_stock
+            WHERE warehouse_id = :warehouse_id
+            GROUP BY product_id
+            {quantity_filter}
+        ) s JOIN products p ON p.product_id = s.product_id
+        {search_filter}
+    """
+    total = conn.scalar(text(f"SELECT COUNT(*) {stock}"), params)
+    rows = conn.execute(text(f"""
+        SELECT p.product_id, p.product_name, p.brand_name, s.quantity
+        {stock}
+        ORDER BY p.product_id
+        LIMIT :limit OFFSET :offset
+    """), params).mappings().all()
+    return total, rows
 
 
-@lru_cache
-def inventory_database():
-    keys = ("MONGO_HOST", "MONGO_DB", "MONGO_USER", "MONGO_PASSWORD")
-    if not all(os.getenv(key) for key in keys):
-        raise InventoryProjectionUnavailable("통합 재고 조회 설정을 불러오지 못했습니다.")
-    client = MongoClient(host=os.environ["MONGO_HOST"], port=int(os.getenv("MONGO_PORT") or 27017),
-                         username=os.environ["MONGO_USER"], password=os.environ["MONGO_PASSWORD"],
-                         authSource=os.getenv("MONGO_AUTH_SOURCE") or "admin", timeoutMS=4000,
-                         tz_aware=True)
-    return client[os.environ["MONGO_DB"]]
-
-
-def ready_collection(database):
-    if not database.inventory_projection.find_one({"_id": "lot", "ready": True}, {"_id": 1}):
-        raise InventoryProjectionUnavailable("LOT 재고의 초기 데이터를 준비하고 있습니다.")
-    return database.inventory_by_product
+def product_stock(conn, product_id):
+    return conn.execute(text("""
+        SELECT p.product_name, w.warehouse_id, w.name, w.facility_type AS type,
+               w.latitude AS lat, w.longitude AS lon, s.quantity
+        FROM products p
+        LEFT JOIN (
+            SELECT product_id, warehouse_id, SUM(quantity) AS quantity
+            FROM warehouse_lot_stock
+            WHERE product_id = :product_id
+            GROUP BY product_id, warehouse_id
+        ) s ON s.product_id = p.product_id
+        LEFT JOIN warehouse w ON w.warehouse_id = s.warehouse_id
+        WHERE p.product_id = :product_id
+        ORDER BY w.warehouse_id
+    """), {"product_id": product_id}).mappings().all()

@@ -1,15 +1,15 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
-from pymongo.database import Database
+from sqlalchemy import Engine
 
+from common.database.dependencies import get_db_engine
 from common.response import ok
 
-from ..repositories.integrated_stock_repository import inventory_database
 from ..services import integrated_stock_service as service
 
 router = APIRouter(prefix="/integrated-stock")
-DatabaseDep = Annotated[Database, Depends(inventory_database)]
+DatabaseDep = Annotated[Engine, Depends(get_db_engine)]
 Warehouse = Annotated[str, Path(pattern=r"^[A-Za-z0-9-]{1,32}$")]
 Threshold = Annotated[int, Query(ge=1, le=1000)]
 

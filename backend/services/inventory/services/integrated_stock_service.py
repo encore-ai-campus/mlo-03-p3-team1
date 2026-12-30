@@ -1,11 +1,9 @@
 import math
-import re
-
-from pymongo.errors import PyMongoError
+from datetime import datetime, timezone
 
 from common.core.exceptions import NotFoundException
 
-from ..repositories.integrated_stock_repository import InventoryProjectionUnavailable, ready_collection
+from ..repositories import integrated_stock_repository as repository
 
 
 def status_of(quantity, threshold):
@@ -15,32 +13,13 @@ def status_of(quantity, threshold):
 
 
 def warehouse_stock(database, warehouse_id, status, threshold, query, limit, offset):
-    location_filter = {"warehouse_id": warehouse_id}
-    if status == "out":
-        location_filter["quantity"] = 0
-    elif status == "low":
-        location_filter["quantity"] = {"$gt": 0, "$lte": threshold}
-    filters = {"locations": {"$elemMatch": location_filter}}
-    if query:
-        escaped = re.escape(query)
-        filters["$or"] = [{"product_name": {"$regex": escaped, "$options": "i"}},
-                          {"brand_name": {"$regex": escaped, "$options": "i"}}]
-        if query.isascii() and query.isdecimal() and int(query) < 2**63:
-            filters["$or"].append({"_id": int(query)})
-    try:
-        collection = ready_collection(database)
-        total = collection.count_documents(filters)
-        projection = {"product_name": 1, "brand_name": 1, "as_of": 1,
-                      "locations": {"$elemMatch": {"warehouse_id": warehouse_id}}}
-        rows = list(collection.find(filters, projection).sort("_id").skip(offset).limit(limit))
-    except PyMongoError as exc:
-        raise InventoryProjectionUnavailable("통합 재고를 조회하지 못했습니다.") from exc
+    with database.begin() as conn:
+        as_of = datetime.now(timezone.utc)
+        total, rows = repository.warehouse_stock(conn, warehouse_id, status, threshold, query, limit, offset)
     items = []
     for row in rows:
-        quantity = row["locations"][0]["quantity"]
-        items.append({"product_id": row["_id"], "product_name": row["product_name"],
-                      "brand_name": row.get("brand_name"), "quantity": quantity,
-                      "status": status_of(quantity, threshold), "as_of": row["as_of"]})
+        quantity = int(row["quantity"])
+        items.append({**row, "quantity": quantity, "status": status_of(quantity, threshold), "as_of": as_of})
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
@@ -54,13 +33,20 @@ def _distance(first, second):
 
 
 def product_stock(database, product_id, warehouse_id, threshold):
-    try:
-        row = ready_collection(database).find_one({"_id": product_id})
-    except PyMongoError as exc:
-        raise InventoryProjectionUnavailable("통합 재고를 조회하지 못했습니다.") from exc
-    if row is None:
+    with database.begin() as conn:
+        as_of = datetime.now(timezone.utc)
+        rows = repository.product_stock(conn, product_id)
+    if not rows:
         raise NotFoundException("통합 재고에 해당 상품이 없습니다.")
-    locations = [{**item, "status": status_of(item["quantity"], threshold)} for item in row["locations"]]
+    locations = []
+    for row in rows:
+        if row["warehouse_id"] is None:
+            continue
+        quantity = int(row["quantity"])
+        locations.append({"warehouse_id": row["warehouse_id"], "name": row["name"], "type": row["type"],
+                          "lat": float(row["lat"]) if row["lat"] is not None else None,
+                          "lon": float(row["lon"]) if row["lon"] is not None else None,
+                          "quantity": quantity, "status": status_of(quantity, threshold)})
     origin = next((item for item in locations if item["warehouse_id"] == warehouse_id), None)
     nearby = []
     if origin:
@@ -69,5 +55,6 @@ def product_stock(database, product_id, warehouse_id, threshold):
                   and item["quantity"] > 0]
         nearby = sorted(nearby, key=lambda item: (item["distance_km"] is None,
                                                   item["distance_km"] or 0, item["warehouse_id"]))[:10]
-    return {"product_id": product_id, "product_name": row["product_name"], "as_of": row["as_of"],
-            "total_quantity": row["total_quantity"], "locations": locations, "nearby_stores": nearby}
+    return {"product_id": product_id, "product_name": rows[0]["product_name"], "as_of": as_of,
+            "total_quantity": sum(item["quantity"] for item in locations),
+            "locations": locations, "nearby_stores": nearby}

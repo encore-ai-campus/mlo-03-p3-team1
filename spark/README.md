@@ -1,19 +1,30 @@
-# LOT 통합 재고
+# LOT 재고 Spark 배치
 
-`lot_inventory.py`는 `cdc_logistics_inventory_lot`, `cdc_logistics_warehouse_lot_stock`, `cdc_logistics_stock_lot_movement`의 세 토픽을 Spark Structured Streaming으로 읽습니다. Kafka 키·값·오프셋은 MinIO Bronze Parquet에 저장합니다. LOT 이력의 거점·사유·이동 ID는 MariaDB의 `stock_movements`를 `movement_id`로 조회해 Silver에 기록합니다.
+Kafka Connect가 적재한 MinIO Bronze Parquet을 읽어 한국시간 기준 일별 Silver·Gold 데이터를 생성합니다. Spark-gw(`192.168.0.133`)에서 배치 Driver를 제출하고 Spark Worker에서 집계합니다. Kafka Connect 배포 및 Debezium 스냅샷은 [운영 문서](../infra/kafka_connect/admin_lot_cdc/README.md)를 참고합니다.
 
-변경된 상품은 MariaDB의 커밋된 LOT 잔량을 같은 읽기 트랜잭션에서 다시 집계해 MongoDB `inventory_by_product`의 상품 문서 한 건으로 교체합니다. 이동 이벤트가 여러 파티션에 나뉘거나 순서가 바뀌어도 출발·도착 거점의 수량을 같은 시점에서 읽습니다. 동일 배치를 다시 처리하면 동일 키의 문서와 Parquet 오브젝트를 갱신합니다. 기존 CDC 복제 컬렉션과 Spark 조회 컬렉션은 이름으로 구분합니다.
+## 입력과 기준
 
-관리자 상세는 지정 거점의 LOT 보유 수량, 품절·부족 목록, 상품의 전체 거점 수량과 가까운 보유 매장을 표시합니다. 수량이 0개면 품절, 1~10개면 부족입니다. 관측된 LOT 보유 행을 대상으로 집계합니다. 예약·POS와 실제 운송 중 재고를 운영에 연결할 때는 별도 업무 원장을 연계합니다.
+- Bronze는 `topic=<LOT 토픽>/partition=<Kafka 파티션>/<시작 offset>.parquet` 형태입니다. `key`, `value`는 Debezium JSON 바이트이고 `offset`은 정수입니다. LOT 기본정보, 거점별 LOT 수량, LOT 이동 이력 토픽을 사용합니다.
+- 재고 스냅샷은 지정일 다음 날 00:00 KST 직전 기준입니다. Debezium 원천 시각으로 마감 범위를 정하고 동일 키의 최신 Kafka 오프셋을 적용합니다. 초기 적재 이벤트의 기준은 Debezium이 행을 읽은 시각입니다. Bronze에 스냅샷과 변경분이 도착한 이후에 실행해야 하며 최초 스냅샷 이전 날짜의 재고는 복원할 수 없습니다.
+- 이동 이력은 지정일의 MariaDB `stock_movements.created_at` 기준입니다. DB에서 거점·사유·이동 ID를 읽고 Bronze LOT 증감량을 원장과 대조합니다. 수량이 누락되거나 불일치하면 결과를 쓰기 전에 실패합니다. 거점 이동의 출발·도착은 같은 `transfer_id`와 음수·양수로 확인합니다.
 
-## 배포 순서
+## 출력
 
-1. Spark 게이트웨이에 이 디렉터리를 릴리스 경로로 복사합니다. Python 가상환경에서 `requirements.txt`를 설치하고 `.env.example`을 참고해 권한 600의 비공개 환경 파일을 준비합니다. `LOT_KAFKA_PACKAGE`에는 클러스터 Spark·Scala 버전과 일치하는 Kafka 패키지를 지정합니다. `LOT_CHECKPOINT`는 릴리스 간 유지되는 영속 경로입니다.
-2. `LOT_ENV_FILE`을 설정한 뒤 `bash run_lot_inventory.sh audit`로 MariaDB 일반 재고와 LOT 합계를 대조합니다. 데이터 보정이 필요하면 승인된 범위에서 `audit --apply --journal <보정-기록>`을 실행하고 다시 `audit`를 실행합니다. 보정은 원본 수량을 유지하며 변경 전 LOT 값을 기록합니다. 확인된 제조 LOT 수량에 영향을 주는 보정은 실사 근거가 필요합니다.
-3. `bash run_lot_inventory.sh bootstrap`으로 MongoDB 초기 조회 모델을 만듭니다. 이후 동일 체크포인트로 `bash activate_lot_inventory.sh`를 실행합니다. Spark 드라이버 사용자 서비스가 로그아웃 후에도 실행되도록 게이트웨이의 지속 실행 설정을 확인합니다. 체크포인트와 대응하는 Bronze·Silver 배치 기록을 함께 보존합니다.
-4. `bash run_lot_inventory.sh snapshot warehouse_lot_stock stock_lot_movements`로 신호 내용을 확인하고 운영 승인 후 `--apply`를 붙여 기존 Kafka 신호 토픽에 전송합니다. LOT 기준정보가 추가로 필요하면 `inventory_lots`를 같은 방식으로 요청합니다. Kafka의 기존 토픽과 커넥터 오프셋을 유지합니다. 초기 조회 모델은 MariaDB의 일관 스냅샷으로 채우고, Kafka 증분 스냅샷은 원본 보관과 기존 MongoDB CDC 복제본 초기화에 사용합니다.
-5. 최초 `bash run_lot_inventory.sh daily` 실행 후 일별 타이머를 확인합니다. 한국시간 00:10에 당일 기준 재고·상태 스냅샷과 전일 LOT 이동 집계를 MinIO Gold에 저장합니다.
+각 경로 아래에 `date=YYYY-MM-DD/` Parquet 파티션을 씁니다.
 
-MinIO 경로는 `bronze/logistics/lot_inventory/spark/`, `silver/logistics/lot_movements/`, `gold/logistics/inventory_snapshot_daily/`, `gold/logistics/inventory_movement_daily/`입니다. 운영 API는 8005 재고 서비스의 기존 관리자 권한을 사용합니다. Kafka 보존 범위가 체크포인트보다 앞서면 누락된 기간을 복구하고 초기 조회 모델을 다시 대조한 뒤 스트림을 재개합니다.
+| 경로 | 데이터 |
+|---|---|
+| `silver/logistics/warehouse_lot_stock` | 마감 시점 거점·상품·LOT별 잔량과 LOT 기본정보 |
+| `silver/logistics/stock_lot_movements` | LOT별 증감량, 이동 ID, 거점, 사유, 원장 처리 시각 |
+| `gold/logistics/inventory_snapshot_daily` | 거점·상품별 마감 잔량과 재고 상태 |
+| `gold/logistics/stock_status_by_location` | 품절과 부족 상품 목록. 기본 임계값은 10개 |
+| `gold/logistics/inventory_movement_daily` | 거점·상품·사유별 증감량과 이동 건수 |
 
-검증할 때는 테스트 상품의 수량을 11 → 10 → 0으로 바꾸고 MongoDB와 관리자 화면에 품절 상태가 반영되는지 확인합니다. 같은 이동 배치를 재처리한 뒤 거점·LOT 합계, 상품 총량, 이동 ID와 Parquet 오프셋을 대조합니다. 기존 MariaDB 직접 조회와 MongoDB의 응답 시간은 같은 상품·거점과 페이지 크기로 비교합니다.
+## 실행
+
+1. 기존 Spark 4.1.4 환경의 Gateway에서 [.env.example](.env.example)을 바탕으로 비공개 환경 파일을 준비합니다. MinIO 권한은 Bronze 읽기와 Silver·Gold 쓰기, MariaDB 권한은 `stock_movements` 및 `stock_lot_movements` 읽기가 필요합니다. JDBC URL 형식은 `jdbc:mariadb://<host>:3306/<database>`입니다.
+2. S3 Sink가 대상 일자의 Kafka 레코드를 MinIO에 모두 적재했는지 확인합니다. 첫 실행은 Baseline 적재가 완료된 이후 날짜를 지정합니다.
+3. `LOT_ENV_FILE=/path/to/lot_batch.env bash spark/run_lot_inventory_batch.sh --date 2026-12-29`로 실행합니다. 날짜 생략 시 한국시간 전일이며 `--threshold`로 부족 임계값을 바꿀 수 있습니다.
+4. 다섯 출력을 모두 쓴 뒤 생성되는 `gold/logistics/_lot_inventory_batches/<날짜>.complete`와 재고·이동 표본을 확인합니다. 지연 적재나 쓰기 실패 후 같은 날짜를 실행하면 해당 날짜 파티션을 다시 씁니다. 재작성 중에는 완료 파일이 없으며 Gateway는 배치의 동시 실행을 막습니다.
+
+배치는 보관된 Bronze 파일을 읽어 날짜별 결과를 계산합니다. 로컬 검증은 Linux 또는 Hadoop 네이티브 라이브러리가 설치된 Windows에서 Java 17, PySpark 4.1.4, pytest, PyArrow로 `python -m pytest spark/tests`를 실행합니다.
