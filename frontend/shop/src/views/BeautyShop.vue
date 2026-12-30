@@ -879,10 +879,6 @@ watch(stockView,view=>{
             </dd></div>
             <div><dt>상품 합계</dt><dd><strong>{{money(qty * current.price)}}</strong></dd></div>
           </dl>
-          <div class="acFilters">
-            <button @click="askAbout(current)">상품 Q&A</button>
-            <button v-if="myStoreQuantity === 0" @click="show('매장 재고 찾기', current, '', '#nearby-stores')">가까운 재고 매장 보기</button>
-          </div>
           <div class="actions">
             <button
               :aria-pressed="likes.includes(current.id)"
