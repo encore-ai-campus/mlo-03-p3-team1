@@ -214,11 +214,11 @@ api (라우터) → schemas (검증) → services (업무 규칙·트랜잭션) 
 > 관리자 상품 등록 이벤트를 Kafka로 전달해 MongoDB에 저장합니다. 나머지 수집·가공은 구현 예정입니다.
 
 - **수집**:
-- **전달** (토픽 / 큐 구성):
+- **전달** (토픽 / 큐 구성): 토픽 이름과 생성 방법은 [Kafka 토픽 규칙](docs/kafka_topic_convention.md)을 따릅니다.
 
 | 토픽 | 생산자 | 소비자 | 설명 |
 | --- | --- | --- | --- |
-| `add_product` | 관리자 상품 등록 API | [MongoDB 저장 컨슈머](infra/consumer/README.md) | 상품 정보와 상품정보제공고시 |
+| `add_product` | 관리자 상품 등록 API | [MongoDB 저장 컨슈머](infra/consumer/README.md) | 상품 정보와 상품정보제공고시. 미사용으로 결정해 폐기 예정 |
 | `product_cdc` | Debezium MariaDB Source | [Debezium MongoDB Sink](infra/kafka_connect/README.md) | `products` 테이블의 변경 |
 
 - **정제 · 가공**:
