@@ -1,6 +1,6 @@
 # 출고 작업 Kafka 구성
 
-출고 작업(`shipments`)의 이벤트와 현재 상태를 Kafka로 보내 MongoDB와 MinIO Bronze에 저장한다. 이 폴더의 JSON은 예시이며, 운영 Kafka에는 승인을 받은 뒤 등록한다. 2026-12-30 현재 시뮬레이션용(`_sim`) 토픽과 Sink만 운영에 있다.
+출고 작업(`shipments`)의 이벤트와 현재 상태를 Kafka로 보내 MongoDB와 MinIO Bronze에 저장한다. 이 폴더의 JSON은 예시이며, 운영 Kafka에는 승인을 받은 뒤 등록한다. 2026-12-30에 실제용과 시뮬레이션용을 모두 운영에 등록했다. 전용 Source의 `database.server.id`는 `184055`다.
 
 ```text
 logistics_outbox → event_logistics_shipment_source ─→ event_logistics_shipment ─┬→ MongoDB Sink (이벤트)
@@ -81,4 +81,6 @@ echo 'shop|{"type":"execute-snapshot","data":{"data-collections":["umni.shipment
 | MinIO Bronze | 이전 시험 메시지를 포함한 61,434건이 Kafka 원본과 키·값까지 일치, 중복 없음 |
 | 다른 커넥터 11개 | 모두 `RUNNING` |
 
-이보다 큰 부하와 실제 토픽, 공용 Source 변경은 아직 확인하지 않았다.
+같은 날 실제 토픽을 연결했다. 커넥터 18개가 모두 `RUNNING`이고, 전용 Source와 공용 Source가 MariaDB binlog에 연결됐으며, 메시지가 있는 기존 Sink의 지연은 0이었다. 두 테이블이 비어 있어 옮길 행은 없었다.
+
+실제 출고 작업이 Kafka를 거쳐 저장되는지는 출고 작업 스위치를 켠 뒤 확인한다. 이보다 큰 부하는 확인하지 않았다.

@@ -144,8 +144,8 @@ kafka-topics.sh --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" --describe \
 
 | 토픽 | 원본·생산자 | 키 | 소비자 | 보관 | 상태 |
 |---|---|---|---|---|---|
-| `event_logistics_shipment` | 출고 작업 Outbox(`logistics_outbox`) | `shipment_id` (UTF-8 문자열) | MongoDB Sink, S3 Sink | 7일 | 설정 준비, 생성 예정 |
-| `cdc_logistics_shipment` | `shipments` (`claimed_by`, `claimed_until` 제외) | `shipment_id` | MongoDB Sink, S3 Sink | 7일 | 설정 준비, 생성 예정 |
+| `event_logistics_shipment` | 출고 작업 Outbox(`logistics_outbox`) | `shipment_id` (UTF-8 문자열) | MongoDB Sink, S3 Sink | 7일 | 운영 연결 완료, 출고 작업 스위치가 꺼져 있어 메시지 없음 |
+| `cdc_logistics_shipment` | `shipments` (`claimed_by`, `claimed_until` 제외) | `shipment_id` | MongoDB Sink, S3 Sink | 7일 | 운영 연결 완료, 출고 작업 스위치가 꺼져 있어 메시지 없음 |
 | `event_logistics_shipment_sim` | 출고 작업 시뮬레이터 | `shipment_id` (UTF-8 문자열) | 시뮬레이션용 MongoDB Sink, S3 Sink | 7일 | 운영 중, 정답 대조 완료 |
 | `cdc_logistics_shipment_sim` | 출고 작업 시뮬레이터 | `shipment_id` | 시뮬레이션용 MongoDB Sink, S3 Sink | 7일 | 운영 중, 정답 대조 완료 |
 | `event_shop_customer_behavior` | 사용자 FastAPI(8002), shop 고객 행동 | `session_id` (UTF-8 문자열) | 분석 consumer 후속, 독립 확인 그룹 `shop_behavior_verify` | 7일 | 생성·설정 확인 완료, producer 배포 진행, 고은빈 |
