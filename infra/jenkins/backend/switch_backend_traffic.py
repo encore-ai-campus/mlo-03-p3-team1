@@ -59,6 +59,8 @@ ACTIVE, STANDBY, DISABLED = "active", "backup", "disabled"
 RUNTIME_STATUS = {ACTIVE: "UP", STANDBY: "UP", DISABLED: "MAINT"}
 ADMIN_SOCKET = "/run/haproxy/admin.sock"
 LOCK_FILE = "/run/omni-backend-haproxy.lock"
+# A holder may wait 180 seconds for frontend before switching.
+LOCK_WAIT_SECONDS = 300
 # standby-off 직전의 활성 서버와 두 서버 버전. 재부팅하면 없어지고, 없으면 standby-restore 는 실패한다.
 STANDBY_RECORD = "/run/omni-backend-standby-{}.json"
 BACKUP_PREFIX = "haproxy.cfg.omni-backend-"
@@ -220,7 +222,7 @@ def run(*args):
 
 def acquire_lock():
     handle = open(LOCK_FILE, "a")
-    deadline = time.time() + 120
+    deadline = time.time() + LOCK_WAIT_SECONDS
     while True:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
