@@ -1,4 +1,4 @@
-"""Backfill missing search documents or consume product_cdc into the search index."""
+"""Backfill missing search documents or consume product CDC into the search index."""
 
 import argparse
 import json
@@ -18,6 +18,7 @@ from services.search.elasticsearch import es_request
 from services.search.repositories.product_search_document_repository import read_documents
 
 BATCH_SIZE = 200
+PRODUCT_CDC_TOPIC = "cdc_shop_product"
 
 
 def search_endpoint(send, index):
@@ -154,7 +155,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--all", action="store_true", help="Check all MariaDB products for missing ES documents")
     mode.add_argument("--product-id", type=int)
-    mode.add_argument("--follow", action="store_true", help="Continuously sync product_cdc changes")
+    mode.add_argument("--follow", action="store_true", help=f"Continuously sync {PRODUCT_CDC_TOPIC} changes")
     mode.add_argument("--rebuild", action="store_true", help="Build every product into a separate new index")
     parser.add_argument("--apply", action="store_true", help="Write documents to the configured Elasticsearch index")
     args = parser.parse_args()
@@ -184,10 +185,10 @@ def main():
             if not brokers:
                 raise ValueError("Set KAFKA_BOOTSTRAP_SERVERS.")
             consumer = KafkaConsumer(
-                "product_cdc", bootstrap_servers=brokers, group_id=f"product-search-sync-{index}",
+                PRODUCT_CDC_TOPIC, bootstrap_servers=brokers, group_id=f"product-search-sync-{index}",
                 auto_offset_reset="earliest", enable_auto_commit=False, max_poll_records=1,
             )
-            print(f"Syncing product_cdc to {index}", flush=True)
+            print(f"Syncing {PRODUCT_CDC_TOPIC} to {index}", flush=True)
             sync_changes(consumer, send, endpoint, engine)
         else:
             scanned, missing, written, sample = backfill(send, endpoint, engine, args.product_id, args.apply)

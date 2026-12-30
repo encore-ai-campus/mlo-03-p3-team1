@@ -34,8 +34,10 @@ def test_cdc_rebuilds_from_current_product_before_committing(monkeypatch):
     monkeypatch.setattr(sync, "read_documents", lambda _, ids: [current_document])
     message = SimpleNamespace(
         value=b'{"payload":{"op":"u","after":{"product_id":12,"product_name":"Old name"}}}',
-        topic="product_cdc", partition=0, offset=1,
+        topic=sync.PRODUCT_CDC_TOPIC, partition=0, offset=1,
     )
+
+    assert sync.PRODUCT_CDC_TOPIC == "cdc_shop_product"
 
     class Consumer:
         def __iter__(self):

@@ -194,13 +194,13 @@ GET /products_v1/_search
 
 `backend/`에서 `python -m scripts.sync_product_search --all`을 실행하면 MariaDB의 상품 ID와 `ELASTICSEARCH_PRODUCT_INDEX`의 문서 ID를 대조한다. `--product-id <상품ID>`로 한 건을 확인할 수 있다. 쓰기를 승인한 뒤 같은 명령에 `--apply`를 붙이면 원본 상품과 분류·공시 정보를 기존 검색 문서 형식으로 조합해 누락된 ID만 추가한다. Bulk의 `create` 작업을 사용하므로 동시에 같은 ID가 생성되면 기존 문서가 유지된다. 인덱스와 매핑은 기존 검색 설정을 사용한다.
 
-`python -m scripts.sync_product_search --follow --apply`는 Kafka `product_cdc`를 별도 소비자 그룹으로 읽는다. 상품 ID의 최신 MariaDB 데이터로 검색 문서를 만들고, 상품이 삭제됐으면 같은 ID의 문서를 삭제한다. Elasticsearch에 반영된 뒤 Kafka 오프셋을 커밋한다. 이 작업은 전용 워커에서 실행하며 같은 인덱스에 쓰는 기존 Logstash 작업이 있다면 전환 시점을 맞춘다. 초기에는 백필 후 CDC 워커를 시작하고, 지연 없이 상품이 반영되는지 등록·수정 테스트로 확인한다.
+`python -m scripts.sync_product_search --follow --apply`는 Kafka `cdc_shop_product`를 별도 소비자 그룹으로 읽는다. 상품 ID의 최신 MariaDB 데이터로 검색 문서를 만들고, 상품이 삭제됐으면 같은 ID의 문서를 삭제한다. Elasticsearch에 반영된 뒤 Kafka 오프셋을 커밋한다. 이 작업은 전용 워커에서 실행하며 같은 인덱스에 쓰는 기존 Logstash 작업이 있다면 전환 시점을 맞춘다. 초기에는 백필 후 CDC 워커를 시작하고, 지연 없이 상품이 반영되는지 등록·수정 테스트로 확인한다. 토픽 변경은 `/search/products`와 `/search/storefront/products` 경로·요청 형식·ES 인덱스 매핑을 바꾸지 않는다.
 
-상품 본문 변경은 `product_cdc`에서 반영한다. 분류 연결이나 공시만 변경됐을 때 즉시 재색인하려면 별도 변경 수집 경로가 필요하다. 리뷰와 찜 수는 판매 검색 결과를 조립할 때 MariaDB에서 조회한다.
+상품 본문 변경은 `cdc_shop_product`에서 반영한다. 분류 연결이나 공시만 변경됐을 때 즉시 재색인하려면 별도 변경 수집 경로가 필요하다. 리뷰와 찜 수는 판매 검색 결과를 조립할 때 MariaDB에서 조회한다.
 
 ### Logstash 전환
 
-Logstash를 사용하는 환경에서는 [상품 검색 파이프라인 예제](../infra/logstash/product_search.conf.example)를 사용한다. Kafka 입력은 `product_cdc`이며, MariaDB JDBC 조회로 상품·분류·공시를 합쳐 신규 매핑과 같은 검색 문서를 만든다. Kafka 이벤트에 들어 있는 과거 값은 문서 생성에 사용하지 않는다. MariaDB에 현재 상품이 있으면 `index`, 삭제 이벤트이고 상품이 없으면 `delete`를 실행한다. 변환·조회 실패 이벤트는 `PRODUCT_SEARCH_FAILED_EVENTS_PATH`에 보관한다.
+Logstash를 사용하는 환경에서는 [상품 검색 파이프라인 예제](../infra/logstash/product_search.conf.example)를 사용한다. Kafka 입력은 `cdc_shop_product`이며, MariaDB JDBC 조회로 상품·분류·공시를 합쳐 신규 매핑과 같은 검색 문서를 만든다. Kafka 이벤트에 들어 있는 과거 값은 문서 생성에 사용하지 않는다. MariaDB에 현재 상품이 있으면 `index`, 삭제 이벤트이고 상품이 없으면 `delete`를 실행한다. 변환·조회 실패 이벤트는 `PRODUCT_SEARCH_FAILED_EVENTS_PATH`에 보관한다.
 
 - MariaDB JDBC 드라이버 JAR 경로와 연결 정보는 `MARIADB_JDBC_DRIVER_PATH`, `MARIADB_JDBC_URL`, `MARIADB_JDBC_USER`, `MARIADB_JDBC_PASSWORD`로 설정한다. DB 계정에는 상품 검색 원본 테이블의 조회 권한을 부여한다.
 - Kafka 브로커와 별도 소비자 그룹은 `KAFKA_BOOTSTRAP_SERVERS`, `PRODUCT_SEARCH_KAFKA_GROUP_ID`로 설정한다. 운영 파이프라인에서는 이벤트 순서를 유지하도록 `pipeline.workers: 1`, `pipeline.ordered: true`를 설정한다. 오프셋 복구를 위해 Logstash의 영속 큐 사용 여부도 확인한다.
