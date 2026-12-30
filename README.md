@@ -256,7 +256,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 공통 (최초 진입) | `/` | `StoreFront`, `BeautyShop` | `GET /products`, `GET /auth/session` |
 | 공통 (헤더 로그아웃) | - | `BeautyShop` | `POST /auth/logout` |
 | 공통 (찜·장바구니 변경) | - | `BeautyShop` | 로그인 시 `POST /auth/preferences`, 비로그인 시 브라우저에 저장 |
-| 공통 (고객 행동 수집) | - | `BeautyShop` | 검색·카테고리·상세 표시, 장바구니 저장·주문 성공 후 `POST /auth/behavior`; 배너 ID·실제 이름과 유입 경로 기록. Kafka 발행은 후속 작업 |
+| 공통 (고객 행동 수집) | - | `BeautyShop` | 검색·카테고리·상세 표시, 장바구니 저장·주문 성공 후 `POST /auth/behavior`; 배너 ID·실제 이름·유입 경로 기록, Kafka ack 후 수집 성공 |
 | 홈 | `/` | `BeautyShop`, `StorePrompt` | 현재 관심 매장 확인·변경·가까운 매장 찾기 강조. 회원 확인은 `POST /auth/profile`, 비회원은 브라우저 저장. 확인 전 기본 매장은 고객 지역으로 기록하지 않음 |
 | 홈 기획전 배너·선정 상품 | `/?banner={배너 ID}` | `BeautyShop` | 배너 클릭 후 `POST /auth/behavior`; 실제 상품명·카테고리·재고로 자동 선정, `GET /products/stock`으로 재고 갱신. 별도 테마 메뉴·버튼 없음 |
 | 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 메인 상품 검색어 입력 시 `GET /search/storefront/products` |
@@ -346,7 +346,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | POST | `/auth/logout` | | 로그아웃, 쿠키 삭제 | - | `null` |
 | POST | `/auth/withdraw` | 🔒 | 회원탈퇴 | `password` | `null` |
 | POST | `/auth/preferences` | 🔒 | 이름·찜·장바구니·배송지·관심 매장·재입고 알림 저장 (매장 ID는 DB 매장 `ST-…`, 없는 매장은 400, 기본 매장은 빠져 있어도 관심 매장에 유지) | `name`, `cart`, `likes`, `favorites`, `alerts`, `addresses` | `revision` |
-| POST | `/auth/behavior` | | 회원·비회원 행동 수집 (8002, 통합 앱 8000에도 포함). `X-Omni-Request: 1` 필수 | `events`(1~20건): 이벤트·익명/세션 ID, UTC 시각, 유입 경로, 배너 ID·이름 또는 행동별 필드 | 202, `accepted_event_ids`, `stage: application_log`, `kafka_published: false`; 원본 DB·LOT 변경 없음 |
+| POST | `/auth/behavior` | | 회원·비회원 행동 수집 (8002, 통합 앱 8000에도 포함). `X-Omni-Request: 1` 필수 | `events`(1~20건): 이벤트·익명/세션 ID, UTC 시각, 유입 경로, 배너 ID·이름 또는 행동별 필드 | Kafka ack 후 202, `accepted_event_ids`, `stage: kafka`, `kafka_published: true`, `records`(topic/key/partition/offset); 장애 시 503, DB·LOT 변경 없음 |
 | POST | `/auth/profile` | 🔒 | 회원정보 수정 (`preferred_store_id`는 DB 매장 `ST-…`) | `name`, `age`, `gender`, `preferred_store_id` | 회원 정보 |
 | POST | `/auth/password` | 🔒 | 비밀번호 변경 후 전체 로그아웃 | `current`, `new_password`(영문·특수문자 포함 8~128자) | `null` |
 | POST | `/auth/checkout` | 🔒 | 장바구니 주문 (배송지 권역 물류센터 한 곳에서 출고, 보낼 센터가 없으면 409) | `address`, `amount`, `method` | 회원 정보 |

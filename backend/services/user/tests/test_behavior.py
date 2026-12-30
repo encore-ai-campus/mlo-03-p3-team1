@@ -13,6 +13,14 @@ PATH = "/api/v1/user/auth/behavior"
 HEADERS = {"X-Omni-Request": "1"}
 
 
+@pytest.fixture(autouse=True)
+def acknowledged_broker(monkeypatch):
+    def publish(events):
+        return [{"event_id": str(e.event_id), "topic": "event_shop_customer_behavior_sim" if e.data_source == "simulation" else "event_shop_customer_behavior",
+                 "key": str(e.session_id), "partition": 0, "offset": index} for index, e in enumerate(events)]
+    monkeypatch.setattr(behavior, "publish_events", publish)
+
+
 def event(**changes):
     return {"event_id": str(uuid4()), "event_time": datetime.now(timezone.utc).isoformat(),
             "anonymous_id": str(uuid4()), "session_id": str(uuid4()), "event_type": "PRODUCT_VIEWED",
@@ -20,12 +28,14 @@ def event(**changes):
 
 
 @pytest.mark.parametrize("app", [user_app, combined_app])
-def test_anonymous_collection_needs_no_database_and_is_not_kafka_ack(app, capsys):
+def test_anonymous_collection_returns_acknowledged_metadata(app, capsys):
     payload = event()
     response = TestClient(app).post(PATH, json={"events": [payload, payload]}, headers=HEADERS)
     assert response.status_code == 202
-    assert response.json()["data"] == {"accepted_event_ids": [payload["event_id"]],
-        "stage": "application_log", "kafka_published": False}
+    data = response.json()["data"]
+    assert data["accepted_event_ids"] == [payload["event_id"]]
+    assert data["stage"] == "kafka" and data["kafka_published"] is True
+    assert data["records"][0]["key"] == payload["session_id"]
     record = json.loads(capsys.readouterr().out)
     assert record["event"]["event_id"] == payload["event_id"]
     assert record["kind"] == "customer_behavior"
@@ -63,13 +73,13 @@ def test_banner_identity_and_organic_category(capsys):
     assert "banner_id" not in logs[1]
 
 
-def test_log_failure_is_not_accepted(monkeypatch):
+def test_diagnostic_log_failure_does_not_revoke_broker_ack(monkeypatch):
     def unavailable(events):
         raise OSError("disk unavailable")
     monkeypatch.setattr(behavior, "write_events", unavailable)
     response = TestClient(user_app).post(PATH, json={"events": [event()]}, headers=HEADERS)
-    assert response.status_code == 503
-    assert response.json()["error"]["code"] == "BEHAVIOR_LOG_UNAVAILABLE"
+    assert response.status_code == 202
+    assert response.json()["data"]["kafka_published"] is True
 
 
 def test_request_marker_and_batch_limit():
