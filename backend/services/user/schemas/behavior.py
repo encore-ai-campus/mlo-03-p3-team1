@@ -6,8 +6,13 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 PositiveId = Annotated[int, Field(strict=True, gt=0, le=9007199254740991)]
-BANNERS = {"moisture_care": "깊은 수분감", "lip_makeup": "맑은 립 컬러",
-           "holiday_gifts": "명절 선물 고르기", "heatwave_care": "폭염 대비 뷰티", "sns_beauty": "SNS 뷰티 아이템"}
+BANNER_NAMES = {
+    "moisture_care": ("깊은 수분감",),
+    "lip_makeup": ("맑은 립 컬러",),
+    "holiday_gifts": ("설날", "명절 선물 고르기"),  # Keep accepting events from previously deployed Shop bundles.
+    "heatwave_care": ("폭염 대비 뷰티",),
+    "sns_beauty": ("SNS 뷰티 아이템",),
+}
 
 
 class PurchasedItem(BaseModel):
@@ -74,7 +79,7 @@ class BehaviorEvent(BaseModel):
             expected = expected | {"category_id"}
         if present != expected:
             raise ValueError("invalid action fields")
-        if self.banner_name != BANNERS.get(self.banner_id):
+        if self.banner_name not in BANNER_NAMES.get(self.banner_id, (None,)):
             raise ValueError("banner id and name must match")
         if self.event_type == "BANNER_CLICKED" and (not self.banner_id or self.entry_source != "banner"):
             raise ValueError("banner click needs banner identity")
