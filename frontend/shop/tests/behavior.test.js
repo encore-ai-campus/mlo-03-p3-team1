@@ -27,6 +27,7 @@ test('배너 추천은 실제 카탈로그에서 관련 상품만 고르고 품�
   ]
   assert.equal(findBanner('heatwave_care'), undefined)
   assert.equal(findBanner('holiday_gifts').name, '설날')
+  assert.deepEqual(shopBanners.map(banner => banner.id), ['holiday_gifts', 'sns_beauty', 'moisture_care', 'lip_makeup'])
   assert.deepEqual(selectBannerProducts(rows, 'missing'), [])
   assert.equal(shopBanners.length, new Set(shopBanners.map(b => b.id)).size)
   assert.deepEqual(selectBannerProducts([{ id: 8, name: '선스틱 (+립밤미니)', stock: 2 }], 'lip_makeup'), [])

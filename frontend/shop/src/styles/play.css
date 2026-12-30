@@ -6,6 +6,10 @@
 .shop .recent svg{width:14px}
 .shop .pink{background-image:url('/shop/pink.png');background-color:#ffe6e2}
 .shop .pink .heroText{color:#381c23}
+.shop .seollal{background-image:linear-gradient(90deg,#f8f0e2e8 0%,#f8f0e2aa 34%,transparent 70%),url('/shop/seollal-banner.png');background-color:#f8f0e2}
+.shop .seollal .heroText{color:#1b5142}
+.shop .sns{background-image:linear-gradient(90deg,#d9f7f9e8 0%,#d9f7f9aa 34%,transparent 70%),url('/shop/sns-beauty-banner.png');background-color:#d9f7f9}
+.shop .sns .heroText{color:#064c52}
 .shop .kicker{letter-spacing:-.03em}
 .shop .pink .kicker{color:#b43555}
 .shop .hero i{font-style:normal}
