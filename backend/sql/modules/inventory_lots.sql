@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS inventory_lots (
     received_on DATE NULL,
     manufactured_on DATE NULL,
     expires_on DATE NULL,
-    date_status ENUM('UNKNOWN', 'VERIFIED') NOT NULL,
+    date_status ENUM('UNKNOWN', 'GENERATED', 'VERIFIED') NOT NULL,
     receipt_unit_cost DECIMAL(13,2) NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (lot_id),
@@ -26,7 +26,9 @@ CREATE TABLE IF NOT EXISTS inventory_lots (
     ),
     CONSTRAINT ck_inventory_lots_verified CHECK (
         date_status = 'UNKNOWN' OR
-        (supplier_lot_code IS NOT NULL AND received_on IS NOT NULL AND expires_on IS NOT NULL)
+        (date_status = 'GENERATED' AND received_on IS NOT NULL) OR
+        (date_status = 'VERIFIED' AND supplier_lot_code IS NOT NULL
+         AND received_on IS NOT NULL AND expires_on IS NOT NULL)
     ),
     CONSTRAINT ck_inventory_lots_unit_cost CHECK (
         receipt_unit_cost IS NULL OR receipt_unit_cost >= 0
