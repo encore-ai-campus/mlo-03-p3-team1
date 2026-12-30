@@ -5,7 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 
 from common.core.exceptions import ConflictException, InvalidRequestException
 from common.stock.ledger import (
@@ -88,6 +88,54 @@ def test_change_stock_rejects_unknown_reason_and_ignores_zero(db):
 def test_sql_reasons_match_code():
     sql = SQL.read_text(encoding="utf8")
     assert tuple(re.search(r"reason IN \(([^)]*)\)", sql).group(1).replace("'", "").split(", ")) == REASONS
+
+
+@pytest.fixture
+def lot_ledger_db(db):
+    @event.listens_for(db, "before_cursor_execute", retval=True)
+    def sqlite_locks(_conn, _cursor, statement, parameters, _context, _many):
+        return statement.replace(" FOR UPDATE", ""), parameters
+
+    with db.begin() as conn:
+        for sql in (
+            "ALTER TABLE stock_movements ADD COLUMN transfer_id TEXT",
+            """CREATE TABLE inventory_lots (lot_id INTEGER PRIMARY KEY, product_id,
+               lot_code, received_on, date_status)""",
+            """CREATE TABLE warehouse_lot_stock (warehouse_id, product_id, lot_id, quantity,
+               PRIMARY KEY(warehouse_id, product_id, lot_id))""",
+            """CREATE TABLE stock_lot_movements (movement_id, product_id, lot_id, quantity,
+               PRIMARY KEY(movement_id, lot_id))""",
+            "INSERT INTO warehouse_lot_stock VALUES ('DC-1',1,10,3),('DC-1',1,11,3),('ST-1',1,11,4)",
+        ):
+            conn.execute(text(sql))
+    return db
+
+
+def test_order_and_return_keep_the_original_lot_and_retry_safely(lot_ledger_db):
+    with lot_ledger_db.begin() as conn:
+        change_stock(conn, [("DC-1", 1, -4)], "주문 출고", 7)
+        restore_order(conn, 7, "반품 복구")
+        restore_order(conn, 7, "반품 복구")
+        assert conn.execute(text("SELECT quantity FROM warehouse_lot_stock WHERE warehouse_id='DC-1' "
+                                 "ORDER BY lot_id")).scalars().all() == [3, 3]
+        assert conn.execute(text("SELECT lot_id, quantity FROM stock_lot_movements "
+                                 "ORDER BY movement_id, lot_id")).all() == [(10, -3), (11, -1), (10, 3), (11, 1)]
+
+
+def test_legacy_transfer_keeps_lots_and_has_one_transfer_id(lot_ledger_db):
+    with lot_ledger_db.begin() as conn:
+        change_stock(conn, [("DC-1", 1, -4), ("ST-2", 1, 4)], "이동")
+        transfer = conn.execute(text("SELECT DISTINCT transfer_id FROM stock_movements")).scalar_one()
+        assert transfer
+        assert conn.execute(text("SELECT lot_id,quantity FROM warehouse_lot_stock WHERE warehouse_id='ST-2' "
+                                 "ORDER BY lot_id")).all() == [(10, 3), (11, 1)]
+
+
+def test_lot_discrepancy_rolls_back_aggregate(lot_ledger_db):
+    before = state(lot_ledger_db)
+    with pytest.raises(ConflictException), lot_ledger_db.begin() as conn:
+        change_stock(conn, [("DC-1", 2, -1)], "조정")
+    assert state(lot_ledger_db) == before
 
 
 def sites():

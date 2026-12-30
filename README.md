@@ -191,6 +191,7 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 │       ├── src/                # game, warehouse, center, wms, mock, ui (테스트 포함)
 │       └── public/kit/         # 3D 모델(GLB)
 ├── pipeline/                   # 데이터 수집부터 가공까지 자동화 코드
+├── spark/                      # LOT 재고 스트리밍·초기 적재·일별 스냅샷
 ├── infra/                      # 서비스 실행과 배포에 필요한 인프라 설정
 ├── metadata/                   # 데이터 출처, 구조, 항목별 의미
 ├── docs/                       # 아키텍처 이미지, Git 컨벤션, 에이전트 규칙
@@ -287,7 +288,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | --- | --- | --- | --- |
 | 로그인 | `/admin/login` | `LoginPage`, `LoginForm` (작업 중 만료되면 화면을 가리고 `LoginDialog`) | `POST /auth/login` |
 | 관리자 공통 | `/admin/*` | `AdminLayout` (로그인하지 않으면 `/admin/login`으로 이동, 탭으로 돌아올 때와 저장 직전에 계정 재확인, 확인하지 못하면 `VerifyDialog`) | `GET /auth/session`, `POST /auth/logout` |
-| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(전국 3D·2D 보기, 휠 확대·축소로 거점 상세 진입·복귀, 거점 상태 비율·적재율 도넛), `InventoryFilter`, `FacilityDialog`(오프라인 매장 상세의 상품별 우선순위 아래에 3D 매장 시뮬레이션 표시) | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock` |
+| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(전국 3D·2D 보기, 휠 확대·축소로 거점 상세 진입·복귀, 거점 상태 비율·적재율 도넛), `InventoryFilter`, `FacilityDialog`(오프라인 매장 3D 시뮬레이션), `IntegratedStock`(LOT 품절·부족 및 가까운 보유 매장 조회) | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `GET /inventory/integrated-stock/warehouses/{warehouse_id}`, `GET /inventory/integrated-stock/products/{product_id}` |
 | 입출고 내역 | `/admin/network/movements` | `NetworkPage`, `InventoryMovements` | `GET /inventory/movements`로 실이력과 신규 이동 ID 조회 |
 | 재고 현황·관리 | `/admin/network/stock` | `NetworkPage`, `FacilityDialog`, `StockOperation` | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `POST /inventory/lot-operations` |
 | 주문 관리 | `/admin/orders` | `OrdersPage` | `GET /orders`, `POST /orders/{order_id}/stage`, `POST /orders/{order_id}/claim` |
@@ -420,6 +421,8 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |
 | POST | `/lot-operations` | 관리자 LOT 입고·출고·이동. 입출고는 중앙 물류센터만 가능, 중복 요청 방지와 LOT 이력 반환 | `request_id`, `action`, `warehouse_id`, `to_warehouse_id`(이동), `product_id`, `quantity` |
+| GET | `/integrated-stock/warehouses/{warehouse_id}` | MongoDB 통합 LOT 재고 · 상품별 수량, 상태, 집계 시각과 페이지 정보 | `warehouse_id`, 선택 `q`, `status`, `threshold`, `limit`, `offset` |
+| GET | `/integrated-stock/products/{product_id}` | MongoDB 상품별 전체 수량, 거점별 수량·상태, 가까운 보유 매장 | `product_id`, 선택 `warehouse_id`, `threshold` |
 | POST | `/receipts` | 물류센터 입고 (매장·허브 400, 없는 거점 404) | `warehouse_id`, `items`(`product_id`, `quantity` 1~1,000,000) |
 | POST | `/adjustments` | 거점 재고 조정, 증감 수량 (0 미만이 되면 409, 전체 롤백) | `warehouse_id`, `items`(`product_id`, `quantity` ±) |
 | POST | `/transfers` | 물류센터 → 다른 거점 이동 (상품 총재고 유지, 재고 부족 409) | `from_warehouse_id`, `to_warehouse_id`, `items` |

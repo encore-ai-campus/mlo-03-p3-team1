@@ -8,12 +8,14 @@ from sqlalchemy import Engine
 from common.database.dependencies import get_db_engine
 from common.response import ApiResponse, ok
 
+from .integrated_stock import router as integrated_stock_router
 from ..schemas.inventory import (AdjustmentRequest, LotOperationRequest, LotOperationResult, Movement, ReceiptRequest, StockChangeResult,
                                         TransferRequest)
 from ..services.inventory_service import AdminInventoryService
 from ..services.lot_operations_service import LotOperationsService
 
 router = APIRouter()
+router.include_router(integrated_stock_router)
 
 
 def get_inventory_service(engine: Annotated[Engine, Depends(get_db_engine)]) -> AdminInventoryService:

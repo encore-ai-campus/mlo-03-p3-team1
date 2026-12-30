@@ -1,0 +1,5 @@
+kafka-python>=2.2,<3
+minio>=7.2,<8
+pyarrow>=18,<24
+pymongo>=4.8,<5
+PyMySQL>=1.1,<2

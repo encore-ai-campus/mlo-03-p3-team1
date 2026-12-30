@@ -1,9 +1,11 @@
 # 재고 관련 SQL을 SQLAlchemy text()로 작성하고 전달받은 연결에서 실행합니다.
 from collections import Counter, defaultdict
+from uuid import uuid4
 
 from sqlalchemy import bindparam, text
 
 from ..core.exceptions import ConflictException, InvalidRequestException
+from .lot_ledger import apply_stock_lots, lot_tables_ready
 
 # 원장은 거점 재고(warehouse_stock)이고, 상품 총재고(product_stock)는 상품별 거점 재고 합계와 항상 같다.
 REASONS = ("입고", "주문 출고", "취소 복구", "반품 복구", "이동", "조정", "출고")
@@ -119,10 +121,14 @@ def change_stock(connection, changes, reason, order_id=None, *, operation_id=Non
     if not deltas:
         return
 
+    synchronize_lots = operation_id is None and lot_tables_ready(connection)
     totals = Counter()
     for (product_id, _), qty in deltas.items():
         totals[product_id] += qty
     for product_id, qty in sorted(totals.items()):
+        if synchronize_lots and not qty:
+            connection.execute(text("SELECT quantity FROM product_stock WHERE product_id=:pid FOR UPDATE"),
+                               {"pid": product_id}).scalar_one()
         if qty and not _apply(connection, "product_stock", "product_id=:pid", {"pid": product_id}, qty):
             if qty > 0:
                 raise InvalidRequestException(f"없는 상품입니다: {product_id}")
@@ -141,18 +147,21 @@ def change_stock(connection, changes, reason, order_id=None, *, operation_id=Non
             INSERT INTO warehouse_stock (warehouse_id, product_id, quantity) VALUES (:wid, :pid, :qty)
         """), {**keys, "qty": qty})
 
-    if operation_id is not None:
+    if operation_id is not None or synchronize_lots:
         statement = text("""
             INSERT INTO stock_movements (warehouse_id, product_id, quantity, reason, order_id, transfer_id)
             VALUES (:wid, :pid, :qty, :reason, :oid, :transfer)
         """)
         movement_ids = {}
+        transfer_id = (operation_id or uuid4().hex) if reason == "이동" else None
         for (pid, wid), qty in deltas.items():
             result = connection.execute(statement, {
                 "wid": wid, "pid": pid, "qty": qty, "reason": reason, "oid": order_id,
-                "transfer": operation_id if reason == "이동" else None,
+                "transfer": transfer_id,
             })
             movement_ids[(wid, pid)] = result.lastrowid
+        if synchronize_lots:
+            apply_stock_lots(connection, deltas, reason, order_id, movement_ids)
         return movement_ids
 
     connection.execute(text("""

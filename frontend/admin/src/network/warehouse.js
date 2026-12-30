@@ -7,6 +7,9 @@ const base = '/api/v1/admin/warehouses'
 
 export const request = (path, signal) => adminRequest(base + path, undefined, signal)
 export const manageLotStock = body => adminRequest('/api/v1/admin/inventory/lot-operations', body)
+export const integratedStock = (path, params, signal) => adminRequest(
+  `/api/v1/admin/inventory/integrated-stock/${path}?${new URLSearchParams(params)}`, undefined, signal,
+)
 
 export const areaOf = p => p?.area ? regions[p.area - 1] : regionOf(p?.id)
 

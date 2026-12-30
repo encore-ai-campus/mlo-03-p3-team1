@@ -2,24 +2,13 @@
 
 from common.core.exceptions import ConflictException, InvalidRequestException, NotFoundException
 from common.stock.ledger import CENTERS, change_stock
+from common.stock.lot_ledger import allocate_outbound, apply_lots, create_unknown_lot, lock_lots
 
 from ..repositories import inventory_history_repository as history
 from ..repositories import lot_operations_repository as lots
 
 STOCK_FACILITIES = (*CENTERS, "오프라인 매장")
 REASONS = {"receipt": "입고", "issue": "출고", "transfer": "이동"}
-
-
-def allocate_outbound(available, quantity):
-    result = {}
-    for lot_id, stock in available.items():
-        used = min(stock, quantity)
-        if used:
-            result[lot_id] = -used
-            quantity -= used
-        if quantity == 0:
-            return result
-    raise ConflictException("출고 또는 이동할 LOT 재고가 부족합니다.")
 
 
 class LotOperationsService:
@@ -54,12 +43,12 @@ class LotOperationsService:
         holdings = {}
         for site in sites:
             total = lots.lock_stock(conn, site, pid)
-            holdings[site] = dict(lots.lock_lots(conn, site, pid))
+            holdings[site] = lock_lots(conn, site, pid)
             if sum(holdings[site].values()) != total:
                 raise ConflictException(f"{site}의 상품 재고와 LOT 합계가 일치하지 않습니다.")
 
         if data.action == "receipt":
-            allocation = {lots.receive_lot(conn, pid, request_id): data.quantity}
+            allocation = {create_unknown_lot(conn, pid, f"ADMIN-{request_id}"): data.quantity}
         else:
             allocation = allocate_outbound(holdings[source], data.quantity)
         quantities = {source: allocation}
@@ -72,7 +61,7 @@ class LotOperationsService:
         result = []
         for site, _, delta in changes:
             movement_id = movement_ids[(site, pid)]
-            lots.apply_lots(conn, site, pid, movement_id, quantities[site], holdings[site])
+            apply_lots(conn, site, pid, movement_id, quantities[site], holdings[site])
             result.append({"warehouse_id": site, "product_id": pid, "quantity": delta,
                            "stock": sum(holdings[site].values()) + delta,
                            "movement_id": movement_id, "lots": quantities[site]})
