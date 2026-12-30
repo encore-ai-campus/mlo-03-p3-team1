@@ -1,25 +1,14 @@
 """Update the aggregate and LOT ledgers in one administrator transaction."""
 
 from common.core.exceptions import ConflictException, InvalidRequestException, NotFoundException
+from common.stock import lots
 from common.stock.ledger import CENTERS, change_stock
 
 from ..repositories import inventory_history_repository as history
-from ..repositories import lot_operations_repository as lots
+from ..repositories import lot_operations_repository as operations
 
 STOCK_FACILITIES = (*CENTERS, "오프라인 매장")
 REASONS = {"receipt": "입고", "issue": "출고", "transfer": "이동"}
-
-
-def allocate_outbound(available, quantity):
-    result = {}
-    for lot_id, stock in available.items():
-        used = min(stock, quantity)
-        if used:
-            result[lot_id] = -used
-            quantity -= used
-        if quantity == 0:
-            return result
-    raise ConflictException("출고 또는 이동할 LOT 재고가 부족합니다.")
 
 
 class LotOperationsService:
@@ -30,11 +19,11 @@ class LotOperationsService:
         request_id = data.request_id.hex
         payload = data.model_dump(mode="json", exclude={"request_id"})
         with self.engine.begin() as conn:
-            saved = lots.claim_operation(conn, request_id, payload)
+            saved = operations.claim_operation(conn, request_id, payload)
             if saved is not None:
                 return saved
             result = self._change(conn, data, request_id)
-            lots.complete_operation(conn, request_id, result)
+            operations.complete_operation(conn, request_id, result)
             return result
 
     @staticmethod
@@ -59,9 +48,9 @@ class LotOperationsService:
                 raise ConflictException(f"{site}의 상품 재고와 LOT 합계가 일치하지 않습니다.")
 
         if data.action == "receipt":
-            allocation = {lots.receive_lot(conn, pid, request_id): data.quantity}
+            allocation = {lots.create_unknown_lot(conn, pid, f"ADMIN-{request_id}"): data.quantity}
         else:
-            allocation = allocate_outbound(holdings[source], data.quantity)
+            allocation = lots.allocate_outbound(holdings[source], data.quantity)
         quantities = {source: allocation}
         if target:
             quantities[target] = {lot_id: -delta for lot_id, delta in allocation.items()}
