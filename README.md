@@ -257,13 +257,13 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 공통 (헤더 로그아웃) | - | `BeautyShop` | `POST /auth/logout` |
 | 공통 (찜·장바구니 변경) | - | `BeautyShop` | 로그인 시 `POST /auth/preferences`, 비로그인 시 브라우저에 저장 |
 | 공통 (고객 행동 수집) | - | `BeautyShop` | 검색·카테고리·상세 표시, 장바구니 저장·주문 성공 후 `POST /auth/behavior`; 배너 ID·실제 이름·유입 경로 기록, Kafka ack 후 수집 성공 |
-| 홈 | `/` | `BeautyShop` | 헤더 오른쪽 `엄니도영 매장` hover 메뉴에서 현재 관심 매장을 표시하고 매장명을 누르면 해당 매장의 지도·주소로 이동. 홈 본문에는 별도 매장 선택 영역을 두지 않음 |
+| 홈 | `/` | `BeautyShop` | 헤더 오른쪽 `엄니도영 매장` hover 메뉴에서 현재 등록된 관심 매장을 표시하며, 헤더 클릭은 해당 매장 지도·주소로 이동. 매장 미등록이면 임의 지점을 기본 관심 매장으로 지정하지 않고 매장 찾기를 엶 |
 | 홈 기획전 배너·선정 상품 | `/?banner={배너 ID}` | `BeautyShop` | 배너 전체 클릭 또는 `지금 보러가기`; 설날 배너 제목은 `설날을 더 특별하게`·`설날 필수 아이템`. 설날 설빔·수분·립·SNS 기획전 상품은 실제 상품명·카테고리·재고로 자동 선정, `GET /products/stock`으로 재고 갱신. 배너 클릭 후 `POST /auth/behavior` |
 | 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 메인 상품 검색어 입력 시 `GET /search/storefront/products` |
 | 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products`로 카탈로그를 조회하고 `GET /products/{pid}/stats`의 `detail_image_urls`와 `disclosure`로 상세 이미지와 등록된 고시를 표시한다. 주문하기 hover·클릭 메뉴에서 단독 주문 또는 장바구니 추가를 선택한다. 리뷰·공개 Q&A는 각각 `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`로, 매장 재고는 `GET /store-stock/stores/{store_code}`로 조회한다. 고시·리뷰·공개 Q&A 목록 위 안내 문구와 예시 질문의 제목 접두어·작성자 표시는 생략한다. 리뷰 작성 권한은 주문 내역과 `GET /auth/session`으로 확인한다. |
 | 브랜드관, 최근 본 상품 | `/?page={화면명}` | `BeautyShop` | 공통 API만 사용 |
 | 랭킹, 신상품, 세일, 뷰티 추천 | - | `BeautyShop` | 임시 비활성화 (`catalog.js`의 `pausedMenus`) |
-| 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop`, `StoreLocationMap` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products`. OpenStreetMap 기반 단일 지도에 매장·허용된 GPS 위치 핀을 표시하고 핀 선택 시 이름·주소를 팝업으로 표시. 가까운 매장 행에서 지도 위치 확인 또는 관심 매장 등록 |
+| 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop`, `StoreLocationMap` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products`. OpenStreetMap 기반 단일 지도에 매장·허용된 GPS 위치 핀을 표시하고 핀 선택 시 이름·주소를 팝업으로 표시. 가까운 매장 세 행에서 지도 위치 확인 또는 관심 매장 등록 |
 | 장바구니 | `/?page=장바구니` | `BeautyShop` | `GET /products/stock`, 로그인 후 수량 변경 시 `POST /auth/preferences` |
 | 주문서 | `/?page=주문서` | `BeautyShop` | `GET /products/stock`, `GET /auth/delivery-addresses`로 최근 본인 주문 배송지 사용하기, 저장된 배송지 선택·추가와 다음에도 사용하기는 `POST /auth/preferences`; 최근·저장 배송지 선택 문구를 통일하고 새 배송지 입력·미입력 사유 안내를 표시. 장바구니 주문 `POST /auth/checkout`, 바로 구매 `POST /auth/direct-checkout` |
 | 주문 완료 | `/?page=주문 완료` | `BeautyShop` | 공통 API만 사용 |

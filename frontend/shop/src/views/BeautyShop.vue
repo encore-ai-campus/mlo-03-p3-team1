@@ -43,6 +43,7 @@ function saved(key, fallback) {
     const value = JSON.parse(localStorage.getItem('omni:products:' + key))
     // 매장 목록을 받기 전이라 형식만 보고, 없는 매장은 목록을 받은 뒤 바로잡는다.
     if (key === 'store' && typeof value === 'string' && /^ST-[A-Za-z0-9]{1,29}$/.test(value)) state.value = value
+    if (key === 'storeConfirmed' && typeof value === 'boolean') state.value = value
     if (key === 'cart' && validItems(value)) state.value = value
     if (Array.isArray(value)) {
       if (key === 'likes' || key === 'recent') state.value = value.filter(validId)
@@ -77,8 +78,12 @@ async function saveReview(review) {
   return true
 }
 const store = saved('store', '')
+const storeConfirmed = saved('storeConfirmed', false)
 const confirmedStore = ref('')
-const preferredStore = computed(() => branches.find(branch => branch.i === (account.value.preferred_store_id || store.value)) || null)
+const preferredStore = computed(() => {
+  const id = account.value.preferred_store_id || (storeConfirmed.value ? store.value : '')
+  return branches.find(branch => branch.i === id) || null
+})
 const storeMenuOpen = ref(false)
 const mapFocusRequest = ref(0)
 function openPreferredStore() {
@@ -86,6 +91,11 @@ function openPreferredStore() {
   if (!id) return
   show('매장 재고 찾기', current.value, id, '#store-location-map')
   storeMenuOpen.value = false
+}
+function openStorePage() {
+  storeMenuOpen.value = false
+  if (preferredStore.value?.i) openPreferredStore()
+  else show('매장 재고 찾기')
 }
 async function confirmStore(id) {
   const selected = branches.find(branch => branch.i === id)
@@ -100,6 +110,7 @@ async function confirmStore(id) {
     catch { return toast('매장을 저장하지 못했어요. 브라우저 저장 설정을 확인해 주세요.') }
   }
   store.value = confirmedStore.value = id
+  storeConfirmed.value = true
   behavior?.setRegion(selected.region_id, 'confirmed_store')
   toast('관심 매장을 확인했어요.')
 }
@@ -131,9 +142,14 @@ const nearbyHeading = ref()
 watch(()=>account.value.preferred_store_id,id=>{if(stores[id])store.value=id})
 // 선택 매장이 없거나 DB에 없는 매장이면 기본 관심 매장, 그다음 첫 매장으로 바꾼다.
 watch(storesReady, ready => {
-  if (!ready || stores[store.value]) return
+  if (!ready) return
   const preferred = account.value.preferred_store_id
-  store.value = stores[preferred] ? preferred : branches[0]?.i ?? ''
+  if (stores[preferred]) {
+    store.value = preferred
+  } else if (!storeConfirmed.value || !stores[store.value]) {
+    store.value = ''
+    storeConfirmed.value = false
+  }
 }, {immediate:true})
 if (!storesReady.value) loadStores().catch(() => toast('매장 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'))
 const menuOpen=ref(false)
@@ -796,7 +812,7 @@ watch(stockView,view=>{
         <button @click="go('주문/배송 조회')">주문배송</button>
         <button @click="go('고객센터')">고객센터</button>
         <div class="storeHover" @mouseenter="storeMenuOpen=true" @mouseleave="storeMenuOpen=false" @focusin="storeMenuOpen=true" @focusout="e=>{if(!e.currentTarget.contains(e.relatedTarget))storeMenuOpen=false}" @keydown.esc="storeMenuOpen=false">
-          <button type="button" :aria-expanded="storeMenuOpen" @click="storeMenuOpen=!storeMenuOpen">엄니도영 매장</button>
+          <button type="button" :aria-expanded="storeMenuOpen" @click="openStorePage">엄니도영 매장</button>
           <div v-if="storeMenuOpen" class="storeHoverPanel">
             <p v-if="preferredStore">관심 매장은 <button type="button" class="storeHoverName" @click="openPreferredStore">{{ preferredStore.name }}</button> 입니다.</p>
             <p v-else>관심 매장을 아직 등록하지 않았어요.</p>
@@ -1224,8 +1240,8 @@ watch(stockView,view=>{
                     <small>{{ formatDistance.format(b.distance) }} km<span v-if="b.stock !== null"> · 재고 {{ b.stock }}개</span></small>
                   </div>
                   <div class="nearbyActions">
-                    <button v-if="b.i" type="button" class="acBtn" @click="showNearbyStore(b)">매장 위치 확인</button>
-                    <button v-if="b.i" type="button" class="acBtn registerStore" :disabled="busy" @click="confirmStore(b.i)">관심 매장으로 등록</button>
+                    <button v-if="b.code" type="button" class="acBtn" @click="showNearbyStore(b)">매장 위치 확인</button>
+                    <button v-if="b.code" type="button" class="acBtn registerStore" :disabled="busy" @click="confirmStore(b.code)">관심매장으로 등록</button>
                   </div>
                 </li>
               </ul>

@@ -241,6 +241,15 @@ test('쇼핑몰은 주문·취소·장바구니 열기 때 최신 재고를 다�
   assert.match(source, /const stockLimit=p=>buyLimit\(Number\.isInteger\(stocks\.value\[p\.id\]\)/)
 })
 
+test('근처 매장 동작은 매장 코드로 연결하고 등록 전 임의 매장을 관심 매장으로 보이지 않는다', () => {
+  const source = readFileSync(new URL('../src/views/BeautyShop.vue', import.meta.url), 'utf8')
+  assert.match(source, /v-if="b\.code" type="button" class="acBtn" @click="showNearbyStore\(b\)">매장 위치 확인/)
+  assert.match(source, /v-if="b\.code" type="button" class="acBtn registerStore"[^>]*@click="confirmStore\(b\.code\)">관심매장으로 등록/)
+  assert.match(source, /const storeConfirmed = saved\('storeConfirmed', false\)/)
+  assert.doesNotMatch(source, /branches\[0\]\?\.i/)
+  assert.match(source, /@click="openStorePage">엄니도영 매장/)
+})
+
 test('답변 시각은 UTC DB 값을 한국 날짜로 표시한다', () => {
   assert.equal(koreaDay('2026-12-21T16:30:00'), '2026.12.22')
   assert.equal(koreaDay('2026-12-21T01:00:00Z'), '2026.12.21')
