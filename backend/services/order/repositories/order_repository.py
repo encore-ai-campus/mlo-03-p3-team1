@@ -2,7 +2,7 @@
 # 주문 단계는 0 접수, 1 준비, 2 배송, 3 완료이며 앞으로만 진행합니다.
 from sqlalchemy import text
 
-from common.order_progress import CLAIM_EXISTS, FINAL_STAGE, NO_CLAIM
+from common.order_progress import CLAIM_EXISTS, FINAL_STAGE, NO_CLAIM, SHIPMENT_EXISTS
 from common.stock import ledger
 
 
@@ -36,7 +36,7 @@ def find_orders(connection, stage=None, limit=50, offset=0, claim_status=None):
 
 def find_order_state(connection, order_id):
     return connection.execute(text(f"""
-        SELECT o.stage, {CLAIM_EXISTS} AS claimed FROM orders o
+        SELECT o.stage, {CLAIM_EXISTS} AS claimed, {SHIPMENT_EXISTS} AS has_shipment FROM orders o
         WHERE o.order_id=:oid FOR UPDATE
     """), {"oid": order_id}).mappings().first()
 

@@ -361,7 +361,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | POST | `/auth/password` | 🔒 | 비밀번호 변경 후 전체 로그아웃 | `current`, `new_password`(영문·특수문자 포함 8~128자) | `null` |
 | POST | `/auth/checkout` | 🔒 | 장바구니 주문 (배송지 우편번호 거리순으로 재고가 있는 물류센터 한 곳에서 출고, 없으면 409) | `address`, `amount`, `method` | 회원 정보 |
 | POST | `/auth/direct-checkout` | 🔒 | 상품 바로 주문 (출고 규칙은 장바구니 주문과 같음) | `direct`(`id`, `quantity`), `address`, `amount`, `method` | 회원 정보 |
-| POST | `/auth/claim` | 🔒 | 주문 취소·반품·교환 신청 | `order`, `action` | 회원 정보 |
+| POST | `/auth/claim` | 🔒 | 주문 취소·반품·교환 신청 (취소: 배송 중·배송 완료는 400, 출고 작업이 있는 주문은 피킹·포장 중에도 409) | `order`, `action` | 회원 정보 |
 | POST | `/auth/review` | 🔒 | 리뷰 등록, `edit=true`면 본인 리뷰 수정, `remove=true`면 삭제 (동시 지정 불가) | `order`, `id`, `stars`, `body`, `remove`, `edit` | 회원 정보 |
 | POST | `/auth/inquiry` | 🔒 | 1:1 문의·상품 Q&A 등록 | `category`, `product`, `title`, `body`, `public` | 회원 정보 |
 
@@ -397,7 +397,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |
 | GET | `(기본 경로)` | 전체 주문 목록 (출고 센터 ID·이름 포함) | `stage`(0~3), `claim_status`, `limit`, `offset` (모두 선택) |
-| POST | `/{order_id}/stage` | 주문을 다음 단계로 변경 (단계가 이미 바뀌었으면 409) | `expected_stage` |
+| POST | `/{order_id}/stage` | 주문을 다음 단계로 변경 (단계가 이미 바뀌었거나 출고 작업이 있는 주문이면 409) | `expected_stage` |
 | POST | `/{order_id}/claim` | 반품·교환 신청 처리 (반품 완료 시 출고한 물류센터로 재고 복구) | `decision`(`완료`, `거절`) |
 
 **관리자 · 문의 관리 — `/api/v1/admin/inquiries`**

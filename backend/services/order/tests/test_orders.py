@@ -36,6 +36,8 @@ def admin_env(monkeypatch, fake_engine):
 
 def fake_state(monkeypatch, state, advanced=1):
     calls = []
+    if state is not None:
+        state = {"has_shipment": 0, **state}
     monkeypatch.setattr(repository, "find_order_state", lambda conn, oid: state)
     monkeypatch.setattr(repository, "advance_one_stage",
                         lambda conn, oid, expected: calls.append((oid, expected)) or advanced)
@@ -164,6 +166,7 @@ def test_advance_stage_moves_one_step(client, admin_env, monkeypatch):
     ({"stage": 0, "claimed": 1}, 0, "ORDER_CLAIMED"),
     ({"stage": 3, "claimed": 0}, 2, "ORDER_COMPLETED"),
     ({"stage": 2, "claimed": 0}, 1, "STAGE_CHANGED"),
+    ({"stage": 1, "claimed": 0, "has_shipment": 1}, 1, "ORDER_HAS_SHIPMENT"),
 ])
 def test_advance_stage_rejects_invalid_state(client, admin_env, monkeypatch, state, expected, code):
     calls = fake_state(monkeypatch, state)
@@ -187,12 +190,31 @@ def test_cannot_request_beyond_final_stage(client, admin_env):
 
 def test_elapsed_progress_sql_only_moves_forward_without_claims():
     db = MagicMock()
+    db.execute.return_value.scalars.return_value.all.return_value = [7, 9]
     order_progress.progress_by_elapsed_time(db, 600, user_id=3)
-    sql, params = str(db.execute.call_args.args[0]), db.execute.call_args.args[1]
-    assert "LEAST(3" in sql and "o.stage<LEAST" in sql
-    assert "NOT EXISTS (SELECT 1 FROM order_claims" in sql
-    assert "o.user_id=:uid" in sql
-    assert params == {"interval": 600, "uid": 3}
+    (select, selected), (update, updated) = [call.args for call in db.execute.call_args_list]
+    assert "o.user_id=:uid" in str(select) and selected == {"interval": 600, "uid": 3}
+    assert updated == {"interval": 600, "ids": [7, 9]}
+    for sql in (str(select), str(update)):
+        assert "LEAST(3" in sql and "o.stage<LEAST" in sql
+        assert "NOT EXISTS (SELECT 1 FROM order_claims" in sql
+
+
+def test_elapsed_progress_reads_shipments_without_locking():
+    # UPDATE 안에서 shipments를 조회하면 InnoDB가 빈 구간을 잠가 동시 결제가 교착할 수 있다.
+    db = MagicMock()
+    db.execute.return_value.scalars.return_value.all.return_value = [7]
+    order_progress.progress_by_elapsed_time(db, 600)
+    select, update = [str(call.args[0]) for call in db.execute.call_args_list]
+    assert "FROM shipments" in select and "FOR UPDATE" not in select
+    assert "shipments" not in update
+
+
+def test_elapsed_progress_skips_update_when_nothing_is_due():
+    db = MagicMock()
+    db.execute.return_value.scalars.return_value.all.return_value = []
+    assert order_progress.progress_by_elapsed_time(db, 600) == 0
+    assert db.execute.call_count == 1
 
 
 def test_elapsed_progress_disabled_when_interval_zero():
