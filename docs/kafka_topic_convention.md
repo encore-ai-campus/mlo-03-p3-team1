@@ -156,12 +156,12 @@ LOT 테이블에는 이미 데이터가 있다. CDC를 연결하면 이후 변�
 
 ### 이름을 바꿀 토픽
 
-규칙 이전에 만든 CDC 토픽이다. 지금은 현재 이름으로 운영 중이며, [5장](#5-기존-cdc-토픽-이름-전환)의 절차에 따라 별도 승인을 받아 전환한다. 전환 전까지 코드와 설정은 현재 이름을 쓴다.
+규칙 이전에 만든 CDC 토픽이다. 이슈 #254에 맞춰 상품·리뷰의 저장소 설정과 검색 consumer를 목표 이름으로 바꾼다. 운영 Kafka Source·Sink는 아직 기존 이름으로 동작하므로 실제 전환과 데이터 대조를 별도로 끝내야 한다. 새 이름이 운영 중이라고 표시하기 전에는 기존 토픽을 유지한다.
 
 | 현재 이름 | 목표 이름 | 원본 테이블 | 소비자 | 상태 |
 |---|---|---|---|---|
-| `product_cdc` | `cdc_shop_product` | `products` | MongoDB Sink, 상품 검색 동기화 | 운영 중, 전환 예정 |
-| `reviews_cdc` | `cdc_shop_review` | `reviews` | MongoDB Sink | 운영 중, 전환 예정 |
+| `product_cdc` | `cdc_shop_product` | `products` | MongoDB Sink, Python/Logstash 상품 검색 동기화 | 기존 토픽 운영 중, 코드·예시 설정 목표 이름 반영, Connect 전환 필요 |
+| `reviews_cdc` | `cdc_shop_review` | `reviews` | MongoDB Sink | 기존 토픽 운영 중, 예시 설정 목표 이름 반영, Connect 전환 필요 |
 | `product_questions_cdc` | `cdc_shop_product_question` | `product_questions` | MongoDB Sink | 운영 중, 전환 예정 |
 | `product_disclosure_cdc` | `cdc_shop_product_disclosure` | `product_disclosures` | MongoDB Sink | 운영 중, 전환 예정 |
 
@@ -180,11 +180,11 @@ LOT 테이블에는 이미 데이터가 있다. CDC를 연결하면 이후 변�
 
 Kafka는 토픽 이름을 바꿀 수 없다. 새 토픽을 만들고 생산자와 소비자를 옮긴다. 소비자의 읽은 위치도 새 토픽으로 이어지지 않는다.
 
-**바꾸는 것:** Source의 `RegexRouter`, MongoDB Sink의 구독 토픽, 상품 검색 소비자의 구독 토픽, 관련 문서
+**바꾸는 것:** Source의 `RegexRouter`, MongoDB Sink의 구독 토픽, 상품 검색 소비자의 구독 토픽, 관련 문서. 저장소의 검색 consumer와 예시 설정은 `cdc_shop_product`·`cdc_shop_review`로 이미 수정했으며, 운영 Connect 설정은 별도 cutover에서 같은 이름으로 바꾼다.
 
 **바꾸지 않는 것:** MongoDB 컬렉션과 Elasticsearch 인덱스, 조회 API, Sink 이름과 소비자 그룹
 
-상품 검색 소비자는 Logstash나 Python 워커(`backend/scripts/sync_product_search.py`) 중 실제로 실행 중인 것을 확인해 바꾼다. 2026-12-30에는 `product_cdc`를 끝까지 읽은 검색 그룹이 `omni-product-search-es-cdc-v2`였고, Python 워커의 그룹은 없었다. 구독이 기존 이름으로 남으면 오류 없이 검색 결과만 갱신되지 않는다.
+상품 검색 consumer는 Logstash나 Python 워커(`backend/scripts/sync_product_search.py`) 중 실제로 실행 중인 것을 확인해 새 토픽을 읽게 한다. 2026-12-30에는 `product_cdc`를 끝까지 읽은 검색 그룹이 `omni-product-search-es-cdc-v2`였고, Python 워커의 그룹은 없었다. 새 토픽은 기존 consumer offset을 승계하지 않으므로 새 consumer group offset이 `earliest`부터 시작하는지 확인한다. 구독이 새 이름과 맞지 않으면 오류 없이 검색 결과만 갱신되지 않는다.
 
 ### 순서
 

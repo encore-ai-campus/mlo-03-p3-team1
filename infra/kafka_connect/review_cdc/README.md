@@ -4,9 +4,9 @@
 
 | MariaDB 테이블 | 8083의 공유 Source | Kafka 토픽 | 리뷰 전용 Sink | MongoDB 컬렉션 |
 | --- | --- | --- | --- | --- |
-| `umni.reviews` | `product-connector` | `reviews_cdc` | `reviews_cdc_mongodb_sink` | `umni.reviews_cdc` |
+| `umni.reviews` | `product-connector` | `cdc_shop_review` (target) | `reviews_cdc_mongodb_sink` | `umni.reviews_cdc` |
 
-[8083으로 통합한 Worker](../README.md)에서 상품과 리뷰가 같은 Source를 사용한다. Source의 `routeReview` 변환은 `shop.umni.reviews`를 `reviews_cdc`로 보낸다. 리뷰 Sink는 이 토픽을 구독해 MongoDB에 리뷰당 문서 하나를 유지한다.
+[8083으로 통합한 Worker](../README.md)에서 상품과 리뷰가 같은 Source를 사용한다. Source의 `routeReview` 변환은 `shop.umni.reviews`를 `cdc_shop_review`로 보낸다. 리뷰 Sink는 이 토픽을 구독해 기존 MongoDB 컬렉션 `umni.reviews_cdc`에 리뷰당 문서 하나를 유지한다. 운영 전환이 끝날 때까지 Source와 Sink는 현재 토픽 `reviews_cdc`를 사용한다. Sink 이름·consumer group·MongoDB 컬렉션은 변경하지 않는다.
 
 ## 설정 파일 사용
 
