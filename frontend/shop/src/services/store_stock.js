@@ -9,25 +9,6 @@ export function locationErrorMessage(error) {
   return '현재 위치를 확인하지 못했어요. 지역과 매장을 직접 선택해 주세요.'
 }
 
-export function dongLevelAddress(result) {
-  if (!result || result.lookupSource !== 'coordinates') return ''
-  const administrative = result.localityInfo?.administrative ?? []
-  const dong = administrative.find(item => /(?:동|읍|면|리)$/.test(item.name || ''))?.name
-    || [result.locality, result.city].find(value => /(?:동|읍|면|리)$/.test(value || ''))
-  if (!dong) return ''
-  return [...new Set([result.principalSubdivision, result.city, dong].filter(Boolean))].join(' ')
-}
-
-export async function reverseGeocodeCoordinates({lat, lon}, fetchImpl = fetch) {
-  const url = new URL('https://api.bigdatacloud.net/data/reverse-geocode-client')
-  url.searchParams.set('latitude', String(lat))
-  url.searchParams.set('longitude', String(lon))
-  url.searchParams.set('localityLanguage', 'ko')
-  const response = await fetchImpl(url, {credentials: 'omit', referrerPolicy: 'no-referrer'})
-  if (!response.ok) throw new Error('현재 위치 주소를 확인하지 못했어요.')
-  return dongLevelAddress(await response.json())
-}
-
 export function storeDisplayName({name, address}) {
   const suffix = name.match(/ · (\d+(?:-\d+)?)$/)
   const buildingNumber = address?.trim().split(/\s+/).at(-1)

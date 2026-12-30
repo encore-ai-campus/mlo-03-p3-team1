@@ -21,7 +21,7 @@ import { findBanner, selectBannerProducts } from '../services/banner_catalog'
 import StorePrompt from '../components/StorePrompt.vue'
 import { cleanAddress, sameAddress, fetchRecentAddresses, deliveryRegion } from '../services/delivery'
 import { products, byId, stores, storeList as branches, storeRegions, storesReady, loadStores, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, ratingScore, reviewCount, shippingFee, benefitBadges, fetchStock, createStockTracker, productDisplay } from '../services/catalog'
-import { storeDisplayName, storeLocation, useStockRequest, locationErrorMessage, reverseGeocodeCoordinates } from '../services/store_stock'
+import { storeDisplayName, storeLocation, useStockRequest, locationErrorMessage } from '../services/store_stock'
 import '../styles/shop.css'
 import '../styles/play.css'
 import '../styles/experience.css'
@@ -78,17 +78,6 @@ async function saveReview(review) {
 }
 const store = saved('store', '')
 const confirmedStore = ref('')
-const storeShareUrl = computed(() => {
-  const id = confirmedStore.value || account.value.preferred_store_id || store.value
-  return stores[id] ? `${location.origin}/?page=매장%20재고%20찾기&lookup=${encodeURIComponent(id)}` : ''
-})
-async function shareStore() {
-  if (!storeShareUrl.value) return
-  try {
-    await navigator.clipboard.writeText(storeShareUrl.value)
-    toast('관심 매장 링크를 복사했어요.')
-  } catch { toast('링크를 복사하지 못했어요. 사이트 주소를 확인해 주세요.') }
-}
 async function confirmStore(id) {
   const selected = branches.find(branch => branch.i === id)
   if (!selected || busy.value) return
@@ -106,7 +95,6 @@ async function confirmStore(id) {
   toast('관심 매장을 확인했어요.')
 }
 function findNearbyStores() {
-  byStore.value = true
   show('매장 재고 찾기', current.value, '', '#nearby-stores')
   useCurrentLocation()
 }
@@ -115,8 +103,6 @@ const city = ref('')
 const inventoryCode = ref('')
 const stockLookup = ref('')
 const userLocation = ref(null)
-const userLocationAddress = ref('')
-const resolvingLocationAddress = ref(false)
 const locating = ref(false)
 const locationError = ref('')
 const nearbyHeading = ref()
@@ -390,13 +376,7 @@ function useCurrentLocation() {
   locating.value = true
   locationError.value = ''
   navigator.geolocation.getCurrentPosition(({coords}) => {
-    const location = {lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy}
-    userLocation.value = location
-    userLocationAddress.value = ''
-    resolvingLocationAddress.value = true
-    reverseGeocodeCoordinates(location).then(address => { userLocationAddress.value = address })
-      .catch(() => { userLocationAddress.value = '' })
-      .finally(() => { resolvingLocationAddress.value = false })
+    userLocation.value = {lat: coords.latitude, lon: coords.longitude}
     locating.value = false
   }, (error) => {
     userLocation.value = null
@@ -801,9 +781,6 @@ watch(stockView,view=>{
             <Icon name="bag" />장바구니<b v-if="count">{{ count }}</b>
           </button>
         </div>
-        <StorePrompt v-if="!panel && view==='home'" :stores="branches" :preferred-id="account.preferred_store_id || store"
-          :confirmed-id="confirmedStore" :busy="busy" :share-url="storeShareUrl"
-          @confirm="confirmStore" @locate="findNearbyStores" @share="shareStore" />
       </div>
       <nav class="wrap" @mouseover="e=>{if(!e.target.closest('.all'))menuOpen=false}" @focusin="e=>{if(!e.target.closest('.all'))menuOpen=false}">
         <button class="all" :class="{active:menuOpen}" :aria-expanded="menuOpen" @click="menuOpen=!menuOpen">
@@ -833,12 +810,13 @@ watch(stockView,view=>{
       </div>
     </header>
     <div class="wrap body">
+      <StorePrompt v-if="!panel && view==='home'" :stores="branches" :preferred-id="account.preferred_store_id"
+        :confirmed-id="confirmedStore" :busy="busy" @confirm="confirmStore" @locate="findNearbyStores" />
 <template v-if="!panel">
       <template v-if="view === 'home'">
         <div class="playground">
           <div class="carousel"><Transition :name="backwards?'back':'forward'">
-          <a class="hero" :key="slide" :class="hero[0]" :href="'/?banner='+encodeURIComponent(hero[5])"
-            :aria-label="hero[3]+' 기획전 보러가기'" @click.prevent="openBanner(hero[5])">
+          <section class="hero" :key="slide" :class="hero[0]" aria-label="브랜드 기획전">
             <div class="heroText">
               <div class="kicker">{{ hero[1] }}</div>
               <h1>
@@ -846,9 +824,9 @@ watch(stockView,view=>{
                 ><br />{{ hero[3] }}
               </h1>
               <p>{{ hero[4] }}</p>
-              <span class="heroAction">지금 보러가기 <Icon name="arrow" /></span>
+              <button @click="openBanner(hero[5])">지금 보러가기 <Icon name="arrow" /></button>
             </div>
-            </a></Transition>
+            </section></Transition>
             <div class="pager">
               <button :aria-label="paused?'자동 재생':'일시정지'" @click="paused=!paused">{{paused?'▶':'Ⅱ'}}</button>
               <button aria-label="이전 기획전" @click="moveSlide(-1)">
@@ -877,7 +855,7 @@ watch(stockView,view=>{
       <div class="title">
         <h2 v-if="view === 'home'" class="hotTitle">지금 인기 있는 상품</h2>
         <h2 v-else>
-          {{ sub||view }}<small v-if="view !== 'home'">{{ (term ? productTotal : listing.length).toLocaleString('ko-KR') }}</small>
+          {{ sub||view }}<small v-if="view !== 'home'">{{ term ? productTotal : listing.length }}</small>
         </h2>
         <div class="moods" v-if="view === 'home'">
           <button
@@ -1186,21 +1164,11 @@ watch(stockView,view=>{
               <p v-else>해당 매장이 없어요.</p>
             </template>
           </template>
-          <section v-if="userLocation" class="storeMap userLocationMap" aria-labelledby="current-location-title">
-            <h3 id="current-location-title">내 위치</h3>
-            <p role="status">{{ resolvingLocationAddress ? '동 단위 위치를 확인하고 있어요.' : userLocationAddress || '동 단위 주소를 확인하지 못했어요.' }}</p>
-            <small v-if="userLocation.accuracy">GPS 오차 반경 약 {{ Math.round(userLocation.accuracy) }}m</small>
-            <a :href="'https://www.google.com/maps/search/?api=1&query='+userLocation.lat+','+userLocation.lon" target="_blank" rel="noopener">Google 지도에서 내 위치 보기 ↗</a>
-            <iframe class="mapHost" :key="'user-'+userLocation.lat+'-'+userLocation.lon" title="현재 위치 지도"
-              :src="'https://www.google.com/maps?q='+userLocation.lat+','+userLocation.lon+'&hl=ko&z=17&output=embed'"
-              allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
-          </section>
           <section v-if="inventoryStore" class="storeMap">
-            <h3>{{ inventoryStore.displayName }} 위치</h3>
-            <p>{{ inventoryStore.address }}</p>
-            <a :href="'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(inventoryStore.displayName+' '+inventoryStore.address)" target="_blank" rel="noopener">Google 지도에서 매장 보기 ↗</a>
-            <iframe class="mapHost" :key="inventoryCode" :title="inventoryStore.displayName+' 매장 위치 지도'"
-              :src="'https://www.google.com/maps?q='+encodeURIComponent(inventoryStore.displayName+' '+inventoryStore.address)+'&hl=ko&z=16&output=embed'"
+            <h3>위치</h3>
+            <a :href="'https://www.google.com/maps/search/?api=1&query='+coordinates" target="_blank" rel="noopener">Google 지도에서 열기 ↗</a>
+            <iframe class="mapHost" :key="inventoryCode" :title="inventoryStore.displayName+' 주변 Google 지도'"
+              :src="'https://www.google.com/maps?q='+coordinates+'&hl=ko&z=16&output=embed'"
               allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
 
           </section>
@@ -1222,11 +1190,8 @@ watch(stockView,view=>{
                     <strong>{{ b.displayName }}</strong>
                     <small>{{ formatDistance.format(b.distance) }} km<span v-if="b.stock !== null"> · 재고 {{ b.stock }}개</span></small>
                   </div>
-                  <div class="nearbyActions">
-                    <button v-if="b.i" type="button" class="acBtn" @click="confirmStore(b.i)">이 매장으로 지정</button>
-                    <a :href="'https://www.google.com/maps/dir/?api=1&destination='+b.lat+','+b.lon"
-                      target="_blank" rel="noopener" :aria-label="b.displayName+' 길찾기'">길찾기 ↗</a>
-                  </div>
+                  <a :href="'https://www.google.com/maps/dir/?api=1&destination='+b.lat+','+b.lon"
+                    target="_blank" rel="noopener" :aria-label="b.displayName+' 길찾기'">길찾기 ↗</a>
                 </li>
               </ul>
               <p v-else role="status">이 상품의 재고를 보유한 매장이 없어요.</p>
@@ -1274,39 +1239,37 @@ watch(stockView,view=>{
               <section class="deliveryChoices" aria-labelledby="delivery-choice-title">
                 <h3 id="delivery-choice-title">어디로 보내드릴까요?</h3>
                 <p>배송지 우편번호로 출고 권역을 정해요. 주문 전 주소를 확인해 주세요.</p>
-                <h4 v-if="recentAddresses.length"><span>최근 주문에 사용한 배송지</span></h4>
-                <div v-for="(a,i) in recentAddresses" :key="'recent-'+i" class="deliveryCard deliveryCardWhite">
+                <h4 v-if="recentAddresses.length">최근 주문에 사용한 배송지</h4>
+                <div v-for="(a,i) in recentAddresses" :key="'recent-'+i" class="deliveryCard">
                   <span><strong>{{a.recipient}}</strong><small>{{a.zip}} · {{a.street}} {{a.detail}}</small></span>
                   <button type="button" class="acBtn" @click="fillAddress(a)">이 배송지 사용하기</button>
                 </div>
                 <p v-if="recentAddressError" role="status">{{recentAddressError}}</p>
-                <h4 v-if="account.addresses.length"><span>저장된 배송지</span></h4>
-                <div v-for="(a,i) in account.addresses" :key="'saved-'+i" class="deliveryCard deliveryCardWhite">
+                <h4 v-if="account.addresses.length">저장된 배송지</h4>
+                <div v-for="(a,i) in account.addresses" :key="'saved-'+i" class="deliveryCard">
                   <span><strong>{{a.recipient}}{{i===0?' · 기본 배송지':''}}</strong><small>{{a.zip}} · {{a.street}} {{a.detail}}</small></span>
                   <button type="button" class="acBtn" @click="fillAddress(a)">사용하기</button>
                 </div>
-                <div class="newDeliveryInput">
-                  <h4><span>새로 입력하기</span></h4>
-                  <label
-                    >받는 분<input v-model="recipient" required maxlength="30" placeholder="이름 입력"
-                  /></label>
-                  <label for="zip">배송지</label>
-                  <div class="zipRow">
-                    <input id="zip" v-model="postcode" :readonly="!manual" inputmode="numeric" placeholder="우편번호" maxlength="5" pattern="[0-9]{5}" required />
-                    <button type="button" @click="searching ? searching=false : findAddress()">{{searching?'검색 닫기':'주소 검색'}}</button>
-                  </div>
-                  <section v-show="searching">
-                    <p v-if="loading">주소 검색을 불러오는 중입니다.</p>
-                    <div ref="finder" class="postcodeBox"></div>
-                  </section>
-                  <input aria-label="기본주소" v-model="address" :readonly="!manual" required maxlength="120" placeholder="도로명 또는 지번 주소"/>
-                  <input aria-label="상세주소" ref="detailField" v-model="detail" maxlength="100" placeholder="상세주소 (동·호수 등, 선택)"/>
-                  <div class="saveDelivery">
-                    <label><input type="checkbox" v-model="saveForLater" />이 배송지를 다음에도 사용하기</label>
-                    <button type="button" class="acBtn" :disabled="!validDelivery||busy||savingAddress" @click="saveDeliveryAddress()">배송지에 추가</button>
-                  </div>
-                </div>
               </section>
+              <label
+                >받는 분<input v-model="recipient" required maxlength="30" placeholder="홍길동"
+              /></label>
+              <label for="zip">배송지</label>
+              <div class="zipRow">
+                <input id="zip" v-model="postcode" :readonly="!manual" inputmode="numeric" placeholder="우편번호" maxlength="5" pattern="[0-9]{5}" required />
+                <button type="button" @click="searching ? searching=false : findAddress()">{{searching?'검색 닫기':'주소 검색'}}</button>
+              </div>
+              <section v-show="searching">
+                <p v-if="loading">주소 검색을 불러오는 중입니다.</p>
+                <div ref="finder" class="postcodeBox"></div>
+              </section>
+              <input aria-label="기본주소" v-model="address" :readonly="!manual" required maxlength="120" placeholder="도로명 또는 지번 주소"/>
+              <input aria-label="상세주소" ref="detailField" v-model="detail" maxlength="100" placeholder="상세주소 (동·호수 등, 선택)"/>
+              <button type="button" class="manual" v-if="!manual" @click="manual=true;searching=false">주소 직접 입력</button>
+              <div class="saveDelivery">
+                <label><input type="checkbox" v-model="saveForLater" />이 배송지를 다음에도 사용하기</label>
+                <button type="button" class="acBtn" :disabled="!validDelivery||busy||savingAddress" @click="saveDeliveryAddress()">배송지에 추가</button>
+              </div>
               <fieldset class="payMethods">
                 <legend>결제수단 <small>모의 결제 · 실제로 결제되지 않아요</small></legend>
                 <label v-for="m in payMethods" :key="m"><input type="radio" name="payMethod" :value="m" v-model="payMethod" />{{ m }}</label>
