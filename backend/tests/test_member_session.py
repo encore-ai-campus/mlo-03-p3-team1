@@ -39,9 +39,23 @@ def test_wrong_user_and_stale_revision():
     ("교환", None, False, "교환 신청"),  # 상태 칼럼이 없던 이전 데이터
 ])
 def test_order_claim_label_includes_processing_status(claim_type, claim_status, cancelled, claim):
-    order = order_with_claim({"id": 7, "claim_type": claim_type, "claim_status": claim_status})
+    order = order_with_claim({"id": 7, "stage": 3, "claim_type": claim_type, "claim_status": claim_status,
+                              "shipment_status": None})
     assert (order["cancelled"], order["claim"]) == (cancelled, claim)
     assert "claim_type" not in order and "claim_status" not in order
+
+
+@pytest.mark.parametrize("stage, shipment_status, claim_type, cancellable", [
+    (0, None, None, True), (1, None, None, True), (2, None, None, False), (3, None, None, False),
+    (0, "REQUESTED", None, True),
+    (1, "PICKING", None, False), (1, "PACKED", None, False), (2, "SHIPPED", None, False), (3, "DELIVERED", None, False),
+    (0, "CANCELED", "취소", False), (1, None, "취소", False), (3, None, "반품", False),
+])
+def test_order_tells_whether_customer_can_cancel(stage, shipment_status, claim_type, cancellable):
+    order = order_with_claim({"id": 7, "stage": stage, "claim_type": claim_type, "claim_status": "완료",
+                              "shipment_status": shipment_status})
+    assert order["cancellable"] is cancellable
+    assert "shipment_status" not in order
 
 
 def test_member_request_applies_elapsed_order_progress_for_own_orders(monkeypatch, fake_engine):

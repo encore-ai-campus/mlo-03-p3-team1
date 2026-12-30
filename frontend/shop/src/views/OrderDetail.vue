@@ -2,10 +2,10 @@
 import ReviewForm from '../components/ReviewForm.vue'
 import {computed,ref} from 'vue'
 import {byId as products} from '../services/catalog'
-import {orderLabel,orderStatus,reviewableOrder,stages} from '../services/account'
+import {canCancel,orderLabel,orderStatus,reviewableOrder,stages} from '../services/account'
 
 const props=defineProps({order:Object,account:Object,busy:Boolean,saveReview:Function,reviewProduct:Number})
-const emit=defineEmits(['product','action','back'])
+const emit=defineEmits(['product','action','back','ask'])
 // 상품 상세의 "리뷰 쓰기"로 들어오면 그 상품의 리뷰 작성 칸을 바로 연다.
 const review=ref(reviewableOrder([props.order],props.account.reviews,props.reviewProduct)===props.order.id
   ?{order:props.order.id,id:props.reviewProduct}:null)
@@ -44,8 +44,10 @@ const subtotal=computed(()=>Object.entries(props.order.items)
       <p v-else-if="order.claim==='교환 완료'" class="orderPayment">회수한 상품을 확인하고 같은 상품으로 교환해 보내 드렸어요.</p>
       <template v-if="!order.cancelled && !order.claim">
         <ol class="acSteps"><li v-for="(s,i) in stages" :key="s" :class="{on:i<=(order.stage||0)}">{{s}}</li></ol>
+        <p v-if="(order.stage||0)<2 && !canCancel(order)" class="orderPayment">상품 준비를 시작해 직접 취소할 수 없어요. 취소를 원하시면 1:1 문의로 알려 주세요.</p>
         <div class="acFilters">
-          <button :disabled="busy" v-if="(order.stage||0)<2" @click="emit('action','claim',{order:order.id,action:'주문 취소'})">주문 취소</button>
+          <button :disabled="busy" v-if="canCancel(order)" @click="emit('action','claim',{order:order.id,action:'주문 취소'})">주문 취소</button>
+          <button v-else-if="(order.stage||0)<2" @click="emit('ask')">1:1 문의하기</button>
           <template v-else-if="order.stage===3">
             <button :disabled="busy" v-for="type in ['반품','교환']" :key="type" @click="emit('action','claim',{order:order.id,action:type});review=null">{{type}} 신청</button>
           </template>

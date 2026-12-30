@@ -13,6 +13,12 @@ export function orderStatus(order) {
   return order.claim || stages[order.stage || 0]
 }
 
+// 고객이 직접 취소할 수 있는 주문인지. 서버가 출고 상태까지 보고 정한 값을 쓴다.
+// 값을 보내지 않는 이전 서버에서는 주문 단계로 판단한다.
+export function canCancel(order) {
+  return order.cancellable ?? (order.stage || 0) < 2
+}
+
 // 이 상품의 리뷰를 쓸 수 있는 주문 ID. 배송 완료되고 취소·반품·교환 신청이 없으며 아직 리뷰를 쓰지 않은 주문만 해당한다.
 export function reviewableOrder(orders, reviews, productId) {
   return orders.find(order => orderStatus(order) === stages[3] && order.items[productId]
