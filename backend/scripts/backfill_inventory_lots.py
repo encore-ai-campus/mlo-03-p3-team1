@@ -30,11 +30,12 @@ def shelf_months(description):
 
 
 def lot_dates(product_id, slot, as_of, months):
-    if slot == 0:
+    """Return dates that get newer as the slot, and so the lot_id, increases."""
+    if slot == 3:
         age = 15 + product_id % 10
-    elif slot == 1:
-        age = 40 + product_id % 20
     elif slot == 2:
+        age = 40 + product_id % 20
+    elif slot == 1:
         age = 70 + product_id % 20
     elif months and months >= 6 and product_id % 5 == 0:
         age = max(120, months * 30 - 25)
