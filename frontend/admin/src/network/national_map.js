@@ -45,11 +45,15 @@ export function createNationalMap(host, onRender, onRegion, onError) {
   const camera = new THREE.PerspectiveCamera(37, 1, .1, 100)
   camera.up.set(0, 0, 1)
   const controls = new OrbitControls(camera, canvas)
-  controls.enablePan = false
-  controls.minDistance = 4
-  controls.maxDistance = 25
-  controls.maxPolarAngle = Math.PI / 2.8
-  controls.minPolarAngle = .08
+  controls.cursorStyle = 'grab'
+  controls.enableRotate = false
+  controls.screenSpacePanning = false
+  controls.mouseButtons.LEFT = THREE.MOUSE.PAN
+  controls.touches.ONE = THREE.TOUCH.PAN
+  controls.touches.TWO = THREE.TOUCH.DOLLY_PAN
+  controls.minDistance = .3
+  controls.maxDistance = 36
+  const cameraDirection = new THREE.Vector3(0, -.48, .88).normalize()
   const texture = new THREE.Texture()
   texture.colorSpace = THREE.SRGBColorSpace
   const side = createFuiMapSideGradientMaterial({
@@ -124,7 +128,6 @@ export function createNationalMap(host, onRender, onRegion, onError) {
   }
 
   let area
-  let areaDistance = fitDistance
   let transition
   let transitioning = false
   let usableAspect = 1
@@ -132,10 +135,8 @@ export function createNationalMap(host, onRender, onRegion, onError) {
 
   function fit(region, animate = true, place) {
     area = region
-    controls.minDistance = region ? .65 : 4
-    controls.enablePan = Boolean(region)
     const target = overviewTarget.clone()
-    areaDistance = fitDistance
+    let distance = fitDistance
     if (region) {
       const bounds = new THREE.Box3()
       for (const mesh of regions) {
@@ -144,7 +145,7 @@ export function createNationalMap(host, onRender, onRegion, onError) {
       if (!bounds.isEmpty()) {
         bounds.getCenter(target)
         const size = bounds.getSize(new THREE.Vector3())
-        areaDistance = THREE.MathUtils.clamp(
+        distance = THREE.MathUtils.clamp(
           Math.max(size.x / usableAspect, size.y) / (2 * Math.tan(THREE.MathUtils.degToRad(18.5))) * 1.24,
           1.7, fitDistance * .85,
         )
@@ -153,12 +154,9 @@ export function createNationalMap(host, onRender, onRegion, onError) {
 
     const startTarget = controls.target.clone()
     const startOffset = camera.position.clone().sub(startTarget)
-    const endDistance = place ? Math.min(startOffset.length(), 2.2) : areaDistance
+    const endDistance = place ? Math.min(startOffset.length(), 2.2) : distance
     if (place) target.copy(toMap(siteFor(place)))
-    const offset = startOffset.lengthSq() > 0
-      ? startOffset.clone().setLength(endDistance)
-      : new THREE.Vector3(0, -.48, .88).setLength(endDistance)
-    if (!animate) offset.set(0, -.48, .88).setLength(endDistance)
+    const offset = cameraDirection.clone().multiplyScalar(endDistance)
     cancelAnimationFrame(transition)
     const begin = performance.now()
     function tick(now) {
@@ -185,6 +183,7 @@ export function createNationalMap(host, onRender, onRegion, onError) {
   }
 
   const ray = new THREE.Raycaster()
+  const surfacePlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -depth)
   let start
   let hovered
   function setRay([x, y]) {
@@ -209,6 +208,10 @@ export function createNationalMap(host, onRender, onRegion, onError) {
 
   canvas.addEventListener('pointerdown', event => {
     start = event.isPrimary && event.button === 0 ? [event.clientX, event.clientY] : null
+    if (start && transitioning) {
+      cancelAnimationFrame(transition)
+      transitioning = false
+    }
     highlight(null)
   })
   canvas.addEventListener('pointermove', event => {
@@ -241,9 +244,6 @@ export function createNationalMap(host, onRender, onRegion, onError) {
     },
     fit,
     projectPoint,
-    regionAt(point) {
-      return pick(point)?.userData.region
-    },
     setRoutes(trips) {
       const segments = []
       for (const trip of trips) {
@@ -257,20 +257,20 @@ export function createNationalMap(host, onRender, onRegion, onError) {
       render()
     },
     zoom(factor, point) {
-      if (transitioning) return
+      cancelAnimationFrame(transition)
+      transitioning = false
       const offset = camera.position.clone().sub(controls.target)
       const previous = offset.length()
       const distance = THREE.MathUtils.clamp(previous / factor, controls.minDistance, controls.maxDistance)
-      if (point && distance < previous) {
+      if (distance === previous) return
+      if (point) {
         setRay(point)
-        const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -depth)
-        const anchor = ray.ray.intersectPlane(plane, new THREE.Vector3())
+        const anchor = ray.ray.intersectPlane(surfacePlane, new THREE.Vector3())
         if (anchor) controls.target.lerp(anchor, 1 - distance / previous)
       }
       camera.position.copy(controls.target).add(offset.setLength(distance))
       controls.update()
       render()
-      return (area ? areaDistance : fitDistance) / distance
     },
     locate(place) {
       const { x, y, visible } = projectPoint(siteFor(place))

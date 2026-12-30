@@ -290,7 +290,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | --- | --- | --- | --- |
 | 로그인 | `/admin/login` | `LoginPage`, `LoginForm` (작업 중 만료되면 화면을 가리고 `LoginDialog`) | `POST /auth/login` |
 | 관리자 공통 | `/admin/*` | `AdminLayout` (로그인하지 않으면 `/admin/login`으로 이동, 탭으로 돌아올 때와 저장 직전에 계정 재확인, 확인하지 못하면 `VerifyDialog`) | `GET /auth/session`, `POST /auth/logout` |
-| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(전국 3D·2D 보기, 휠로 전국·지역 3D 지도 이동, 거점 유형별 크기의 상태·적재율 도넛), `InventoryFilter`, `FacilityDialog`(오프라인 매장 상세의 상품별 우선순위 아래에 3D 매장 시뮬레이션 표시) | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock` |
+| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(북쪽 고정, 드래그로 이동, 휠로 확대·축소, 권역 클릭으로 지역 3D 보기, 유형별 거점 도넛), `InventoryFilter`, `FacilityDialog`(오프라인 매장 상세의 상품별 우선순위 아래에 3D 매장 시뮬레이션 표시) | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock` |
 | 입출고 내역 | `/admin/network/movements` | `NetworkPage`, `InventoryMovements` | `GET /inventory/movements`로 실이력과 신규 이동 ID 조회 |
 | 재고 현황·관리 | `/admin/network/stock` | `NetworkPage`, `FacilityDialog`, `StockOperation` | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `POST /inventory/lot-operations` |
 | 주문 관리 | `/admin/orders` | `OrdersPage`(주문별 출고 센터 표시) | `GET /orders`, `POST /orders/{order_id}/stage`, `POST /orders/{order_id}/claim` |

@@ -183,7 +183,7 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
     <span v-if="unavailable" class="fallback" role="status">3D 주행을 사용할 수 없어 지도로 표시합니다.</span>
     <NetworkMap ref="map" :region="region" :places="visible" :selected="selected" :filtered="filtered" :quantities="product?.quantities"
       :trips="trips" :speed="speed" :focus="focus" @region="changeArea($event.hub)"
-      @select="select" @track="track" @overview="changeArea()"/>
+      @select="select" @track="track"/>
     <FacilityDialog v-if="detailOpen && selected" :key="selected.id" :site="selected"
       :product="product"
       @close="detailOpen=false" @overview="changeArea()"/>

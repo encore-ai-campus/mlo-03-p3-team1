@@ -8,7 +8,7 @@ import { areaOf, palette, regionalStock } from './warehouse'
 import terrainUrl from './terrain.webp'
 
 const props = defineProps(['region', 'places', 'trips', 'selected', 'speed', 'focus', 'progress', 'filtered','quantities'])
-const emit = defineEmits(['select', 'region', 'track', 'overview'])
+const emit = defineEmits(['select', 'region', 'track'])
 const root = ref()
 const base = ref()
 const traffic = ref()
@@ -20,7 +20,6 @@ const show3d = computed(() => !props.focus && props.progress == null && !nationa
   (Boolean(props.region) || mode.value === '3d'))
 const cameraRevision = ref(0)
 let nationalMap
-let wheelLockedUntil = 0
 const view = shallowRef({ x:0, y:0, k:1 })
 const small = ref(false)
 const error = ref('')
@@ -43,13 +42,26 @@ let lastTime = 0
 
 const labels = computed(() => {
   if (props.focus) return [props.focus.from, props.focus.to]
-  if (show3d.value && props.region) return props.places
-  if (props.region && props.filtered && props.places.length === 1) return props.places
-  if (props.region) return props.places.filter(p => p.id === props.selected?.id || p.id === props.region?.hub)
-  return props.places.filter(p => p.id === areaOf(p)?.hub)
+  if (props.region) return props.places
+  return props.places.filter(p => markerFor(p).kind === 'central')
 })
 const summaries = computed(() => props.focus || props.region || props.filtered
   ? new Map() : regionalStock(props.places))
+const markerTypes = [
+  { type: '중앙 물류센터', kind: 'central', size: 56, rim: '#183f32', layer: 3 },
+  { type: '지역 물류센터', kind: 'regional', size: 32, rim: '#087d78', layer: 2 },
+  { type: '오프라인 매장', kind: 'store', size: 10, rim: '#fff', layer: 0 },
+]
+const otherMarker = { type: '기타 거점', kind: 'other', size: 18, rim: '#687785', layer: 1 }
+const markersByType = new Map(markerTypes.map(marker => [marker.type, marker]))
+const markerFor = place => markersByType.get(place.type) ?? otherMarker
+const legend = computed(() => props.places.some(place => markerFor(place) === otherMarker)
+  ? [...markerTypes, otherMarker] : markerTypes)
+
+function markerStyle(marker) {
+  return { '--marker-size': marker.size + 'px', '--marker-rim': marker.rim, '--marker-layer': marker.layer }
+}
+
 function ring(p) {
   const summary = summaries.value.get(p.id)
   if (!summary) {
@@ -69,7 +81,7 @@ function describe(p) {
   const summary = summaries.value.get(p.id)
   if (summary) return [areaOf(p).name, p.name, ...Object.entries(summary.counts)
     .map(([status,count]) => status+' '+count+'곳')].join(' · ')
-  return p.name+' · '+p.status+(Number.isFinite(p.utilization) ? ' · 적재율 '+Math.round(p.utilization)+'%' : '')
+  return p.name+' · '+p.type+' · '+p.status+(Number.isFinite(p.utilization) ? ' · 적재율 '+Math.round(p.utilization)+'%' : '')
 }
 function locate(p) {
   if (show3d.value && nationalMap) {
@@ -133,30 +145,9 @@ function wheel(event) {
   if (!event.target.closest('canvas, .pin') || event.deltaY === 0) return
   event.preventDefault()
   event.stopPropagation()
-  if (performance.now() < wheelLockedUntil) return
-  const point = local(event)
   const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1)
   const factor = Math.exp(-Math.max(-160, Math.min(160, delta)) * .0025)
-  const target = nationalOverview.value && factor > 1 && wheelRegion(event, point)
-  let magnification
-  if (show3d.value) magnification = nationalMap?.zoom(factor, point)
-  else {
-    zoom(factor, point, false)
-    magnification = view.value.k / minScale
-  }
-  if (target && magnification >= 1.6) {
-    wheelLockedUntil = performance.now() + 480
-    emit('region', target)
-  } else if (props.region && !props.focus && props.progress == null &&
-      factor < 1 && magnification <= (show3d.value ? .74 : 1.08)) {
-    wheelLockedUntil = performance.now() + 480
-    emit('overview')
-  }
-}
-function wheelRegion(event, point) {
-  const id = event.target.closest('.pin')?.dataset.site
-  if (id) return areaOf(labels.value.find(place => place.id === id))
-  return show3d.value ? nationalMap?.regionAt(point) : hit(point)
+  zoom(factor, local(event), false)
 }
 function resize() {
   width = root.value.clientWidth
@@ -211,34 +202,6 @@ function draw() {
     ctx.lineWidth = (props.focus ? 3.5 : 1.9)/k
     ctx.strokeStyle = outgoing ? outbound : inbound
     ctx.stroke(path)
-  }
-  if (props.region) {
-    for (const p of props.places) {
-      if (labels.value.includes(p)) continue
-      const [a,b] = siteFor(p)
-      const radius = (p.id.startsWith('ST') ? 7 : p.id.startsWith('DC') ? 24 : 14)/k
-      ctx.fillStyle = 'white'
-      ctx.beginPath()
-      ctx.arc(a,b,radius,0,Math.PI*2)
-      ctx.fill()
-      ctx.lineCap = 'butt'
-      ctx.lineWidth = radius*.42
-      const fill = Number.isFinite(p.utilization) ? Math.min(1,Math.max(0,p.utilization/100)) : 1
-      ctx.strokeStyle = '#e1e9de'
-      ctx.beginPath()
-      ctx.arc(a,b,radius*.68,0,Math.PI*2)
-      if (fill < 1) ctx.stroke()
-      ctx.strokeStyle = palette[p.status] ?? palette['미집계']
-      ctx.beginPath()
-      ctx.arc(a,b,radius*.68,-Math.PI/2,Math.PI*(2*fill-.5))
-      ctx.stroke()
-      if (k >= 7 && p.status !== '정상') {
-        ctx.fillStyle = '#121c30'
-        ctx.font = 'bold ' + 11/k + 'px sans-serif'
-        ctx.textAlign = 'center'
-        ctx.fillText({'재고 부족':'↓','재고 과잉':'↑','배송 지연':'!'}[p.status] ?? '·', a, b+3.5/k)
-      }
-    }
   }
   ctx.restore()
   drawFleet()
@@ -355,27 +318,11 @@ function vehicleAt([x,y]) {
   return moving.find(m => Math.hypot(m.px-x,m.py-y)<12 ||
     (Math.abs(m.px-x)<12 && Math.abs(m.py-16-y)<9))?.t
 }
-const hoveredSite = shallowRef(null)
-function siteAt([a,b]) {
-  const {x,y,k} = view.value
-  if (props.region) {
-    let best = Infinity
-    let target
-    for (const p of props.places) {
-      const [u,v] = siteFor(p)
-      const d = Math.hypot(a-x-u*k,b-y-v*k)
-      const radius = p.id.startsWith('ST') ? 7 : p.id.startsWith('DC') ? 24 : 14
-      if (d <= radius && d < best) { best = d; target = p }
-    }
-    return target
-  }
-}
 function drag(e) {
   const p = local(e)
   const prev = pointers.get(e.pointerId)
   if (!prev) {
-    hoveredSite.value = siteAt(p)
-    inspected.value = hoveredSite.value ? null : vehicleAt(p)
+    inspected.value = vehicleAt(p)
     const region = hit(p)
     if (hover !== region) { hover = region; draw() }
     return
@@ -393,8 +340,6 @@ function up(e) {
   pointers.delete(e.pointerId)
   if (dragged || e.type === 'pointercancel') return
   const [a,b] = local(e)
-  const target = siteAt([a,b])
-  if (target) return emit('select',target.id)
   const car = vehicleAt([a,b])
   if (car) return emit('track',car)
   const region = hit([a,b])
@@ -402,14 +347,12 @@ function up(e) {
 }
 watch(() => props.region, () => {
   hover = null
-  wheelLockedUntil = Math.max(wheelLockedUntil, performance.now() + 320)
   fit()
 })
 watch(() => props.progress, drawFleet)
 watch(() => props.focus, () => fit())
 watch(() => [props.places,props.trips,props.selected], () => {
   inspected.value = null
-  hoveredSite.value = null
   nationalMap?.setRoutes(shown())
   draw()
 })
@@ -421,13 +364,12 @@ watch(() => props.selected, p => {
   }
   const [cx,cy] = center()
   const [a,b] = siteFor(p)
-  const k = Math.max(view.value.k, p.id.startsWith('ST') ? 10 : 2)
+  const k = Math.max(view.value.k, markerFor(p).kind === 'store' ? 10 : 2)
   move({x:cx-a*k,y:cy-b*k,k})
 })
 watch(() => props.speed,setPlayback)
 watch(nationalOverview, () => {
   inspected.value = null
-  hoveredSite.value = null
   if (nationalOverview.value) drawFleet()
   setPlayback()
 })
@@ -506,11 +448,11 @@ defineExpose({fit})
       @pointermove="inspected = vehicleAt(local($event))" @pointerleave="inspected = null" />
     <canvas ref="traffic" :class="{'fleet-overlay':show3d}" :aria-hidden="show3d" aria-label="물류 지도. 권역과 거점은 목록에서도 선택할 수 있습니다."
       @pointerdown="down" @pointermove="drag" @pointerup="up" @pointercancel="up"
-      @pointerleave="hover=null; inspected=null; hoveredSite=null; draw()" />
-    <button v-for="p in labels" :key="p.id" :data-site="p.id" :style="{...locate(p), '--state':palette[p.status], '--ring':ring(p)}" :aria-label="describe(p)" :title="region ? describe(p) : undefined"
-      :class="['pin',p.id,{donut:progress == null,detail:region || focus, chosen:p.id===selected?.id && region, store:p.id.startsWith('ST'), depot:!p.id.startsWith('DC') && !p.id.startsWith('ST')}]"
+      @pointerleave="hover=null; inspected=null; draw()" />
+    <button v-for="p in labels" :key="p.id" :data-site="p.id" :style="{...locate(p), ...markerStyle(markerFor(p)), '--state':palette[p.status], '--ring':ring(p)}" :aria-label="describe(p)" :title="region ? describe(p) : undefined"
+      :class="['pin',p.id,markerFor(p).kind,{donut:progress == null,detail:region || focus, chosen:p.id===selected?.id && region}]"
       @click="emit('select',p.id)">
-      <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+      <svg v-if="markerFor(p).layer >= 2 || progress != null" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
         <path d="M2 8 12 2 22 8V21H18V10H6V21H2ZM8 12H16V14H8ZM8 16H16V18H8ZM8 20H16V22H8Z"/>
       </svg>
       <span v-if="summaries.has(p.id)" class="summary">
@@ -524,21 +466,21 @@ defineExpose({fit})
         <template v-if="progress == null && Number.isFinite(p.utilization)">적재율 {{Math.round(p.utilization)}}%</template>
       </span>
     </button>
-    <div v-if="hoveredSite" class="site-info" :style="locate(hoveredSite)">
-      {{hoveredSite.name}} <b :data-status="hoveredSite.status">{{hoveredSite.status}}</b>
-      <span v-if="Number.isFinite(hoveredSite.utilization)"> · 적재율 {{Math.round(hoveredSite.utilization)}}%</span>
-      <span v-if="quantities?.has(hoveredSite.id)"> · {{quantities.get(hoveredSite.id)}}개</span>
-    </div>
     <div v-if="highlighted && progress == null" class="route-info">
       <b>{{direction(highlighted,selected)}} · {{highlighted.vehicle}}</b>
       {{highlighted.from.name}} → {{highlighted.to.name}}
     </div>
+    <ul v-if="region && !focus && progress == null" class="facility-legend" aria-label="거점 유형">
+      <li v-for="marker in legend" :key="marker.kind" :style="markerStyle(marker)">
+        <i aria-hidden="true" />{{ marker.type }}
+      </li>
+    </ul>
     <div class="nav-tools">
       <div v-if="nationalOverview && !nationalError" class="view-switch" role="group" aria-label="지도 보기 방식">
         <button :aria-pressed="mode === '3d'" @click="mode = '3d'">3D</button>
         <button :aria-pressed="mode === '2d'" @click="mode = '2d'">2D</button>
       </div>
-      <svg v-if="!show3d" viewBox="0 0 44 58" width="42" aria-label="북쪽">
+      <svg viewBox="0 0 44 58" width="42" aria-label="북쪽">
         <text x="22" y="12" text-anchor="middle" fill="#1b482a" font-size="12" font-weight="800">N</text>
         <circle cx="22" cy="37" r="19" stroke="#ffffff77" fill="#08172488"/>
         <path fill="#ff8768" d="M22 18 29 42 22 38 15 42Z"/><path fill="white" d="M22 54 28 43 22 40 16 43Z"/>
@@ -557,11 +499,11 @@ defineExpose({fit})
 </template>
 
 <style scoped>
-.site-info {position:absolute;z-index:3;pointer-events:none;transform:translate(-50%,calc(-100% - 14px));background:white;color:#203727;box-shadow:0 3px 16px #192b1929;font-size:13px;border-radius:6px;padding:9px;white-space:nowrap}
 .route-info {position:absolute;bottom:27px;left:60%;transform:translateX(-50%);padding:12px;background:white;color:#203727;border-radius:8px;pointer-events:none;z-index:2;font-size:14px;width:max-content;max-width:45%}
 .route-info b {color:#226419;margin-right:8px}
 @media(max-width:859px){.route-info{left:50%;max-width:92%}}
 .atlas, canvas {position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+.atlas {isolation:isolate}
 .atlas::after {content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(#a3eaff0a 1px,transparent 1px),linear-gradient(90deg,#a3eaff0a 1px,transparent 1px);background-size:64px 64px;box-shadow:inset 0 0 90px #8aa59522}
 canvas {touch-action:none;cursor:grab}
 canvas:active {cursor:grabbing}
@@ -582,8 +524,6 @@ canvas:active {cursor:grabbing}
 .pin.DC-06 {--gap:55px}
 .pin.detail {--gap:38px}
 .pin.detail.chosen {z-index:1}
-.atlas .pin.depot {background:#6af5f5;box-shadow:0 0 0 3px #6af5f566}
-.atlas .pin.store {background:#ff9879;box-shadow:0 0 0 3px #ff987966}
 .atlas .pin.pin {background:var(--state);box-shadow:0 0 0 3px white,0 2px 12px #13221455;color:#091827}
 .pin em::before {content:'';display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:var(--state)}
 .pin em {display:block;color:#324735;font-style:normal;font-size:12px;font-weight:700}
@@ -642,12 +582,29 @@ canvas:active {cursor:grabbing}
   .pin.DC-02 span {top:-19px}
   .pin.DC-02 span::before {display:none}
 }
-.atlas .pin.donut.detail:not(.depot,.store) {z-index:2}
-.atlas .pin.donut.detail.depot {width:28px;height:28px;--gap:34px}
-.atlas .pin.donut.detail.store {width:14px;height:14px;--gap:21px}
-.atlas .pin.donut.detail:is(:hover,:focus-visible) {z-index:3}
-.pin.donut.detail.depot svg {width:14px;height:14px}
-.pin.donut.detail.store svg {display:none}
-.pin.donut.detail.depot span::before {width:calc(var(--gap) - 14px)}
-.pin.donut.detail.store span::before {width:calc(var(--gap) - 7px)}
+.atlas .pin.donut.detail {
+  width:var(--marker-size);height:var(--marker-size);
+  z-index:var(--marker-layer);
+  --gap:calc(var(--marker-size) / 2 + 14px);
+  box-shadow:0 0 0 1.5px var(--marker-rim),0 2px 6px #13221455;
+}
+.atlas .pin.donut.detail.regional svg {width:16px;height:16px}
+.atlas .pin.donut.detail:is(.chosen,:hover,:focus-visible) {z-index:4}
+.pin.donut.detail span::before {width:14px}
+.facility-legend {
+  position:absolute;bottom:26px;right:24px;display:flex;flex-wrap:wrap;gap:6px 14px;
+  margin:0;padding:8px 12px;list-style:none;background:#fffffff2;border:1px solid #d5e3d4;
+  border-radius:8px;color:#23382c;font-size:12px;pointer-events:none;z-index:5;
+}
+.facility-legend li {display:flex;align-items:center;gap:6px}
+.facility-legend i {
+  display:block;width:max(6px,calc(var(--marker-size) * .38));aspect-ratio:1;
+  border-radius:50%;border:2px solid var(--marker-rim);background:#d9e8dd;
+}
+.facility-legend li:nth-child(3) i {box-shadow:0 0 0 1px #687785}
+.nav-tools {z-index:5}
+@media(max-width:859px) {
+  .facility-legend {left:8px;right:8px;gap:4px 10px;padding:5px 8px}
+  .atlas .pin.donut.detail.central {width:46px;height:46px}
+}
 </style>
