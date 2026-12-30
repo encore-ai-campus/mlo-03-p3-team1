@@ -1,9 +1,11 @@
 # 재고 관련 SQL을 SQLAlchemy text()로 작성하고 전달받은 연결에서 실행합니다.
+import os
 from collections import Counter, defaultdict
 
 from sqlalchemy import bindparam, text
 
 from ..core.exceptions import ConflictException, InvalidRequestException
+from . import lots
 
 # 원장은 거점 재고(warehouse_stock)이고, 상품 총재고(product_stock)는 상품별 거점 재고 합계와 항상 같다.
 REASONS = ("입고", "주문 출고", "취소 복구", "반품 복구", "이동", "조정", "출고")
@@ -68,7 +70,7 @@ def ship_order(connection, order_id, need, postcode):
     """주문 상품을 배송지 권역 우선으로 고른 한 물류센터에서 출고하고, 고른 센터 ID를 돌려준다.
     출고 거점은 재고 이동 이력(stock_movements)의 '주문 출고' 행으로 남는다."""
     center = pick_center(connection, need, region_of(postcode))
-    change_stock(connection, [(center, pid, -qty) for pid, qty in need.items()], "주문 출고", order_id)
+    _change_order_stock(connection, [(center, pid, -qty) for pid, qty in need.items()], "주문 출고", order_id)
     return center
 
 
@@ -91,7 +93,35 @@ def restore_order(connection, order_id, reason):
                                    {"oid": order_id}).all()
         center = _home_center(connection, region_of(postcode)) if items else None
         changes = [(center, pid, qty) for pid, qty in items]
-    change_stock(connection, changes, reason, order_id)
+    _change_order_stock(connection, changes, reason, order_id)
+
+
+def _change_order_stock(connection, changes, reason, order_id):
+    if os.getenv("ORDER_LOT_TRACKING_ENABLED", "").lower() != "true":
+        return change_stock(connection, changes, reason, order_id)
+    if not changes:
+        return
+
+    for product_id in sorted({pid for _, pid, _ in changes}):
+        if lots.lock_product(connection, product_id) is None:
+            raise ConflictException(f"상품 {product_id}의 재고 원장을 찾을 수 없습니다.")
+
+    by_site = {}
+    for warehouse_id, product_id, quantity in sorted(changes, key=lambda row: (row[1], row[0])):
+        key = (warehouse_id, product_id)
+        total = lots.lock_stock(connection, *key)
+        available = dict(lots.lock_lots(connection, *key))
+        if sum(available.values()) != total:
+            raise ConflictException(f"{warehouse_id}의 상품 재고와 LOT 합계가 일치하지 않습니다.")
+        if quantity < 0:
+            allocation = lots.allocate_outbound(available, -quantity)
+        else:
+            allocation = lots.order_restore_allocation(connection, order_id, *key, quantity)
+        by_site[key] = (available, allocation)
+
+    movement_ids = change_stock(connection, changes, reason, order_id, capture_movement_ids=True)
+    for key, (available, allocation) in by_site.items():
+        lots.apply_lots(connection, *key, movement_ids[key], allocation, available)
 
 
 def _home_center(connection, region):
@@ -103,7 +133,7 @@ def _home_center(connection, region):
     return min(centers, key=lambda c: _center_rank(region, c[1], c[2], c[0]))[0]
 
 
-def change_stock(connection, changes, reason, order_id=None, *, operation_id=None):
+def change_stock(connection, changes, reason, order_id=None, *, operation_id=None, capture_movement_ids=False):
     """재고를 바꾸는 유일한 함수. changes는 (거점 ID, 상품 ID, 증감 수량) 목록이다.
 
     거점 재고, 상품 총재고, 이동 이력을 같은 연결에서 함께 바꾼다. 호출하는 쪽의 트랜잭션(engine.begin()) 안에서
@@ -141,7 +171,7 @@ def change_stock(connection, changes, reason, order_id=None, *, operation_id=Non
             INSERT INTO warehouse_stock (warehouse_id, product_id, quantity) VALUES (:wid, :pid, :qty)
         """), {**keys, "qty": qty})
 
-    if operation_id is not None:
+    if operation_id is not None or capture_movement_ids:
         statement = text("""
             INSERT INTO stock_movements (warehouse_id, product_id, quantity, reason, order_id, transfer_id)
             VALUES (:wid, :pid, :qty, :reason, :oid, :transfer)
