@@ -4,6 +4,7 @@ import { renewals } from '../shared/admin_api'
 import { format, getFacility } from '../shared/simulation'
 import StockOverview from './StockOverview.vue'
 import InventoryMovements from './InventoryMovements.vue'
+import IntegratedStock from './IntegratedStock.vue'
 import StockOperation from './StockOperation.vue'
 import { request } from './warehouse'
 import { koreaDate, matchesProduct, movements, summarizeMovements } from './movements'
@@ -106,6 +107,7 @@ watch(() => [props.site.id,renewals.value,isHistory.value,revision.value], async
       </div>
       <StockOperation v-if="ledger === 'stock' && facilities?.length" :site="site" :facilities="facilities"
         :initial-product="product" @changed="stockChanged"/>
+      <IntegratedStock v-if="!ledger && ['오프라인 매장','중앙 물류센터','지역 물류센터'].includes(site.type)" :site="site"/>
       <InventoryMovements v-if="isHistory" :warehouse-id="site.id" :product-id="product?.id"/>
       <p v-else-if="pending" role="status">상품 재고를 불러오는 중입니다.</p>
       <p v-else-if="failure" role="alert">{{failure}}</p>

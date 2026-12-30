@@ -150,11 +150,13 @@ kafka-topics.sh --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" --describe \
 | `cdc_logistics_shipment_sim` | 출고 작업 시뮬레이터 | `shipment_id` | 시뮬레이션용 MongoDB Sink, S3 Sink | 7일 | 운영 중, 정답 대조 완료 |
 | `event_shop_customer_behavior` | 사용자 FastAPI(8002), shop 고객 행동 | `session_id` (UTF-8 문자열) | 분석 consumer 후속, 독립 확인 그룹 `shop_behavior_verify` | 7일 | 생성·설정 확인 완료, producer 배포 진행, 고은빈 |
 | `event_shop_customer_behavior_sim` | 같은 수집 API의 명시적 simulation 이벤트 | `session_id` (UTF-8 문자열) | 확인 그룹 `shop_behavior_verify_sim_<실행 식별자>` | 7일 | 생성 완료, 로컬 FastAPI→운영 broker→consumer 10건 대조 완료, 고은빈 |
-| `cdc_logistics_inventory_lot` | `inventory_lots` | `lot_id` | Spark | 7일 | 예정 |
-| `cdc_logistics_warehouse_lot_stock` | `warehouse_lot_stock` | `warehouse_id`, `product_id`, `lot_id` | MongoDB Sink, S3 Sink | 7일 | Debezium 연결, 상시 Sink 배포 예정 |
-| `cdc_logistics_stock_lot_movement` | `stock_lot_movements` | `movement_id`, `lot_id` | MongoDB Sink, S3 Sink | 7일 | Debezium 연결, 상시 Sink 배포 예정 |
+| `cdc_logistics_inventory_lot` | `inventory_lots` | `lot_id` | MongoDB Kafka Sink, S3 Sink | 7일 | Debezium 연결, Sink 등록 예정 |
+| `cdc_logistics_warehouse_lot_stock` | `warehouse_lot_stock` | `warehouse_id`, `product_id`, `lot_id` | MongoDB Kafka Sink, S3 Sink, 상품 재고 조회 모델 Worker | 7일 | Debezium 및 MongoDB Sink 연결, Bronze 파일 확인, 조회 모델 Worker 적용 예정 |
+| `cdc_logistics_stock_lot_movement` | `stock_lot_movements` | `movement_id`, `lot_id` | MongoDB Kafka Sink, S3 Sink | 7일 | Debezium 및 MongoDB Sink 연결, Bronze 파일 확인 |
 
 LOT 테이블에는 이미 데이터가 있다. CDC를 연결하면 이후 변경만 오므로 기존 행은 증분 스냅샷으로 따로 보낸다.
+
+세 LOT 토픽은 MongoDB Kafka Sink에서 행 단위 복제에, S3 Sink에서 MinIO Bronze 적재에 사용한다. 초기 적재와 실행 서버는 [LOT Kafka Connect 운영 문서](../infra/kafka_connect/admin_lot_cdc/README.md), 상품별 조회 문서 구성은 [MongoDB 재고 조회 문서](inventory_mongo_read_model.md)를 참고한다.
 
 ### 이름을 바꿀 토픽
 

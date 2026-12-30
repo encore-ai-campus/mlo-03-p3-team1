@@ -3,7 +3,7 @@
   "config": {
     "connector.class": "io.aiven.kafka.connect.s3.AivenKafkaConnectS3SinkConnector",
     "tasks.max": "1",
-    "topics": "cdc_logistics_warehouse_lot_stock,cdc_logistics_stock_lot_movement",
+    "topics": "cdc_logistics_inventory_lot,cdc_logistics_warehouse_lot_stock,cdc_logistics_stock_lot_movement",
     "consumer.override.auto.offset.reset": "earliest",
     "key.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
     "value.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
