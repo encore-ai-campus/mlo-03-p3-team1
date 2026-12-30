@@ -15,11 +15,18 @@ def find_orders(connection, stage=None, limit=50, offset=0, claim_status=None):
     where = "WHERE " + " AND ".join(filters) if filters else ""
     return [dict(row) for row in connection.execute(text(f"""
         SELECT o.order_id, o.user_id, u.email, o.created_at, o.stage, o.amount, o.recipient,
+               sm.warehouse_id AS fulfillment_center_id,
+               w.name AS fulfillment_center_name,
                c.claim_type, c.status AS claim_status,
                (SELECT COALESCE(SUM(i.quantity), 0) FROM order_items i
                 WHERE i.user_id=o.user_id AND i.order_id=o.order_id) AS item_count
         FROM orders o
         JOIN users u ON u.user_id=o.user_id
+        LEFT JOIN stock_movements sm ON sm.movement_id = (
+            SELECT MIN(m.movement_id) FROM stock_movements m
+            WHERE m.order_id=o.order_id AND m.reason='주문 출고' AND m.quantity < 0
+        )
+        LEFT JOIN warehouse w ON w.warehouse_id=sm.warehouse_id
         LEFT JOIN order_claims c ON c.user_id=o.user_id AND c.order_id=o.order_id
         {where}
         ORDER BY o.order_id DESC

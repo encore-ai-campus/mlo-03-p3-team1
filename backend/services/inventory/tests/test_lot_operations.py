@@ -28,8 +28,9 @@ def lot_db(tmp_path, monkeypatch):
 
     with engine.begin() as conn:
         for sql in (
-            "CREATE TABLE warehouse (warehouse_id PRIMARY KEY, facility_type, region_id)",
-            "INSERT INTO warehouse VALUES ('DC-1','중앙 물류센터',1),('RC-1','지역 물류센터',1),('ST-1','오프라인 매장',1)",
+            "CREATE TABLE warehouse (warehouse_id PRIMARY KEY, facility_type, region_id, latitude, longitude)",
+            """INSERT INTO warehouse VALUES ('DC-1','중앙 물류센터',1,37.5662,126.9777),
+               ('RC-1','지역 물류센터',1,37.7149,126.6886),('ST-1','오프라인 매장',1,37.5000,127.0000)""",
             "CREATE TABLE product_stock (product_id PRIMARY KEY, quantity)",
             "INSERT INTO product_stock VALUES (1,12)",
             "CREATE TABLE warehouse_stock (warehouse_id, product_id, quantity, PRIMARY KEY (warehouse_id,product_id))",
@@ -37,8 +38,10 @@ def lot_db(tmp_path, monkeypatch):
             """CREATE TABLE stock_movements (movement_id INTEGER PRIMARY KEY, warehouse_id, product_id, quantity,
                reason, order_id, transfer_id)""",
             """CREATE TABLE inventory_lots (lot_id INTEGER PRIMARY KEY, product_id, lot_code, received_on,
-               date_status)""",
-            "INSERT INTO inventory_lots VALUES (10,1,'OLD',NULL,'UNKNOWN'),(20,1,'NEW',NULL,'UNKNOWN')",
+               expires_on, date_status)""",
+            """INSERT INTO inventory_lots VALUES
+               (10,1,'OLD','2026-01-01','2099-01-01','GENERATED'),
+               (20,1,'NEW','2026-02-01','2098-01-01','GENERATED')""",
             """CREATE TABLE warehouse_lot_stock (warehouse_id, product_id, lot_id, quantity,
                PRIMARY KEY (warehouse_id,product_id,lot_id))""",
             "INSERT INTO warehouse_lot_stock VALUES ('DC-1',1,20,7),('DC-1',1,10,3),('ST-1',1,20,2)",
@@ -119,7 +122,7 @@ def test_order_lot_checkout_and_restore_use_same_allocations(lot_db, monkeypatch
     with lot_db.begin() as conn:
         assert ship_order(conn, 48, {1: 4}, "06000") == "DC-1"
     assert get_rows(lot_db, "SELECT lot_id, quantity FROM stock_lot_movements ORDER BY lot_id") == [
-        (10, -3), (20, -1)]
+        (20, -4)]
     with lot_db.begin() as conn:
         restore_order(conn, 48, "취소 복구")
         restore_order(conn, 48, "취소 복구")
@@ -127,7 +130,7 @@ def test_order_lot_checkout_and_restore_use_same_allocations(lot_db, monkeypatch
     assert get_rows(lot_db, """
         SELECT lot_id, quantity FROM warehouse_lot_stock WHERE warehouse_id='DC-1' ORDER BY lot_id
     """) == [(10, 3), (20, 7)]
-    assert get_rows(lot_db, "SELECT COUNT(*) FROM stock_lot_movements") == [(4,)]
+    assert get_rows(lot_db, "SELECT COUNT(*) FROM stock_lot_movements") == [(2,)]
 
 
 def test_order_legacy_return_preserves_unknown_lot(lot_db, monkeypatch):
