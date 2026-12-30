@@ -172,10 +172,13 @@
 .shop .storeMapPopup strong{font-size:14px}
 .shop .storeMapPopup span{font-size:12px;line-height:1.45;color:#63736c;white-space:normal}
 .shop .storeMapPinHost{background:transparent;border:0}
-.shop .storeMapPin{display:block;width:24px;height:24px;border:3px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 2px 8px #102a2455}
+.shop .storeMapPin{position:relative;display:block;width:24px;height:24px;border:3px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 2px 8px #102a2455}
 .shop .storeMapPin::after{content:"";position:absolute;width:7px;height:7px;left:5px;top:5px;border-radius:50%;background:#fff}
 .shop .storeMapPin--store{background:#f47721}
 .shop .storeMapPin--user{background:#078568}
+.shop .storeMapUserPin{position:relative;display:block;width:90px;height:54px}
+.shop .storeMapUserPin .storeMapPin{position:absolute;left:33px;bottom:4px}
+.shop .storeMapUserLabel{position:absolute;left:50%;bottom:35px;transform:translateX(-50%);padding:4px 9px;border:2px solid #fff;border-radius:14px;background:#087957;color:#fff;box-shadow:0 2px 8px #102a2455;font-size:12px;font-weight:800;white-space:nowrap}
 
 .shop .mapHost{isolation:isolate}
 .shop .carousel{position:relative;overflow:hidden;border-radius:20px;margin-top:24px}
