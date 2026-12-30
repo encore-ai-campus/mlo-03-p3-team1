@@ -17,8 +17,18 @@ MariaDB `umni.product_questions` → Debezium `product-connector` → Kafka `pro
    ```
 
 4. `product-connector` 전체 설정을 안전한 위치에 백업한다. [Source 변경분](source_delta.example.json)의 테이블과 변환기를 기존 목록에 추가하고 나머지 기존 설정을 유지한다. 예시는 토픽 접두사 `shop` 기준이다. 스키마 이력이 초기 캡처 테이블로 한정된 환경에서는 사용 중인 Debezium 버전의 스키마 이력 절차를 적용한 뒤 변경한다.
-5. [Sink 설정](mongodb_sink.example.json)에 실행 환경의 MongoDB URI를 주입해 등록한다. Source와 Sink의 커넥터와 태스크 상태가 모두 `RUNNING`인지 확인한다.
+5. [Sink 설정](mongodb_sink.example.json)에 실행 환경의 MongoDB URI를 주입해 등록한다. Source와 Sink의 커넥터와 태스크 상태가 모두 `RUNNING`인지 확인한다. 예시의 `keyFlagToBoolean` 변환은 빼지 않는다. 이유는 [키 타입](#키-타입)을 참고한다.
 6. [예시 데이터 SQL](../../../backend/sql/modules/seed_product_questions.sql)을 한 번 실행해 상품별 첫 예시를 삽입한다. 저장소 루트에서 `python backend/scripts/expand_product_questions.py --apply`를 실행하면 첫 예시가 있는 동일 상품 11,332개에 상품별 총 30~40건을 채운다. 상품 ID로 목표 수량을 정하며, 같은 상품 목록에서 재시도하면 기본키로 중복을 방지한다. 이후 상품 등록 시 예시는 자동 생성되지 않는다.
+
+## 키 타입
+
+MongoDB 문서의 `_id.is_example`은 불리언이고 상품 상세 API도 `[false, true]`로만 조회한다. 반면 스냅샷은 `tinyint(1)` 칼럼을 숫자(`int8`)로 보낸다. MongoDB는 `1`과 `true`를 다른 키로 보므로, 변환 없이 적재하면 같은 Q&A가 숫자 키로 한 번 더 저장되고 API에는 나오지 않는다. 그래서 Sink에서 `Cast$Key`로 키를 불리언으로 바꾼다.
+
+실행 중이던 Sink에 이 변환을 추가할 때는 일시 중지했다가 재개하지 말고, 토픽에 새 메시지가 들어오기 전에 설정을 적용한다. 2026-12-30에 중지한 Sink의 설정을 바꾸고 재개했을 때 첫 500건이 변환 없이 저장됐다. 적용 후 아래 결과가 0인지 확인한다.
+
+```javascript
+db.getSiblingDB("umni").product_questions_cdc.countDocuments({"_id.is_example": {$type: "int"}})
+```
 
 ## 검증과 복구
 
