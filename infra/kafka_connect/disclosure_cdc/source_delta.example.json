@@ -1,7 +1,7 @@
 {
   "transforms.routeDisclosure.type": "org.apache.kafka.connect.transforms.RegexRouter",
   "transforms.routeDisclosure.regex": "^shop\\.umni\\.product_disclosures$",
-  "transforms.routeDisclosure.replacement": "product_disclosure_cdc",
+  "transforms.routeDisclosure.replacement": "cdc_shop_product_disclosure",
   "read.only": "true",
   "signal.enabled.channels": "kafka",
   "signal.kafka.topic": "shop-signal",

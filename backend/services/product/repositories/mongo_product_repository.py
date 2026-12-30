@@ -13,8 +13,10 @@ from .catalog_repository import DISCLOSURE_FIELDS
 from .detail_image_urls import detail_image_urls
 
 SNAPSHOT_KIND = "shop_product_snapshot_v1"
-PRODUCT_CDC_COLLECTION = "product_cdc"
-DISCLOSURE_CDC_COLLECTION = "product_disclosure_cdc"
+PRODUCT_CDC_COLLECTION = "cdc_shop_product"
+DISCLOSURE_CDC_COLLECTION = "cdc_shop_product_disclosure"
+REVIEW_CDC_COLLECTION = "cdc_shop_review"
+QUESTION_CDC_COLLECTION = "cdc_shop_product_question"
 MONGO_CONNECTION_KEYS = ("MONGO_HOST", "MONGO_USER", "MONGO_PASSWORD", "MONGO_DB")
 
 
@@ -50,7 +52,7 @@ def read_cdc_product(pid):
         row = db[PRODUCT_CDC_COLLECTION].find_one({"_id": {"product_id": pid}})
         if row is None:
             return None
-        reviews = db["reviews_cdc"].count_documents({"_id.product_id": pid})
+        reviews = db[REVIEW_CDC_COLLECTION].count_documents({"_id.product_id": pid})
         rating = row.get("rating_pct")
         return {
             "product": {
@@ -81,7 +83,7 @@ def read_cdc_disclosure(db, pid):
 
 def read_cdc_reviews(pid, limit, offset):
     try:
-        reviews = cdc_database()["reviews_cdc"]
+        reviews = cdc_database()[REVIEW_CDC_COLLECTION]
         query = {"_id.product_id": pid}
         summary = next(reviews.aggregate([
             {"$match": query},
@@ -101,7 +103,7 @@ def read_cdc_reviews(pid, limit, offset):
 
 def read_cdc_questions(pid, limit, offset):
     try:
-        questions = cdc_database()["product_questions_cdc"]
+        questions = cdc_database()[QUESTION_CDC_COLLECTION]
         page = next(questions.aggregate([
             {"$match": {"product_id": pid, "_id.is_example": {"$in": [False, True]}}},
             {"$facet": {

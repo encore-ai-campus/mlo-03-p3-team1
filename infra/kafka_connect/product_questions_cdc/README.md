@@ -1,6 +1,6 @@
 # 상품 Q&A CDC
 
-MariaDB `umni.product_questions` → Debezium `product-connector` → Kafka `product_questions_cdc` → MongoDB Kafka Sink의 Debezium `RdbmsHandler` → MongoDB `umni.product_questions_cdc`
+MariaDB `umni.product_questions` → Debezium `product-connector` → Kafka `cdc_shop_product_question` → MongoDB Kafka Sink의 Debezium `RdbmsHandler` → MongoDB `umni.cdc_shop_product_question`
 
 - 상품 상세의 공개 Q&A API는 MongoDB 설정이 있는 환경에서 이 컬렉션의 공개 문의와 상품별 예시를 조회한다. 회원 문의를 먼저 보여 주고 작성자는 마스킹하며, 예시에는 음수 ID를 부여한다.
 - 신규 공개 상품 문의와 답변 변경은 MariaDB 트리거가 같은 트랜잭션에서 복제용 테이블에 반영한다. 공개 해제와 삭제는 복제 행을 지운다. 복제본에는 회원 ID나 이메일을 저장하지 않는다. 이관 이전 공개 문의는 이 컬렉션에 적재된 경우에 조회할 수 있다.
@@ -13,7 +13,7 @@ MariaDB `umni.product_questions` → Debezium `product-connector` → Kafka `pro
 
    ```bash
    kafka-topics.sh --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" \
-     --create --topic product_questions_cdc --partitions 3
+     --create --topic cdc_shop_product_question --partitions 3
    ```
 
 4. `product-connector` 전체 설정을 안전한 위치에 백업한다. [Source 변경분](source_delta.example.json)의 테이블과 변환기를 기존 목록에 추가하고 나머지 기존 설정을 유지한다. 예시는 토픽 접두사 `shop` 기준이다. 스키마 이력이 초기 캡처 테이블로 한정된 환경에서는 사용 중인 Debezium 버전의 스키마 이력 절차를 적용한 뒤 변경한다.
@@ -27,11 +27,11 @@ MongoDB 문서의 `_id.is_example`은 불리언이고 상품 상세 API도 `[fal
 실행 중이던 Sink에 이 변환을 추가할 때는 일시 중지했다가 재개하지 말고, 토픽에 새 메시지가 들어오기 전에 설정을 적용한다. 2026-12-30에 중지한 Sink의 설정을 바꾸고 재개했을 때 첫 500건이 변환 없이 저장됐다. 적용 후 아래 결과가 0인지 확인한다.
 
 ```javascript
-db.getSiblingDB("umni").product_questions_cdc.countDocuments({"_id.is_example": {$type: "int"}})
+db.getSiblingDB("umni").cdc_shop_product_question.countDocuments({"_id.is_example": {$type: "int"}})
 ```
 
 ## 검증과 복구
 
-- MariaDB에서 예시 상품 수가 11,332개이고 상품별 건수가 30~40건인지 확인한다. MongoDB에서 `db.getSiblingDB("umni").product_questions_cdc.countDocuments({"_id.is_example": true})`를 확인하고 상품별 건수와 상품 ID 목록을 대조한다.
+- MariaDB에서 예시 상품 수가 11,332개이고 상품별 건수가 30~40건인지 확인한다. MongoDB에서 `db.getSiblingDB("umni").cdc_shop_product_question.countDocuments({"_id.is_example": true})`를 확인하고 상품별 건수와 상품 ID 목록을 대조한다.
 - 공개 상품 문의 등록과 답변 변경이 동일 MongoDB 키 `{is_example, question_id}`에 반영되는지 확인한다. 비공개 문의와 1:1 문의는 이벤트가 없어야 한다. 공개 해제 및 삭제 후에는 복제 문서가 사라져야 한다. 상품 상세에서 최초 페이지와 더 보기, 예시 표시를 확인한 후 쓰기를 재개한다.
 - 예시만 되돌릴 경우 CDC를 유지한 채 `DELETE FROM umni.product_questions WHERE is_example=1`을 실행하고 MongoDB에서 예시가 제거됐는지 확인한다. 전체 변경을 되돌리려면 애플리케이션을 먼저 복원하고, 문의 쓰기를 중단한 상태에서 Sink 중지 및 Source 설정 복원 후 이 모듈의 트리거와 테이블을 제거한다.

@@ -1,11 +1,11 @@
 {
-  "name": "product_questions_cdc_mongodb_sink",
+  "name": "cdc_shop_product_question_mongodb_sink",
   "config": {
     "connector.class": "com.mongodb.kafka.connect.MongoSinkConnector",
     "tasks.max": "1",
-    "topics": "product_questions_cdc",
+    "topics": "cdc_shop_product_question",
     "database": "umni",
-    "collection": "product_questions_cdc",
+    "collection": "cdc_shop_product_question",
     "connection.uri": "<mongodb_connection_uri>",
     "change.data.capture.handler": "com.mongodb.kafka.connect.sink.cdc.debezium.rdbms.RdbmsHandler",
     "key.converter": "org.apache.kafka.connect.json.JsonConverter",

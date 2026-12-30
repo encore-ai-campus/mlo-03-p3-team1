@@ -4,9 +4,9 @@
 
 | MariaDB 테이블 | 8083의 공유 Source | Kafka 토픽 | 리뷰 전용 Sink | MongoDB 컬렉션 |
 | --- | --- | --- | --- | --- |
-| `umni.reviews` | `product-connector` | `cdc_shop_review` (target) | `reviews_cdc_mongodb_sink` | `umni.reviews_cdc` |
+| `umni.reviews` | `product-connector` | `cdc_shop_review` | `cdc_shop_review_mongodb_sink` | `umni.cdc_shop_review` |
 
-[8083으로 통합한 Worker](../README.md)에서 상품과 리뷰가 같은 Source를 사용한다. Source의 `routeReview` 변환은 `shop.umni.reviews`를 `cdc_shop_review`로 보낸다. 리뷰 Sink는 이 토픽을 구독해 기존 MongoDB 컬렉션 `umni.reviews_cdc`에 리뷰당 문서 하나를 유지한다. 운영 전환이 끝날 때까지 Source와 Sink는 현재 토픽 `reviews_cdc`를 사용한다. Sink 이름·consumer group·MongoDB 컬렉션은 변경하지 않는다.
+[8083으로 통합한 Worker](../README.md)에서 상품과 리뷰가 같은 Source를 사용한다. Source의 `routeReview` 변환은 `shop.umni.reviews`를 `cdc_shop_review`로 보낸다. 리뷰 Sink는 이 토픽을 구독해 MongoDB 컬렉션 `umni.cdc_shop_review`에 리뷰당 문서 하나를 유지한다.
 
 ## 설정 파일 사용
 
@@ -49,7 +49,7 @@
 
 ```javascript
 // mongosh에서 userId, orderId, productId를 테스트 주문 상세의 숫자 값으로 지정
-const reviews = db.getSiblingDB("umni").reviews_cdc
+const reviews = db.getSiblingDB("umni").cdc_shop_review
 const key = {"_id.user_id": userId, "_id.order_id": orderId, "_id.product_id": productId}
 reviews.findOne(key)
 reviews.countDocuments(key)
@@ -57,7 +57,7 @@ reviews.countDocuments(key)
 
 ```bash
 curl -fsS 'http://192.168.0.131:8083/connectors?expand=status'
-/etc/kafka/bin/kafka-consumer-groups.sh --bootstrap-server 192.168.0.131:9092 --describe --group connect-reviews_cdc_mongodb_sink
+/etc/kafka/bin/kafka-consumer-groups.sh --bootstrap-server 192.168.0.131:9092 --describe --group connect-cdc_shop_review_mongodb_sink
 ```
 
 이전 운영 검증에서는 별점이 4 → 5 → 3으로 바뀌는 동안 문서 1건을 유지했고 삭제 후 0건을 확인했다. 상품 CDC도 상품 1번의 판매가를 26,400원 → 26,401원 → 26,400원으로 변경·복원해 동일 상품 문서의 갱신을 확인했다.
