@@ -256,6 +256,23 @@ test('근처 매장 동작은 매장 코드로 연결하고 등록 전 임의 �
   assert.match(source, /@click="openStorePage">엄니도영 매장/)
 })
 
+test('지도는 내 위치를 표시하고 재확인 때 해당 핀으로 이동하며 휠 확대를 허용한다', () => {
+  const map = readFileSync(new URL('../src/components/StoreLocationMap.vue', import.meta.url), 'utf8')
+  const shop = readFileSync(new URL('../src/views/BeautyShop.vue', import.meta.url), 'utf8')
+  assert.match(map, /storeMapUserLabel[^>]*>내 위치/)
+  assert.match(map, /scrollWheelZoom: true/)
+  assert.match(map, /props\.focusTarget === 'user' \? userMarker : storeMarker/)
+  assert.match(shop, /mapFocusTarget\.value = 'user'\s+mapFocusRequest\.value\+\+/)
+  assert.match(shop, /@click="openStoreLocationMap">매장 위치 찾기/)
+})
+
+test('상품 상세는 저장된 관심 매장을 재고 표시와 지도 이동에 사용한다', () => {
+  const source = readFileSync(new URL('../src/views/BeautyShop.vue', import.meta.url), 'utf8')
+  assert.match(source, /const myStoreStock = useStockRequest\(\(\) => preferredStore\.value && panel\.value === '상품 상세'/)
+  assert.match(source, /preferredStore \? preferredStore\.name \+ ' · ' \+ myStoreLabel : '관심 매장을 확인하고 재고 보기'/)
+  assert.doesNotMatch(source, /confirmedStore/)
+})
+
 test('답변 시각은 UTC DB 값을 한국 날짜로 표시한다', () => {
   assert.equal(koreaDay('2026-12-21T16:30:00'), '2026.12.22')
   assert.equal(koreaDay('2026-12-21T01:00:00Z'), '2026.12.21')

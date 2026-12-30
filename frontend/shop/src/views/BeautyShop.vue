@@ -79,13 +79,13 @@ async function saveReview(review) {
 }
 const store = saved('store', '')
 const storeConfirmed = saved('storeConfirmed', false)
-const confirmedStore = ref('')
 const preferredStore = computed(() => {
   const id = account.value.preferred_store_id || (storeConfirmed.value ? store.value : '')
   return branches.find(branch => branch.i === id) || null
 })
 const storeMenuOpen = ref(false)
 const mapFocusRequest = ref(0)
+const mapFocusTarget = ref('store')
 function openPreferredStore() {
   const id = preferredStore.value?.i
   if (!id) return
@@ -95,7 +95,12 @@ function openPreferredStore() {
 function openStorePage() {
   storeMenuOpen.value = false
   if (preferredStore.value?.i) openPreferredStore()
-  else show('매장 재고 찾기')
+  else openStoreLocationMap()
+}
+function openStoreLocationMap() {
+  storeMenuOpen.value = false
+  const id = preferredStore.value?.i || ''
+  show('매장 재고 찾기', current.value, id, '#store-location-map')
 }
 async function confirmStore(id) {
   const selected = branches.find(branch => branch.i === id)
@@ -109,7 +114,7 @@ async function confirmStore(id) {
     try { localStorage.setItem('omni:products:store', JSON.stringify(id)) }
     catch { return toast('매장을 저장하지 못했어요. 브라우저 저장 설정을 확인해 주세요.') }
   }
-  store.value = confirmedStore.value = id
+  store.value = id
   storeConfirmed.value = true
   behavior?.setRegion(selected.region_id, 'confirmed_store')
   toast('관심 매장을 확인했어요.')
@@ -125,6 +130,7 @@ async function showNearbyStore(b) {
   branch.value = ''
   inventoryCode.value = b.code
   byStore.value = true
+  mapFocusTarget.value = 'store'
   mapFocusRequest.value++
   await nextTick()
   document.getElementById('store-location-map')?.scrollIntoView({behavior:'smooth', block:'center'})
@@ -140,7 +146,7 @@ const locating = ref(false)
 const locationError = ref('')
 const nearbyHeading = ref()
 watch(()=>account.value.preferred_store_id,id=>{if(stores[id])store.value=id})
-// 선택 매장이 없거나 DB에 없는 매장이면 기본 관심 매장, 그다음 첫 매장으로 바꾼다.
+// 관심 매장이 없거나 DB에 없으면 임의 매장을 선택된 관심 매장으로 표시하지 않는다.
 watch(storesReady, ready => {
   if (!ready) return
   const preferred = account.value.preferred_store_id
@@ -372,12 +378,12 @@ const stockShort = computed(() => basket.value.some(p => quantities.value[p.id] 
 const payMethods = ['카드', '계좌이체', '간편결제']
 const payMethod = ref('카드')
 // 상품 상세의 선택 매장 재고와 뷰티 추천의 지역 매장 재고는 DB 매장 재고(상품 ID → 수량)를 쓴다.
-const myStoreStock = useStockRequest(() => confirmedStore.value && panel.value === '상품 상세' && disclosureState.value === 'ready' && !detailStock.value && stores[store.value]
-  ? 'stores/' + encodeURIComponent(store.value) : '')
+const myStoreStock = useStockRequest(() => preferredStore.value && panel.value === '상품 상세' && disclosureState.value === 'ready' && !detailStock.value
+  ? 'stores/' + encodeURIComponent(preferredStore.value.i) : '')
 const areaStock = useStockRequest(() => panel.value === '뷰티 추천' && area.value
   ? 'stores/' + encodeURIComponent(area.value) : '')
 // 매장 재고를 받기 전이면 null, 받은 뒤 목록에 없는 상품은 그 매장 재고 0이다.
-const myStoreQuantity = computed(() => detailStock.value ? detailStock.value[store.value] ?? 0
+const myStoreQuantity = computed(() => detailStock.value ? detailStock.value[preferredStore.value?.i] ?? 0
   : myStoreStock.data.value ? myStoreStock.data.value[current.value.id] ?? 0 : null)
 const myStoreLabel = computed(() => disclosureState.value === 'error' || myStoreStock.failed.value ? '재고 확인 실패'
   : myStoreQuantity.value === null ? '재고 확인 중'
@@ -416,6 +422,8 @@ function useCurrentLocation() {
   navigator.geolocation.getCurrentPosition(({coords}) => {
     const location = {lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy}
     userLocation.value = location
+    mapFocusTarget.value = 'user'
+    mapFocusRequest.value++
     userLocationAddress.value = ''
     resolvingLocationAddress.value = true
     reverseGeocodeCoordinates(location).then(address => { userLocationAddress.value = address })
@@ -613,6 +621,7 @@ watch([inventoryStore, () => route.hash], async ([selected, hash]) => {
   if (!selected || hash !== '#store-location-map') return
   await nextTick()
   document.getElementById('store-location-map')?.scrollIntoView({block:'center'})
+  mapFocusTarget.value = 'store'
   mapFocusRequest.value++
 }, {flush:'post'})
 function search(q) {
@@ -753,7 +762,6 @@ watch([sessionReady,()=>route.fullPath],()=>{
 watch(()=>user.value?.user_id,()=>{
   recipient.value=postcode.value=address.value=detail.value=''
   recentAddresses.value = []
-  confirmedStore.value = ''
   saveForLater.value = false
   behavior?.setRegion(null)
 })
@@ -816,7 +824,7 @@ watch(stockView,view=>{
           <div v-if="storeMenuOpen" class="storeHoverPanel">
             <p v-if="preferredStore">관심 매장은 <button type="button" class="storeHoverName" @click="openPreferredStore">{{ preferredStore.name }}</button> 입니다.</p>
             <p v-else>관심 매장을 아직 등록하지 않았어요.</p>
-            <button type="button" class="storeHoverAction" @click="show('매장 재고 찾기')">매장 위치 찾기</button>
+            <button type="button" class="storeHoverAction" @click="openStoreLocationMap">매장 위치 찾기</button>
           </div>
         </div>
       </div>
@@ -1059,8 +1067,8 @@ watch(stockView,view=>{
           <div v-if="benefitBadges(current).length" class="benefitBadges">
             <span v-for="badge in benefitBadges(current)" :key="badge">{{ badge }}</span>
           </div>
-          <button class="row branch" @click="show('매장 재고 찾기')">
-            {{ confirmedStore ? stores[store] + ' · ' + myStoreLabel : '관심 매장을 확인하고 재고 보기' }} <Icon name="next" />
+          <button class="row branch" @click="preferredStore ? openPreferredStore() : show('매장 재고 찾기')">
+            {{ preferredStore ? preferredStore.name + ' · ' + myStoreLabel : '관심 매장을 확인하고 재고 보기' }} <Icon name="next" />
           </button>
           <dl class="purchaseSummary">
             <div><dt>수량</dt><dd class="step">
@@ -1219,7 +1227,7 @@ watch(stockView,view=>{
             <h3 id="store-location-title">내 위치와 매장 위치</h3>
             <p v-if="userLocation" role="status">{{ resolvingLocationAddress ? '동 단위 위치를 확인하고 있어요.' : userLocationAddress || '동 단위 주소를 확인하지 못했어요.' }}<small v-if="userLocation.accuracy"> · GPS 오차 반경 약 {{ Math.round(userLocation.accuracy) }}m</small></p>
             <p v-if="inventoryStore">{{ inventoryStore.displayName }} · {{ inventoryStore.address }}</p>
-            <StoreLocationMap :store="inventoryStore" :user-location="userLocation" :user-location-address="userLocationAddress" :focus-request="mapFocusRequest" />
+            <StoreLocationMap :store="inventoryStore" :user-location="userLocation" :user-location-address="userLocationAddress" :focus-request="mapFocusRequest" :focus-target="mapFocusTarget" />
           </section>
           <section v-if="byStore || stockItems.some(p => p.id === current.id)" class="nearbyStock" aria-labelledby="nearby-stores">
             <div class="row">
