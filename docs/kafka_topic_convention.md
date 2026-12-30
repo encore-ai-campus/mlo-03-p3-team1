@@ -146,6 +146,8 @@ kafka-topics.sh --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" --describe \
 |---|---|---|---|---|---|
 | `event_logistics_shipment` | 출고 작업 Outbox | `shipment_id` | Spark | 7일 | 예정 |
 | `event_logistics_shipment_sim` | 출고 작업 시뮬레이터 | `shipment_id` | Spark (시뮬레이션) | 7일 | 예정 |
+| `cdc_logistics_warehouse_stock` | `warehouse_stock` / Debezium | `warehouse_id`, `product_id` | `warehouse_bronze_archive` | 7일 | 예정 |
+| `cdc_logistics_stock_movement` | `stock_movements` / Debezium | `movement_id` | `warehouse_bronze_archive` | 7일 | 예정 |
 | `cdc_logistics_inventory_lot` | `inventory_lots` | `lot_id` | Spark | 7일 | 예정 |
 | `cdc_logistics_warehouse_lot_stock` | `warehouse_lot_stock` | `warehouse_id`, `product_id`, `lot_id` | Spark | 7일 | 예정 |
 | `cdc_logistics_stock_lot_movement` | `stock_lot_movements` | `movement_id`, `lot_id` | Spark | 7일 | 예정 |

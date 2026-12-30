@@ -58,7 +58,7 @@ def main():
     client.head_bucket(Bucket=bucket)
     consumer = Consumer({
         "bootstrap.servers": os.environ["KAFKA_BOOTSTRAP_SERVERS"],
-        "group.id": os.environ.get("KAFKA_CONSUMER_GROUP", "warehouse-bronze"),
+        "group.id": os.environ.get("KAFKA_CONSUMER_GROUP", "warehouse_bronze_archive"),
         "enable.auto.commit": False,
         "auto.offset.reset": "earliest",
         "isolation.level": "read_committed",

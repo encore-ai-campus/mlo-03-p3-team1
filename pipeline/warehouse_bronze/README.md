@@ -1,15 +1,17 @@
-﻿# 재고 CDC Bronze 운영 절차
+# 재고 CDC Bronze 운영 절차
 
 MariaDB 재고 테이블 두 개를 기존 `product-connector`로 수집하고 MinIO의 비공개 `inventory-bronze` 버킷에 보관합니다. 관리자의 입출고 내역은 기존 MariaDB 조회 API를 사용합니다.
 
 ## Kafka 토픽 등록
 
-[Kafka 규칙 PR #220](https://github.com/encore-ai-campus/mlo-03-p3-team1/pull/220)의 물류 영역 CDC 규칙을 적용합니다.
+[Kafka 토픽 규칙](../../docs/kafka_topic_convention.md#4-토픽-목록)의 물류 영역 CDC 규칙을 적용합니다.
 
 | 토픽 | 원본 테이블 및 메시지 키 | 파티션 / 복제 | 상태 |
 |---|---|---|---|
 | `cdc_logistics_warehouse_stock` | `umni.warehouse_stock` · 거점 ID와 상품 ID | 3 / 1 | 예정 |
 | `cdc_logistics_stock_movement` | `umni.stock_movements` · 이력 ID | 3 / 1 | 예정 |
+
+두 원본 테이블의 스키마를 검토했습니다. 메시지에는 거점·상품·이력 식별자, 수량, 처리 사유와 처리 시각이 포함됩니다. 이력에는 이름·주소·연락처 없이 내부 주문 식별자만 포함됩니다. Bronze 소비자는 메시지 본문을 로그에 출력하지 않습니다.
 
 ## 적용 순서
 
@@ -57,13 +59,13 @@ printf '%s\n' 'shop:{"type":"execute-snapshot","data":{"data-collections":["umni
 
 ### 소비자 설치 및 검증
 
-`archive.py`, `requirements.txt`를 `/opt/omni-warehouse-bronze`에 설치하고 해당 위치의 격리된 Python 가상환경에 패키지를 설치합니다. 예제 systemd 유닛의 `omni-bronze` 전용 실행 계정을 준비하고 환경 파일에 `KAFKA_BOOTSTRAP_SERVERS`, `MINIO_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, 필요 시 `AWS_DEFAULT_REGION`을 주입합니다. 기본 버킷은 `inventory-bronze`이며 기본 Kafka 그룹은 `warehouse-bronze`입니다.
+`archive.py`, `requirements.txt`를 `/opt/omni-warehouse-bronze`에 설치하고 해당 위치의 격리된 Python 가상환경에 패키지를 설치합니다. 예제 systemd 유닛의 `omni-bronze` 전용 실행 계정을 준비하고 환경 파일에 `KAFKA_BOOTSTRAP_SERVERS`, `MINIO_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, 필요 시 `AWS_DEFAULT_REGION`을 주입합니다. 기본 버킷은 `inventory-bronze`이며 기본 Kafka 그룹은 `warehouse_bronze_archive`입니다.
 
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable --now omni_warehouse_bronze
 sudo journalctl -u omni_warehouse_bronze -n 50
-kafka-consumer-groups.sh --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" --describe --group warehouse-bronze
+kafka-consumer-groups.sh --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" --describe --group warehouse_bronze_archive
 mc ls --recursive "$MINIO_ALIAS/inventory-bronze/raw_events/"
 ```
 
