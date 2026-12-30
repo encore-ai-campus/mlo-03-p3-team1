@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import ValidationError
 
-from common.core.exceptions import ConflictException
+from common.core.exceptions import AppException, ConflictException
 from common.member.repository import Members
 from common.member.schemas import Address
 from common.shipment import settings, workflow
@@ -25,8 +25,8 @@ def test_price_mismatch_cannot_place_order():
 class CheckoutConnection:
     # 주문 SQL은 MariaDB 전용 구문(FOR UPDATE, UPDATE ... JOIN)을 써서 SQLite로 실행할 수 없다.
     # 실행된 SQL과 파라미터를 기록하고 SQL 종류별로 준비한 결과를 돌려준다.
-    def __init__(self, items=(), stage=0):
-        self.items, self.stage, self.calls = items, stage, []
+    def __init__(self, items=(), stage=0, shipment_id=None):
+        self.items, self.stage, self.shipment_id, self.calls = items, stage, shipment_id, []
 
     def execute(self, statement, params):
         sql = " ".join(str(statement).split())
@@ -36,8 +36,10 @@ class CheckoutConnection:
             result.all.return_value = self.items
         elif sql.startswith("SELECT stage"):
             result.scalar.return_value = self.stage
-        elif sql.startswith(("SELECT shipment_id", "SELECT setting_value")):
-            result.scalar.return_value = None  # 출고 작업이 없는 주문, 저장된 설정 없음
+        elif sql.startswith("SELECT shipment_id"):
+            result.scalar.return_value = self.shipment_id  # 기본은 출고 작업이 없는 주문
+        elif sql.startswith("SELECT setting_value"):
+            result.scalar.return_value = None  # 저장된 설정 없음
         elif sql.startswith("INSERT INTO orders"):
             result.lastrowid = 55
         return result
@@ -161,3 +163,22 @@ def test_cancel_stops_shipment_before_restoring_stock(monkeypatch):
     db.stage = 3
     checkout_repository.claim(repo, Claim(user_id=1, revision=0, order=7, action="반품"))
     assert calls == []
+
+
+@pytest.mark.parametrize("stage, shipment, status, code", [
+    (1, "PICKING", 409, "SHIPMENT_STARTED"),
+    (1, "PACKED", 409, "SHIPMENT_STARTED"),
+    (2, "SHIPPED", 400, "INVALID_REQUEST"),
+    (3, "DELIVERED", 400, "INVALID_REQUEST"),
+])
+def test_cancel_rejection_code_depends_on_order_stage(monkeypatch, stage, shipment, status, code):
+    # 주문 단계를 출고 상태보다 먼저 검사한다. signup.md의 취소 응답 설명과 같아야 한다.
+    db = CheckoutConnection(stage=stage, shipment_id=1)
+    monkeypatch.setattr(workflow, "_lock", lambda *args: {"shipment_id": 1, "status": shipment})
+    monkeypatch.setattr(ledger, "restore_order", lambda *args: pytest.fail("거절한 취소가 재고를 되돌렸다"))
+    repo = Members(db)
+    repo.uid = 1
+    with pytest.raises(AppException) as error:
+        checkout_repository.claim(repo, Claim(user_id=1, revision=0, order=7, action="주문 취소"))
+    assert (error.value.status_code, error.value.code) == (status, code)
+    assert not db.find("UPDATE order_payments")
