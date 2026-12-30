@@ -1,6 +1,6 @@
 # Kafka Connect 8083 통합 운영
 
-Connector-01의 `omni_kafka_connect.service`가 `/opt/kafka/config/connect-distributed.properties`로 단일 Worker를 실행한다. REST 주소는 `http://192.168.0.138:8083`, Worker 그룹은 `cdc-connect-cluster`다. 설정·Source 오프셋·상태는 각각 `connect-configs`, `connect-offsets`, `connect-status`에 저장한다.
+Connector-01의 `omni_kafka_connect.service`가 `/opt/kafka/config/connect-distributed.properties`로 단일 Worker를 실행한다. REST는 Connector-01 내부의 `127.0.0.1:8083`에서 수신하며, 원격 점검은 SSH 연결을 사용한다. Worker 그룹은 `cdc-connect-cluster`이며 설정·Source 오프셋·상태는 각각 `connect-configs`, `connect-offsets`, `connect-status`에 저장한다.
 
 | MariaDB Source | Kafka 토픽 | 같은 Worker에서 실행되는 Sink | MongoDB |
 | --- | --- | --- | --- |
@@ -13,16 +13,21 @@ Connector-01의 `omni_kafka_connect.service`가 `/opt/kafka/config/connect-distr
 
 상품 Source와 Sink의 키·값 변환기는 Connector별로 `JsonConverter`, `schemas.enable=true`를 지정한다. Worker 공통값은 그대로 둔다. 상품 Sink의 소비자 그룹은 `connect-cdc_shop_product_mongodb_sink`다. 이 그룹의 파티션별 커밋 위치는 Source의 MariaDB binlog 위치와 별도로 관리한다.
 
-## 읽기 전용 점검
+## SSH 점검과 자격 증명
 
 ```bash
-curl -fsS 'http://192.168.0.138:8083/connectors?expand=status'
+# Connector-01 내부
+curl -fsS 'http://127.0.0.1:8083/connectors?expand=status'
 systemctl is-active omni_kafka_connect.service
-systemctl is-enabled omni_mongodb_sink_connect.service
-/etc/kafka/bin/kafka-consumer-groups.sh --bootstrap-server 192.168.0.131:9092 --describe --group connect-cdc_shop_product_mongodb_sink
+
+# 작업 PC에서 SSH 포워딩 후 다른 터미널에서 조회
+ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:18083:127.0.0.1:8083 test@192.168.0.138
+curl -fsS 'http://127.0.0.1:18083/connectors?expand=status'
 ```
 
-각 Connector와 Task 0의 상태는 `RUNNING`, Worker ID는 `192.168.0.138:8083`이다. 이전 8084 서비스는 `disabled`다. PR #175의 독립 Worker 설치 스크립트는 이전 구성 복원 참고용이다. 운영 점검 시 실행하면 별도 Worker를 만들 수 있다.
+각 Connector와 Task가 `RUNNING`인지 확인한다. Connector-01의 `127.0.0.1:8084`는 MinIO Bronze용 별도 Worker다. 두 Worker는 서로 다른 Connect 그룹을 사용한다.
+
+8083 Worker는 `FileConfigProvider`로 서비스 계정 전용 파일 `/opt/kafka/config/omni-cdc-db.properties`를 읽는다. Source에는 MariaDB 복제 권한과 `umni` 조회 권한을 가진 전용 계정을 사용한다. MongoDB Sink 계정은 대상 컬렉션 6개에 필요한 권한으로 제한한다. Connect 설정에는 파일 참조를 등록하고 접속값은 넣지 않는다. 기존 공용 DB 계정은 다른 운영 서비스도 사용하므로 별도의 교체 계획으로 관리한다.
 
 ## 저장 경로와 자동 시작
 
@@ -37,7 +42,7 @@ systemctl is-enabled omni_mongodb_sink_connect.service
 
 ## 커넥터를 모두 잃었을 때
 
-커넥터 설정과 Source 오프셋은 Kafka 토픽에 저장되므로 Kafka 데이터를 잃으면 함께 사라진다. 전체 설정은 Kafka-01의 `/var/backups/omni-cdc/`에 root만 읽을 수 있게 보관한다. 접속 정보가 들어 있으므로 저장소나 로그에 남기지 않는다. 커넥터 설정을 바꾸면 이 백업도 갱신한다.
+커넥터 설정과 Source 오프셋은 Kafka 토픽에 저장되므로 Kafka 데이터를 잃으면 함께 사라진다. Connector-01의 `/var/backups/omni-cdc/`에 변경 직전 설정을 root 전용으로 보관한다. 복구 시 전용 계정과 자격 증명 파일을 먼저 준비하고, Connector 설정은 파일을 참조하도록 등록한다. 백업에는 이전 접속 정보가 들어 있을 수 있으므로 저장소나 로그로 옮기지 않는다.
 
 1. CDC 토픽을 파티션 3개, `shop-signal`을 파티션 1개로 먼저 만든다. 소비자가 켜져 있으면 토픽이 파티션 1개로 자동 생성될 수 있으므로 `--describe`로 확인한다.
 2. MongoDB Sink 4개를 등록하고 `RUNNING`인지 확인한다.
