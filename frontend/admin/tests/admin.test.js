@@ -215,6 +215,28 @@ test('주문 관리는 반품·교환 처리 상태를 표시하고 신청 상�
   assert.ok(!canAdvance({ claim_type: '교환', claim_status: '완료', stage: 3 }))
 })
 
+test('출고 작업이 있는 주문은 출고 상태를 보여 주고 단계를 직접 바꿀 수 없다', async () => {
+  const { canAdvance, movesByShipment, shipmentLabel } = await import('../src/orders/order_api.js')
+  const order = { stage: 1, claim_type: null, shipment_status: 'PICKING' }
+  assert.equal(shipmentLabel(order), '피킹 중')
+  assert.equal(canAdvance(order), false)
+  assert.equal(movesByShipment(order), true)
+  // 배송이 끝났거나 취소·반품된 주문에는 단계 버튼 자체가 없다.
+  assert.equal(movesByShipment({ ...order, stage: 3, shipment_status: 'DELIVERED' }), false)
+  assert.equal(movesByShipment({ ...order, claim_type: '취소', shipment_status: 'CANCELED' }), false)
+  // 출고 작업이 없는 주문과, 아직 이 값을 보내지 않는 이전 서버에서는 지금처럼 바꿀 수 있다.
+  for (const shipment_status of [null, undefined]) {
+    const plain = { ...order, shipment_status }
+    assert.deepEqual([shipmentLabel(plain), canAdvance(plain), movesByShipment(plain)], ['', true, false])
+  }
+})
+
+test('출고 상태 이름은 서버의 모든 상태를 다룬다', async () => {
+  const { shipmentLabel } = await import('../src/orders/order_api.js')
+  const statuses = ['REQUESTED', 'PICKING', 'PICKED', 'PACKING', 'PACKED', 'SHIPPED', 'DELIVERED', 'CANCELED']
+  for (const shipment_status of statuses) assert.match(shipmentLabel({ shipment_status }), /^[가-힣 ]+$/)
+})
+
 test('클레임 처리는 주문별 claim 경로에 결정만 보내고 목록은 처리 상태로 거른다', async () => {
   const { listOrders, resolveClaim } = await import('../src/orders/order_api.js')
   const calls = []
