@@ -144,8 +144,10 @@ kafka-topics.sh --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" --describe \
 
 | 토픽 | 원본·생산자 | 키 | 소비자 | 보관 | 상태 |
 |---|---|---|---|---|---|
-| `event_logistics_shipment` | 출고 작업 Outbox | `shipment_id` | Spark | 7일 | 예정 |
-| `event_logistics_shipment_sim` | 출고 작업 시뮬레이터 | `shipment_id` | Spark (시뮬레이션) | 7일 | 예정 |
+| `event_logistics_shipment` | 출고 작업 Outbox(`logistics_outbox`) | `shipment_id` (UTF-8 문자열) | MongoDB Sink, S3 Sink | 7일 | 설정 준비, 생성 예정 |
+| `cdc_logistics_shipment` | `shipments` (`claimed_by`, `claimed_until` 제외) | `shipment_id` | MongoDB Sink, S3 Sink | 7일 | 설정 준비, 생성 예정 |
+| `event_logistics_shipment_sim` | 출고 작업 시뮬레이터 | `shipment_id` (UTF-8 문자열) | 시뮬레이션용 MongoDB Sink, S3 Sink | 7일 | 설정 준비, 생성 예정 |
+| `cdc_logistics_shipment_sim` | 출고 작업 시뮬레이터 | `shipment_id` | 시뮬레이션용 MongoDB Sink, S3 Sink | 7일 | 설정 준비, 생성 예정 |
 | `event_shop_customer_behavior` | 사용자 FastAPI(8002), shop 고객 행동 | `session_id` (UTF-8 문자열) | 분석 consumer 후속, 독립 확인 그룹 `shop_behavior_verify` | 7일 | 생성·설정 확인 완료, producer 배포 진행, 고은빈 |
 | `event_shop_customer_behavior_sim` | 같은 수집 API의 명시적 simulation 이벤트 | `session_id` (UTF-8 문자열) | 확인 그룹 `shop_behavior_verify_sim_<실행 식별자>` | 7일 | 생성 완료, 로컬 FastAPI→운영 broker→consumer 10건 대조 완료, 고은빈 |
 | `cdc_logistics_inventory_lot` | `inventory_lots` | `lot_id` | Spark | 7일 | 예정 |

@@ -60,3 +60,5 @@ Connect는 팀이 합의한 공용 DB 계정 `omni`를 사용한다. 8083 Worker
 전환 전 서비스 파일과 설정은 Kafka-01에 보존했다. 복구할 때는 먼저 활성 Source를 확인한다. 같은 MariaDB 복제 서버 ID를 사용하는 두 Source가 동시에 실행되면 안 된다.
 
 관리자 LOT 재고의 MongoDB 및 MinIO 연동은 [LOT CDC 운영 구성](admin_lot_cdc/README.md)을 참고합니다.
+
+출고 작업 이벤트와 상태의 연결은 [출고 작업 Kafka 구성](shipment/README.md)을 참고합니다.

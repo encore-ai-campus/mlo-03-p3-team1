@@ -20,3 +20,18 @@ export PRODUCT_CATEGORY_LOOKUP_PATH=/home/test/logstash/config/product_categorie
   --path.logs /home/test/logstash/logs \
   -f /home/test/logstash/config/product_search.conf -t
 ```
+
+## 출고 작업 시뮬레이터
+
+`logistics/simulator.py`는 하루치 출고 작업을 만들어 `event_logistics_shipment_sim`과 `cdc_logistics_shipment_sim`에 보냅니다. 실제 토픽과 운영 DB에는 쓰지 않습니다. 오후에 주문이 몰리고 센터마다 인원이 달라 병목이 생기며, 중복·지연·순서 뒤바뀜·취소·잘못된 형식이 섞입니다. 시드와 실행 ID가 같으면 항상 같은 메시지를 만듭니다.
+
+```sh
+# 만들기만 하고 정답 집계를 저장한다
+python pipeline/logistics/simulator.py --orders 3000 --seed 7 --answer answer.json
+
+# 시뮬레이션 토픽으로 보낸 뒤 MongoDB 결과를 정답과 비교한다
+python pipeline/logistics/simulator.py --orders 3000 --seed 7 --answer answer.json --bootstrap "$KAFKA_BOOTSTRAP_SERVERS" --rate 500
+MONGO_URI=... python pipeline/logistics/verify_simulation.py answer.json
+```
+
+토픽과 커넥터를 먼저 만들어야 합니다. 순서는 [출고 작업 Kafka 구성](../infra/kafka_connect/shipment/README.md)을 따릅니다. 패키지는 `backend/requirements.txt`와 같습니다.
