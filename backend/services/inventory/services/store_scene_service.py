@@ -1,7 +1,12 @@
+from random import randint
+
 from common.core.exceptions import NotFoundException
 
 from ..repositories import store_scene_repository as repository
-from ..schemas.store_scene import StoreScene, StoreSceneItem, StoreSimulationStatusResult, StoreVisitorCountResult
+from ..schemas.store_scene import (
+    StoreRandomVisitorResult, StoreScene, StoreSceneItem, StoreSimulationStatusResult,
+    StoreVisitorAssignment, StoreVisitorCountResult,
+)
 
 
 def _scene_values(row):
@@ -27,7 +32,9 @@ def get_store_scene(engine, store_code):
 def list_store_scenes(engine):
     with engine.begin() as conn:
         return [
-            StoreSceneItem(warehouse_id=row["warehouse_id"], name=row["name"], **_scene_values(row))
+            StoreSceneItem(
+                warehouse_id=row["warehouse_id"], name=row["name"], address=row["address"], **_scene_values(row),
+            )
             for row in repository.list_scenes(conn)
         ]
 
@@ -43,6 +50,23 @@ def update_visitor_count_for_all(engine, visitor_count):
     with engine.begin() as conn:
         store_count = repository.save_visitor_count_for_all(conn, visitor_count)
     return StoreVisitorCountResult(store_count=store_count, visitor_count=visitor_count)
+
+
+def randomize_visitor_counts(engine, ranges):
+    with engine.begin() as conn:
+        assignments = []
+        for row in repository.list_scenes(conn):
+            size = row["size"]
+            bounds = getattr(ranges, size)
+            assignments.append({
+                "warehouse_id": row["warehouse_id"], "size": size,
+                "visitor_count": randint(bounds.minimum, bounds.maximum),
+            })
+        repository.save_visitor_assignments(conn, assignments)
+    return StoreRandomVisitorResult(assignments=[
+        StoreVisitorAssignment(warehouse_id=row["warehouse_id"], visitor_count=row["visitor_count"])
+        for row in assignments
+    ])
 
 
 def update_simulation_status(engine, store_code, running):

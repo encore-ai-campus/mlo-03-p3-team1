@@ -21,7 +21,7 @@ def read_scene(conn, store_code):
 
 def list_scenes(conn):
     return conn.execute(text(f"""
-        SELECT {SCENE_COLUMNS} {STORE_SCENES} ORDER BY w.name, w.warehouse_id
+        SELECT {SCENE_COLUMNS}, w.address {STORE_SCENES} ORDER BY w.name, w.warehouse_id
     """), {"store_type": STORE_TYPE}).mappings().all()
 
 
@@ -41,6 +41,15 @@ def save_visitor_count_for_all(conn, visitor_count):
         ON DUPLICATE KEY UPDATE visitor_count=VALUES(visitor_count)
     """), {"visitor_count": visitor_count, "store_type": STORE_TYPE})
     return count_stores(conn)
+
+
+def save_visitor_assignments(conn, rows):
+    if rows:
+        conn.execute(text("""
+            INSERT INTO store_scenes (warehouse_id, size, visitor_count)
+            VALUES (:warehouse_id, :size, :visitor_count)
+            ON DUPLICATE KEY UPDATE visitor_count=VALUES(visitor_count)
+        """), rows)
 
 
 def save_simulation_status(conn, running, store_code=None):

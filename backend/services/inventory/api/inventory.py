@@ -12,8 +12,8 @@ from .integrated_stock import router as integrated_stock_router
 from ..schemas.inventory import (AdjustmentRequest, LotOperationRequest, LotOperationResult, Movement, ReceiptRequest, StockChangeResult,
                                         TransferRequest)
 from ..schemas.store_scene import (
-    StoreCode, StoreScene, StoreSceneItem, StoreSceneSettings,
-    StoreSimulationStatus, StoreSimulationStatusResult, StoreVisitorCount, StoreVisitorCountResult,
+    StoreCode, StoreRandomVisitorResult, StoreScene, StoreSceneItem, StoreSceneSettings,
+    StoreSimulationStatus, StoreSimulationStatusResult, StoreVisitorCount, StoreVisitorCountResult, StoreVisitorRanges,
 )
 from ..services import store_scene_service
 from ..services.inventory_service import AdminInventoryService
@@ -57,6 +57,11 @@ def save_store_simulation_status(
 def save_all_store_visitors(body: StoreVisitorCount, engine: Annotated[Engine, Depends(get_db_engine)]):
     return ok(store_scene_service.update_visitor_count_for_all(engine, body.visitor_count),
               "전국 매장의 가상 방문 고객 수를 저장했습니다.")
+
+
+@router.post("/store-scenes/visitors/random", response_model=ApiResponse[StoreRandomVisitorResult])
+def randomize_store_visitors(body: StoreVisitorRanges, engine: Annotated[Engine, Depends(get_db_engine)]):
+    return ok(store_scene_service.randomize_visitor_counts(engine, body))
 
 
 @router.post("/store-scenes/{store_code}", response_model=ApiResponse[StoreScene])

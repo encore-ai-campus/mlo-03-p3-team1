@@ -3,6 +3,7 @@ from decimal import Decimal
 from common.core import permissions
 from common.database.dependencies import get_db_engine
 from services.inventory.repositories import store_scene_repository
+from services.inventory.services import store_scene_service
 
 
 READ = "/api/v1/user/store-stock/stores/ST-1/scene"
@@ -46,7 +47,7 @@ def test_bulk_visitor_count_requires_admin_and_accepts_only_visitor_count(client
 
 
 def test_admin_simulation_controls_preserve_the_store_settings(client, target_app, fake_engine, monkeypatch):
-    scene = {"warehouse_id": "ST-1", "name": "Test store", "size": "large", "visitor_count": Decimal("10"), "running": Decimal("1")}
+    scene = {"warehouse_id": "ST-1", "name": "Test store", "address": "서울특별시 중구 테스트로 1", "size": "large", "visitor_count": Decimal("10"), "running": Decimal("1")}
     target_app.dependency_overrides[get_db_engine] = lambda: fake_engine
     monkeypatch.setattr(permissions, "_has_admin_token", lambda request: request.headers.get("X-Admin-Token") == "test")
     monkeypatch.setattr(store_scene_repository, "list_scenes", lambda conn: [scene])
@@ -72,3 +73,39 @@ def test_admin_simulation_controls_preserve_the_store_settings(client, target_ap
         "store_count": 1, "running": True,
     }
     assert client.get(READ).json()["data"] == {"size": "large", "visitor_count": 10, "running": True}
+
+
+def test_random_visitors_uses_the_range_for_each_store_size(client, target_app, fake_engine, monkeypatch):
+    target_app.dependency_overrides[get_db_engine] = lambda: fake_engine
+    stores = [
+        {"warehouse_id": "ST-1", "size": "small"},
+        {"warehouse_id": "ST-2", "size": "medium"},
+        {"warehouse_id": "ST-3", "size": "large"},
+        {"warehouse_id": "ST-4", "size": "large"},
+    ]
+    written = []
+    bounds = []
+    monkeypatch.setattr(permissions, "_has_admin_token", lambda request: request.headers.get("X-Admin-Token") == "test")
+    monkeypatch.setattr(store_scene_repository, "list_scenes", lambda conn: stores)
+    monkeypatch.setattr(store_scene_repository, "save_visitor_assignments", lambda conn, rows: written.extend(rows))
+
+    def pick(low, high):
+        bounds.append((low, high))
+        return high if len(bounds) % 2 == 0 else low
+
+    monkeypatch.setattr(store_scene_service, "randint", pick)
+    url = WRITE + "/visitors/random"
+    payload = {"small": {"minimum": 0, "maximum": 2}, "medium": {"minimum": 8, "maximum": 8},
+               "large": {"minimum": 14, "maximum": 20}}
+    headers = {"X-Admin-Token": "test"}
+    assert client.post(url, json=payload).status_code == 401
+    for invalid in ({"minimum": 6, "maximum": 5}, {"minimum": 0, "maximum": 21}, {"minimum": "1", "maximum": 3}):
+        assert client.post(url, json={**payload, "small": invalid}, headers=headers).status_code == 422
+    assert not written
+    result = client.post(url, json=payload, headers=headers)
+    assert result.status_code == 200
+    assert bounds == [(0, 2), (8, 8), (14, 20), (14, 20)]
+    expected = [{"warehouse_id": row["warehouse_id"], "visitor_count": count}
+                for row, count in zip(stores, [0, 8, 14, 20])]
+    assert result.json()["data"]["assignments"] == expected
+    assert written == [{**row, "size": store["size"]} for row, store in zip(expected, stores)]

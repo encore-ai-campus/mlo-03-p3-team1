@@ -3,15 +3,26 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { adminRequest, renewals } from '../shared/admin_api'
 import { sceneDimensions, storeSizes, visitorLimit } from '@offline_store/src/store_scene'
+import { filterAndSortStores, storeRegionOptions } from './store_simulation_list'
 
 const api = '/api/v1/admin/inventory/store-scenes'
 const route = useRoute()
 const stores = ref([])
 const search = ref('')
+const region = ref('')
+const sizeFilter = ref('')
+const stateFilter = ref('')
+const sort = ref('name')
 const page = ref(1)
-const pageSize = 12
+const pageSize = ref(12)
+const pageNumber = ref(1)
 const selectedId = ref('')
 const bulkCount = ref('')
+const visitorRanges = ref({
+  small: { minimum: 1, maximum: 5 },
+  medium: { minimum: 6, maximum: 12 },
+  large: { minimum: 13, maximum: 20 },
+})
 const draft = ref(null)
 const loading = ref(false)
 const pending = ref(false)
@@ -22,15 +33,29 @@ onUnmounted(() => controller.abort())
 
 const selected = computed(() => stores.value.find(store => store.warehouse_id === selectedId.value))
 const runningCount = computed(() => stores.value.filter(store => store.running).length)
-const filtered = computed(() => {
-  const q = search.value.trim().toLowerCase()
-  return stores.value.filter(store => (store.name + ' ' + store.warehouse_id).toLowerCase().includes(q))
-})
-const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize)))
-const shown = computed(() => filtered.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+const regionOptions = computed(() => storeRegionOptions(stores.value))
+const filtered = computed(() => filterAndSortStores(stores.value, {
+  query: search.value, region: region.value, size: sizeFilter.value, state: stateFilter.value, sort: sort.value,
+}))
+const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)))
+const offset = computed(() => (page.value - 1) * pageSize.value)
+const shown = computed(() => filtered.value.slice(offset.value, offset.value + pageSize.value))
+const activeFilters = computed(() => Boolean(search.value.trim() || region.value || sizeFilter.value || stateFilter.value))
 const validCount = count => Number.isInteger(count) && count >= 0 && count <= visitorLimit
-watch(search, () => { page.value = 1 })
-watch(pages, n => { page.value = Math.min(page.value, n) })
+const validRanges = computed(() => Object.values(visitorRanges.value).every(({ minimum, maximum }) =>
+  validCount(minimum) && validCount(maximum) && minimum <= maximum))
+
+function goToPage(target) {
+  if (Number.isInteger(target)) page.value = Math.min(pages.value, Math.max(1, target))
+  pageNumber.value = page.value
+}
+
+function clearFilters() {
+  search.value = region.value = sizeFilter.value = stateFilter.value = ''
+}
+
+watch([search, region, sizeFilter, stateFilter, sort, pageSize], () => goToPage(1))
+watch(pages, () => goToPage(page.value))
 watch(() => route.query.facility, code => {
   selectedId.value = typeof code === 'string' ? code : ''
   search.value = selectedId.value
@@ -100,6 +125,17 @@ function setAllVisitors() {
   })
 }
 
+function randomizeVisitors() {
+  if (!validRanges.value || !window.confirm('매장 크기별 범위로 전국 매장의 가상 방문 고객 수를 무작위 배정할까요?')) return
+  const ranges = Object.fromEntries(Object.entries(visitorRanges.value).map(([size, range]) => [size, { ...range }]))
+  change('/visitors/random', ranges, result => {
+    const counts = new Map(result.assignments.map(row => [row.warehouse_id, row.visitor_count]))
+    stores.value = stores.value.map(store => counts.has(store.warehouse_id)
+      ? { ...store, visitor_count: counts.get(store.warehouse_id) } : store)
+    notice.value = counts.size.toLocaleString('ko-KR') + '곳에 고객 수를 무작위 배정했습니다.'
+  })
+}
+
 function setAllStatus(running) {
   const action = running ? '시작' : '중지'
   if (!window.confirm('전체 매장 시뮬레이션을 ' + action + '할까요?')) return
@@ -130,27 +166,97 @@ function setAllStatus(running) {
           <button type="submit" :disabled="pending || loading || !stores.length || !validCount(bulkCount)">고객 수 전체 적용</button>
         </form>
       </div>
+      <details class="random-settings">
+        <summary>크기별 고객 수 무작위 배정</summary>
+        <form @submit.prevent="randomizeVisitors">
+          <fieldset v-for="(range, code) in visitorRanges" :key="code" :disabled="pending">
+            <legend>{{ storeSizes[code].label }}</legend>
+            <label>최소 인원
+              <input v-model.number="range.minimum" type="number" min="0" :max="visitorLimit" step="1"
+                :aria-label="storeSizes[code].label + ' 최소 인원'" required>
+            </label>
+            <label>최대 인원
+              <input v-model.number="range.maximum" type="number" min="0" :max="visitorLimit" step="1"
+                :aria-label="storeSizes[code].label + ' 최대 인원'" required>
+            </label>
+          </fieldset>
+          <button type="submit" :disabled="pending || loading || !stores.length || !validRanges">전국 매장 무작위 배정</button>
+        </form>
+        <p v-if="!validRanges" class="invalid">0~20명 범위에서 최솟값이 최댓값 이하여야 합니다.</p>
+      </details>
     </section>
     <div class="store-grid">
       <section class="sheet" aria-labelledby="store-list-title">
         <h2 id="store-list-title">지점별 설정</h2>
         <label class="search">매장 검색
-          <input v-model="search" type="search" placeholder="매장명 또는 지점 ID">
+          <input v-model="search" type="search" placeholder="매장명, 지점 ID, 주소">
         </label>
+        <div class="list-filters">
+          <label>지역
+            <select v-model="region">
+              <option value="">전체 지역</option>
+              <option v-for="[name, count] in regionOptions" :key="name" :value="name">{{ name }} ({{ count }})</option>
+            </select>
+          </label>
+          <label>매장 규모
+            <select v-model="sizeFilter">
+              <option value="">전체 규모</option>
+              <option v-for="(size, code) in storeSizes" :key="code" :value="code">{{ size.label }}</option>
+            </select>
+          </label>
+          <label>실행 상태
+            <select v-model="stateFilter">
+              <option value="">전체 상태</option>
+              <option value="running">실행 중</option>
+              <option value="stopped">중지</option>
+            </select>
+          </label>
+          <label>정렬
+            <select v-model="sort">
+              <option value="name">매장명 오름차순</option>
+              <option value="name-desc">매장명 내림차순</option>
+              <option value="region">지역명 순</option>
+              <option value="visitors-desc">고객 수 많은 순</option>
+              <option value="visitors-asc">고객 수 적은 순</option>
+              <option value="size-desc">큰 매장부터</option>
+              <option value="size-asc">작은 매장부터</option>
+            </select>
+          </label>
+          <label>페이지당
+            <select v-model.number="pageSize">
+              <option :value="12">12곳</option>
+              <option :value="24">24곳</option>
+              <option :value="48">48곳</option>
+            </select>
+          </label>
+          <button type="button" :disabled="!activeFilters" @click="clearFilters">필터 초기화</button>
+        </div>
+        <p v-if="filtered.length && !loading" class="list-count" aria-live="polite">
+          {{ filtered.length.toLocaleString('ko-KR') }}곳 중 {{ (offset + 1).toLocaleString('ko-KR') }}~{{ (offset + shown.length).toLocaleString('ko-KR') }}곳
+        </p>
         <p v-if="loading" role="status">매장 목록을 불러오는 중입니다.</p>
         <p v-else-if="!shown.length">검색 결과가 없습니다.</p>
         <ul class="stores">
           <li v-for="store in shown" :key="store.warehouse_id">
             <button type="button" :aria-pressed="store.warehouse_id === selectedId" :disabled="pending" @click="select(store)">
-              <strong>{{ store.name }}</strong>
+              <div class="store-name">
+                <strong>{{ store.name }}</strong>
+                <small>{{ store.address || '주소 미등록' }}</small>
+              </div>
               <span>{{ storeSizes[store.size].label }} · {{ store.visitor_count }}명 · {{ store.running ? '실행 중' : '중지' }}</span>
             </button>
           </li>
         </ul>
         <nav v-if="pages > 1" class="pager" aria-label="매장 목록 페이지">
-          <button type="button" :disabled="page === 1" @click="page--">이전</button>
-          <span>검색 {{ filtered.length.toLocaleString('ko-KR') }}곳 · {{ page }} / {{ pages }}</span>
-          <button type="button" :disabled="page === pages" @click="page++">다음</button>
+          <button type="button" :disabled="page === 1" @click="goToPage(1)">처음</button>
+          <button type="button" :disabled="page === 1" @click="goToPage(page - 1)">이전</button>
+          <form @submit.prevent="goToPage(pageNumber)">
+            <input v-model.number="pageNumber" type="number" min="1" :max="pages" step="1" aria-label="이동할 페이지" required>
+            <span aria-live="polite">/ {{ pages }}</span>
+            <button type="submit">이동</button>
+          </form>
+          <button type="button" :disabled="page === pages" @click="goToPage(page + 1)">다음</button>
+          <button type="button" :disabled="page === pages" @click="goToPage(pages)">마지막</button>
         </nav>
       </section>
       <section v-if="selected && draft" class="sheet settings" aria-labelledby="selected-store-title">
@@ -196,7 +302,17 @@ button:disabled { opacity: .55; cursor: default; }
 .stores button { width: 100%; margin: 3px 0; background: #fff; text-align: left; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; }
 .stores button[aria-pressed=true] { background: #e2efdb; border-color: #639553; }
 .stores span, .status, .heading span { color: #4a5c47; font-size: 13px; }
-.pager { align-items: center; justify-content: center; }
-[role=alert] { color: #9e2d3d; }
+.list-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 10px; }
+.list-filters select { max-width: 100%; }
+.list-count, .store-name small { color: #4a5c47; font-size: 13px; }
+.store-name { display: grid; gap: 3px; }
+.random-settings { margin-top: 14px; }
+.random-settings summary { cursor: pointer; font-weight: 700; }
+.random-settings form { margin-top: 10px; }
+.random-settings fieldset { display: flex; gap: 8px; border: 1px solid #d8e2d5; border-radius: 8px; padding: 8px; }
+.random-settings legend { font-size: 13px; }
+.pager, .pager form { align-items: center; justify-content: center; }
+.pager input[type=number] { width: 65px; }
+[role=alert], .invalid { color: #9e2d3d; }
 @media (max-width: 730px) { .store-grid { grid-template-columns: 1fr; } }
 </style>
