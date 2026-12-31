@@ -12,6 +12,16 @@ const hasMore = ref(false)
 const average = ref(null)
 const loading = ref(false)
 const failed = ref('')
+const reviews = ref(null)
+const heading = ref(null)
+
+function openReviews() {
+  reviews.value.open = true
+  heading.value.focus({preventScroll:true})
+  reviews.value.scrollIntoView({block:'start'})
+}
+
+defineExpose({openReviews})
 
 async function load(more = false) {
   if (loading.value) return
@@ -33,8 +43,8 @@ onMounted(() => load())
 </script>
 
 <template>
-  <details class="productBoard productAccordion" aria-labelledby="product-reviews-title">
-    <summary><h3 id="product-reviews-title">상품 리뷰 <b>{{ total.toLocaleString() }}</b>
+  <details id="product-reviews" ref="reviews" class="productBoard productAccordion productReviews" aria-labelledby="product-reviews-title">
+    <summary ref="heading"><h3 id="product-reviews-title">상품 리뷰 <b>{{ total.toLocaleString() }}</b>
         <span v-if="average" class="boardScore">리뷰 평점 ★ {{ average.toFixed(1) }}</span></h3></summary>
     <div class="boardHead">
       <span class="reviewWriteWrap"><button class="acBtn" @click="$emit('write')">리뷰 쓰기</button>

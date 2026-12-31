@@ -30,7 +30,7 @@ def search_storefront_products(
     pagination: Annotated[Pagination, Depends()],
     q: str = Query(max_length=150),
     include_categories: bool = True,
-    sort: Literal["rank", "low", "high", "sale", "new", "id"] = "rank",
+    sort: Literal["rank", "source_reviews", "low", "high", "sale", "new", "id"] = "rank",
     category_id: int | None = Query(default=None, gt=0),
     brand: str | None = Query(default=None, max_length=150),
     engine: Engine = Depends(get_db_engine),

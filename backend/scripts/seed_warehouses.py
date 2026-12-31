@@ -13,7 +13,9 @@ from common.database.connection import get_engine
 
 ROOT = Path(__file__).resolve().parents[1]
 REGIONS = ((11, 28, 41), (42, 51), (12, 29, 45, 46, 52), (26, 27, 31, 47, 48), (30, 36, 43, 44), (49, 50))
-OLIVE = "올리브영".encode()
+# 원본 상권 CSV에서 기존 상호를 일관되게 식별한다.
+SOURCE_STORE_NAME = "\uc62c\ub9ac\ube0c\uc601"
+SOURCE_STORE_NAME_BYTES = SOURCE_STORE_NAME.encode()
 RETAIL = {"G21503", "G22199", "G20405", "G20404", "G20508", "G20909"}
 
 
@@ -27,20 +29,20 @@ def stores(archive):
             with source.open(file) as stream:
                 header = next(csv.reader([stream.readline().decode("utf-8-sig")]))
                 for line in stream:
-                    if OLIVE not in line:
+                    if SOURCE_STORE_NAME_BYTES not in line:
                         continue
                     row = dict(zip(header, next(csv.reader([line.decode()]))))
                     name = row["상호명"] + row["지점명"]
-                    if row["상권업종소분류코드"] not in RETAIL or "올리브영" not in name:
+                    if row["상권업종소분류코드"] not in RETAIL or SOURCE_STORE_NAME not in name:
                         continue
                     address = row["도로명주소"].strip()
                     if not address or "씨제이남산더센터" in name:
                         continue
-                    branch = name.split("올리브영", 1)[1] or name.removesuffix("올리브영")
+                    branch = name.split(SOURCE_STORE_NAME, 1)[1] or name.removesuffix(SOURCE_STORE_NAME)
                     if branch in ("", "씨제이", "CJ"):
                         branch = row["행정동명"] + " · " + address.split()[-1]
                     area = next(i for i, codes in enumerate(REGIONS, 1) if int(row["시도코드"]) in codes)
-                    item = dict(id="ST-" + row["상가업소번호"], name="올리브영 " + branch,
+                    item = dict(id="ST-" + row["상가업소번호"], name="엄니도영 " + branch,
                                 area=area, kind="오프라인 매장", address=address,
                                 lon=float(row["경도"]), lat=float(row["위도"]), source="SEMAS_202609")
                     score = ("·" not in branch, name.startswith("씨제이"), item["id"])

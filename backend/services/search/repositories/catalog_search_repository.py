@@ -48,6 +48,7 @@ def search_product_ids(connection, keywords, include_categories, pagination, sor
     total = connection.scalar(text("SELECT COUNT(*) " + source), params)
     order = """
         ORDER BY
+          CASE WHEN :sort = 'source_reviews' THEN COALESCE(p.review_count, 0) END DESC,
           CASE WHEN :sort = 'rank' THEN COALESCE((
               SELECT MIN(l.display_rank) FROM product_category_links l
               WHERE l.product_id = p.product_id

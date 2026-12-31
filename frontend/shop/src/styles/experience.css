@@ -40,6 +40,9 @@
 .shop .brandChoices button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:5px}
 .shop .productCounts{display:flex;gap:16px;font-size:14px;color:#626866;margin:14px 0}
 .shop .productCounts strong{color:#008566}
+.shop .reviewJump{border:0;padding:0;background:transparent;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:3px}
+.shop .reviewJump:disabled{text-decoration:none}
+.shop .productReviews{scroll-margin-top:24px}
 .shop .suggestRail{grid-column:1/-1;min-width:0;margin-top:44px;border-top:1px solid #eee}
 .shop .suggestRail h3{font-size:23px;margin:28px 0 8px}
 .shop .suggestRail p{color:#687471;font-size:14px}
@@ -95,6 +98,9 @@
   background:#fff;color:#26312b;box-shadow:0 2px 8px #17271f19;font-size:14px;font-weight:650;
 }
 .shop .cartAdded::before{content:'';display:inline-block;width:6px;height:10px;margin-right:9px;border:solid #008566;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+.shop .cartAdded.likeAdded{color:#b62c43;background:#fff3f5;border-color:#f2b4bf}
+.shop .likeAdded::before{content:none}
+.shop .likeAdded svg{width:16px;height:16px;margin-right:7px;vertical-align:middle;fill:#d82c4b;stroke:#d82c4b}
 .cartAnnouncement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .shop .unitPrice>span,.shop .purchaseSummary dt{font-size:14px;color:#59625d;font-weight:600}
 .shop .purchaseSummary{margin:16px 0}

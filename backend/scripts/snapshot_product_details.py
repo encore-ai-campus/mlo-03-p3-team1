@@ -15,7 +15,7 @@ from common.stock.queries import STORE_TYPE, read_stores
 
 
 def examples(product, sub, disclosure):
-    # 올리브영 상품 페이지의 용량·구성·혜택 표시를 참고한 테스트 문구. 회원 집계에는 포함하지 않는다.
+    # 원본 상품 페이지의 용량·구성·혜택 표시를 참고한 테스트 문구. 회원 집계에는 포함하지 않는다.
     volume = (disclosure or {}).get("volume_or_weight")
     name = product["name"]
     if "리필" in name:

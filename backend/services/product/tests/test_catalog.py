@@ -262,6 +262,8 @@ def test_disclosure_only_on_matching_product_detail(client, catalog_engine):
 def test_capped_review_count_is_flagged_in_every_product_response(client, catalog_engine):
     catalog = {p["id"]: p for p in client.get("/api/v1/user/products").json()["data"]["products"]}
     assert catalog[3]["reviews_capped"] is True and catalog[1]["reviews_capped"] is False
+    assert catalog[1]["source_review_count"] == 10 and catalog[1]["reviews"] == 12
+    assert catalog[2]["source_review_count"] == 0
     item = client.get("/api/v1/user/search/products", params={"q": "피지오겔"}).json()["data"]["items"][0]
     assert item["reviews_capped"] is True
     assert client.get("/api/v1/user/products/3/stats").json()["data"]["reviews_capped"] is True

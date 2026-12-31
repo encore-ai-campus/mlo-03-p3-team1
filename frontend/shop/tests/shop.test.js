@@ -52,22 +52,22 @@ test('쇼핑몰 초기 화면에 필요한 메뉴와 상품 필터 상태가 선
 })
 
 test('매장 표시 이름에서 주소와 일치하는 건물번호 표기만 제거한다', () => {
-  assert.equal(storeDisplayName({name: '올리브영 상계2동 · 65', address: '서울특별시 노원구 상계로 65'}), '엄니도영 상계2동')
-  assert.equal(storeDisplayName({name: '올리브영 천곡동 · 113-4', address: '강원특별자치도 동해시 한섬로 113-4'}), '엄니도영 천곡동')
-  assert.equal(storeDisplayName({name: '올리브영 화곡역점', address: '서울특별시 강서구 화곡로 65'}), '엄니도영 화곡역점')
-  assert.equal(storeDisplayName({name: '올리브영 상계2동 · 65', address: '서울특별시 노원구 상계로 165'}), '엄니도영 상계2동 · 65')
-  assert.equal(storeDisplayName({name: '올리브영 상계2동 · 65', address: null}), '엄니도영 상계2동 · 65')
+  assert.equal(storeDisplayName({name: '\uc62c\ub9ac\ube0c\uc601 상계2동 · 65', address: '서울특별시 노원구 상계로 65'}), '엄니도영 상계2동')
+  assert.equal(storeDisplayName({name: '\uc62c\ub9ac\ube0c\uc601 천곡동 · 113-4', address: '강원특별자치도 동해시 한섬로 113-4'}), '엄니도영 천곡동')
+  assert.equal(storeDisplayName({name: '\uc62c\ub9ac\ube0c\uc601 화곡역점', address: '서울특별시 강서구 화곡로 65'}), '엄니도영 화곡역점')
+  assert.equal(storeDisplayName({name: '\uc62c\ub9ac\ube0c\uc601 상계2동 · 65', address: '서울특별시 노원구 상계로 165'}), '엄니도영 상계2동 · 65')
+  assert.equal(storeDisplayName({name: '\uc62c\ub9ac\ube0c\uc601 상계2동 · 65', address: null}), '엄니도영 상계2동 · 65')
 })
 
 // DB 매장 목록 API(/api/v1/user/store-stock/stores) 응답과 같은 모양. 좌표는 DECIMAL이라 문자열로 온다.
 const STORE_ROWS = [
-  {code: 'ST-MA02', name: '올리브영 상계2동 · 65', region_id: 1, address: '서울특별시 노원구 상계로 65', lat: '37.6543', lon: '127.0608'},
-  {code: 'ST-MA01', name: '올리브영 화곡역점', region_id: 1, address: '서울특별시 강서구 화곡로 149', lat: '37.5413', lon: '126.8403'},
-  {code: 'ST-MA03', name: '올리브영 수원역점', region_id: 1, address: '경기도 수원시 팔달구 덕영대로 924', lat: '37.2659', lon: '127.0001'},
-  {code: 'ST-MA04', name: '올리브영 정자역점', region_id: 1, address: '경기도 성남시 분당구 성남대로331번길 7', lat: '37.3670', lon: '127.1080'},
-  {code: 'ST-MA05', name: '올리브영 부평역점', region_id: 1, address: '인천광역시 부평구 광장로 16', lat: '37.4895', lon: '126.7245'},
-  {code: 'ST-MA06', name: '올리브영 서면점', region_id: 4, address: '부산광역시 부산진구 중앙대로 692', lat: '35.1577', lon: '129.0596'},
-  {code: 'ST-MA07', name: '올리브영 제주시청점', region_id: 6, address: '제주특별자치도 제주시 중앙로 1', lat: '33.4996', lon: '126.5312'},
+  {code: 'ST-MA02', name: '\uc62c\ub9ac\ube0c\uc601 상계2동 · 65', region_id: 1, address: '서울특별시 노원구 상계로 65', lat: '37.6543', lon: '127.0608'},
+  {code: 'ST-MA01', name: '\uc62c\ub9ac\ube0c\uc601 화곡역점', region_id: 1, address: '서울특별시 강서구 화곡로 149', lat: '37.5413', lon: '126.8403'},
+  {code: 'ST-MA03', name: '\uc62c\ub9ac\ube0c\uc601 수원역점', region_id: 1, address: '경기도 수원시 팔달구 덕영대로 924', lat: '37.2659', lon: '127.0001'},
+  {code: 'ST-MA04', name: '\uc62c\ub9ac\ube0c\uc601 정자역점', region_id: 1, address: '경기도 성남시 분당구 성남대로331번길 7', lat: '37.3670', lon: '127.1080'},
+  {code: 'ST-MA05', name: '\uc62c\ub9ac\ube0c\uc601 부평역점', region_id: 1, address: '인천광역시 부평구 광장로 16', lat: '37.4895', lon: '126.7245'},
+  {code: 'ST-MA06', name: '\uc62c\ub9ac\ube0c\uc601 서면점', region_id: 4, address: '부산광역시 부산진구 중앙대로 692', lat: '35.1577', lon: '129.0596'},
+  {code: 'ST-MA07', name: '\uc62c\ub9ac\ube0c\uc601 제주시청점', region_id: 6, address: '제주특별자치도 제주시 중앙로 1', lat: '33.4996', lon: '126.5312'},
 ]
 
 test('DB 매장 목록으로 매장 ID·이름·권역·경기 시 목록을 만든다', () => {
@@ -131,7 +131,7 @@ test('검색 응답의 최신 상품 정보로 기존 상품을 갱신하고 새
   assert.deepEqual(rememberProducts([98,12345]).map(p=>p.id),[98])
 })
 
-test('쇼핑몰 서버와 올리브영의 상품 이미지만 표시한다',()=>{
+test('쇼핑몰 서버와 원본 자료의 상품 이미지만 표시한다',()=>{
   const shown=image=>rememberProducts([{id:96,category:11,price:1,list:1,brand:'A',name:'B',image,links:[]}])[0].photo.backgroundImage
   for(const url of ['https://www.omni.o-r.kr/product-images/product_000019.jpg','https://image.oliveyoung.co.kr/a/b.jpg'])
     assert.equal(shown(url),`url("${url}")`)

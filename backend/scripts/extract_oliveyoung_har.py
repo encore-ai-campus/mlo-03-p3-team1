@@ -1,4 +1,4 @@
-# 브라우저에서 직접 저장한 올리브영 HAR 파일에서 카테고리 상품 목록만 추출합니다.
+# 브라우저에서 직접 저장한 원본 자료 HAR 파일에서 카테고리 상품 목록만 추출합니다.
 #
 # 이 스크립트는 사이트에 요청을 보내지 않습니다. HAR에 이미 저장된 응답 본문만 읽고,
 # 요청 헤더·쿠키·세션 값은 읽지도 출력하지도 않습니다. HAR 파일은 Git에 올리지 않습니다.
@@ -47,7 +47,7 @@ def _number(value: str | None) -> int | None:
 
 
 def parse_category_path(page: str) -> list[str]:
-    # 제목 형식: "스킨케어 > 스킨/토너 | 올리브영"
+    # 제목 형식: "스킨케어 > 스킨/토너 | 원본 사이트"
     title = _search(_TITLE, page)
     if not title:
         return []
@@ -128,7 +128,7 @@ def extract(paths: Iterable[Path]) -> tuple[list[dict], dict]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="올리브영 HAR 파일에서 카테고리 상품 목록 추출")
+    parser = argparse.ArgumentParser(description="원본 자료 HAR 파일에서 카테고리 상품 목록 추출")
     parser.add_argument("paths", nargs="+", type=Path, help="HAR 파일 또는 *.har가 있는 폴더")
     parser.add_argument("--output", type=Path, help="추출 결과를 저장할 JSON 파일 경로")
     args = parser.parse_args(argv)

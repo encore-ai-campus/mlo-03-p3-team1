@@ -51,7 +51,7 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 
 ### 1-1 프로젝트 배경과 목표
 
-- **배경**: 2026-12-16 주제 선정 회의에서 후보 6개 중 **올리브영 사례를 참고한 K-뷰티 분산 물류 시스템**을 주제로 정했습니다. 참고 자료는 [제로베이스 WMS 구축기: Kafka 기반 분산 물류 시스템 설계와 Out-of-Order Events 해결](https://oliveyoung.tech/2025-07-23/gms-open-story/)입니다.
+- **배경**: 2026-12-16 주제 선정 회의에서 후보 6개 중 **국내 뷰티 유통 사례를 참고한 K-뷰티 분산 물류 시스템**을 주제로 정했습니다. 참고 자료는 [제로베이스 WMS 구축기: Kafka 기반 분산 물류 시스템 설계와 Out-of-Order Events 해결](https://oliveyoung.tech/2025-07-23/gms-open-story/)입니다.
 - **해결하려는 문제**: 여러 물류센터에 흩어진 재고를 한곳에서 관리하고, 주문·입고·출고 이벤트가 늦게 도착하거나 순서가 바뀌어도 재고가 맞도록 처리합니다.
 - **목표**:
   - [ ] 사용자 쇼핑몰(상품 조회 → 장바구니 → 주문 → 결제 → 배송 조회) 구현
@@ -262,15 +262,15 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 공통 (헤더 로그아웃) | - | `BeautyShop` | `POST /auth/logout` |
 | 공통 (찜·장바구니 변경) | - | `BeautyShop` | 로그인 시 `POST /auth/preferences`, 비로그인 시 브라우저에 저장 |
 | 공통 (고객 행동 수집) | - | `BeautyShop` | 검색·카테고리·상세 표시, 장바구니 저장·주문 성공 후 `POST /auth/behavior`; 배너 ID·실제 이름·유입 경로 기록, Kafka ack 후 수집 성공 |
-| 홈 | `/` | `BeautyShop` | 헤더 오른쪽 `엄니도영 매장` hover 메뉴에서 현재 등록된 관심 매장을 표시하며, 헤더 클릭은 해당 매장 지도·주소로 이동. 매장 미등록이면 임의 지점을 기본 관심 매장으로 지정하지 않고 매장 찾기를 엶 |
+| 홈 | `/` | `BeautyShop` | 인기 상품은 원본 자료의 리뷰수 기준. 좋아요 선택 시 상품 카드에 빨간 하트 안내 표시. 헤더 오른쪽 `엄니도영 매장` hover 메뉴에서 현재 등록된 관심 매장을 표시하며, 헤더 클릭은 해당 매장 지도·주소로 이동. 매장 미등록이면 임의 지점을 기본 관심 매장으로 지정하지 않고 매장 찾기를 엶 |
 | 홈 기획전 배너·선정 상품 | `/?banner={배너 ID}` | `BeautyShop` | 배너 전체 클릭 또는 `지금 보러가기`; 설날 배너 제목은 `설날을 더 특별하게`·`설날 필수 아이템`. 설날 설빔·수분·립·SNS 기획전 상품은 실제 상품명·카테고리·재고로 자동 선정, `GET /products/stock`으로 재고 갱신. 배너 클릭 후 `POST /auth/behavior` |
-| 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 메인 상품 검색어 입력 시 `GET /search/storefront/products` |
-| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products`로 카탈로그를 조회하고 `GET /products/{pid}/stats`의 `detail_image_urls`와 `disclosure`로 상세 이미지와 등록된 고시를 표시한다. 주문하기 hover·클릭 메뉴에서 단독 주문 또는 장바구니 추가를 선택하고, 장바구니 추가 성공 시 장바구니 화면으로 이동한다. 계정에 저장된 관심 매장을 표시하고 `GET /store-stock/stores/{store_code}`로 해당 매장 재고를 조회한다. 리뷰·공개 Q&A는 각각 `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`로 조회한다. 고시·리뷰·공개 Q&A 목록 위 안내 문구와 예시 질문의 제목 접두어·작성자 표시는 생략한다. 리뷰 작성 권한은 주문 내역과 `GET /auth/session`으로 확인한다. |
+| 상품 목록·검색·찜한 상품 | `/?list={이름}` | `BeautyShop` | 인기순은 원본 자료의 리뷰수 내림차순; 검색어 입력 시 `GET /search/storefront/products`에 `sort=source_reviews` 전달 |
+| 상품 상세 | `/?page=상품 상세&id={상품 ID}` | `BeautyShop`, `ProductDisclosure`, `ProductReviews`, `ProductQuestions`, `ProductGuide` | `GET /products`로 카탈로그를 조회하고 `GET /products/{pid}/stats`의 `detail_image_urls`와 `disclosure`로 상세 이미지와 등록된 고시를 표시한다. 주문하기 hover·클릭 메뉴에서 단독 주문 또는 장바구니 추가를 선택하고, 장바구니 추가 성공 시 장바구니 화면으로 이동한다. 좋아요 선택 시 빨간 하트 안내를 표시하고, 상단 리뷰수를 누르면 리뷰를 펼치고 해당 위치로 이동한다. 계정에 저장된 관심 매장을 표시하고 `GET /store-stock/stores/{store_code}`로 해당 매장 재고를 조회한다. 리뷰·공개 Q&A는 각각 `GET /products/{pid}/reviews`, `GET /products/{pid}/questions`로 조회한다. 고시·리뷰·공개 Q&A 목록 위 안내 문구와 예시 질문의 제목 접두어·작성자 표시는 생략한다. 리뷰 작성 권한은 주문 내역과 `GET /auth/session`으로 확인한다. |
 | 브랜드관, 최근 본 상품 | `/?page={화면명}` | `BeautyShop` | 공통 API만 사용 |
 | 랭킹, 신상품, 세일, 뷰티 추천 | - | `BeautyShop` | 임시 비활성화 (`catalog.js`의 `pausedMenus`) |
 | 매장 재고 찾기 | `/?page=매장 재고 찾기` | `BeautyShop`, `StoreLocationMap` | `GET /store-stock/stores`, `GET /store-stock/stores/{store_code}`, `GET /store-stock/products/{product_id}`, 상품 검색 시 `GET /search/products`. OpenStreetMap 기반 단일 지도에 매장·허용된 GPS 위치 핀을 표시하고 핀 선택 시 이름·주소 팝업을 표시. 매장 위치 찾기에서 지도까지 이동, 현재 위치 재확인 시 내 위치 핀으로 이동, 휠 확대·축소. 가까운 매장 세 행에서 지도 위치 확인 또는 관심 매장 등록 |
 | 장바구니 | `/?page=장바구니` | `BeautyShop` | `GET /products/stock`, 로그인 후 수량 변경 시 `POST /auth/preferences` |
-| 주문서 | `/?page=주문서` | `BeautyShop` | `GET /products/stock`, `GET /auth/delivery-addresses`로 최근 본인 주문 배송지 사용하기, 저장된 배송지 선택·추가와 다음에도 사용하기는 `POST /auth/preferences`; 최근·저장 배송지 선택 문구를 통일하고 새 배송지 입력·미입력 사유 안내를 표시. 장바구니 주문 `POST /auth/checkout`, 바로 구매 `POST /auth/direct-checkout` |
+| 주문서 | `/?page=주문서` | `BeautyShop` | `GET /products/stock`, `GET /auth/delivery-addresses`로 최근 본인 주문 배송지 조회. 기본 배송지를 자동 입력하고 최근·저장 배송지를 왼쪽 정렬한다. 저장된 배송지 선택·추가와 다음에도 사용하기는 `POST /auth/preferences`를 이용하며 새 배송지 입력·미입력 사유를 안내한다. 장바구니 주문 `POST /auth/checkout`, 바로 구매 `POST /auth/direct-checkout` |
 | 주문 완료 | `/?page=주문 완료` | `BeautyShop` | 공통 API만 사용 |
 | 회원가입 | `/?page=회원가입` | `SignupForm` | 영문·특수문자 포함 8~128자 비밀번호 확인 후 `POST /auth/signup` |
 | 로그인 | `/?page=로그인` | `MyPage` | `POST /auth/login`, 비회원 찜·장바구니가 있으면 `POST /auth/preferences`; 신규 비밀번호 규칙 안내, 기존 계정 로그인 허용 |
@@ -338,13 +338,13 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 | 메서드 | 경로 | 인증 | 설명 | 주요 요청 | 응답 `data` |
 | --- | --- | :---: | --- | --- | --- |
-| GET | `/products` | | 상품 카탈로그 전체 조회 | `detail`(기존 호출 호환용) | `categories`, `products`, `links` |
+| GET | `/products` | | 상품 카탈로그 전체 조회 | `detail`(기존 호출 호환용) | `categories`, `products`(원본 자료의 리뷰수 `source_review_count` 포함), `links` |
 | GET | `/products/stock` | | 상품별 최신 온라인 재고(중앙·지역 물류센터 재고 합계) 조회 | `ids` (쉼표로 구분, 최대 100개) | 상품 ID별 수량 |
 | GET | `/products/{pid}/stats` | | 상품 상세·리뷰 집계 조회 | `pid` | MongoDB 설정 시 컬렉션 `cdc_shop_product`의 `product`, `detail_image_urls`, `reviews_capped`와 `cdc_shop_review`의 리뷰 건수를 합산한 `reviews`, `cdc_shop_product_disclosure`의 `disclosure` 반환. 저장된 `detail_image_urls`가 없으면 상품 ID로 계산해 반환. 상품이 없으면 `data: null`, 고시가 없으면 `disclosure: null`, MongoDB 오류 시 503. SQL 전용 환경은 `likes`, `stock`도 포함 |
 | GET | `/products/{pid}/reviews` | | 상품 리뷰 목록 (CDC 문서 최신순, 동일 시각은 리뷰 번호 내림차순) | `limit`(1~50, 기본 10), `offset` | 열람 가능한 리뷰 수 `total`, 해당 리뷰 평점 `average`, 현재 페이지 `items` |
 | GET | `/products/{pid}/questions` | | 공개 상품 Q&A 목록 (MongoDB 설정 시 `cdc_shop_product_question`, 공개 문의 뒤에 예시 표시) | `limit`(1~50, 기본 10), `offset` | `total`, `items` (회원 작성자 마스킹, 예시의 `id`는 음수) |
-| GET | `/search/products` | | 매장 재고·상품 Q&A 등 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` (MariaDB) |
-| GET | `/search/storefront/products` | | 판매 페이지 메인 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` (기본 MariaDB, ES 사용 시 MariaDB 현재 재고 포함, ES 오류 503, 10,000건 조회 범위 초과 400) |
+| GET | `/search/products` | | 매장 재고·상품 Q&A 등 상품 검색 | `q`(필수), `sort`, `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`(`source_review_count` 포함), `total`, `page`, `page_size` (MariaDB) |
+| GET | `/search/storefront/products` | | 판매 페이지 메인 상품 검색 | `q`(필수), `sort`(`source_reviews`는 원본 자료의 리뷰수), `category_id`, `brand`, `include_categories`, `page`, `page_size` | `items`, `total`, `page`, `page_size` (MariaDB 응답의 `items`는 `source_review_count` 포함, ES 사용 시 MariaDB 현재 재고 포함, ES 오류 503, 10,000건 조회 범위 초과 400) |
 | GET | `/search/stores` | | DB 오프라인 매장 검색 (코드·이름·주소·권역·시, `stock_product_id`가 있으면 그 상품 매장 재고 많은 순) | `q`, `region`, `city`, `stock_product_id`, `page`, `page_size` | `items`(매장 ID `ST-…`), `total`, `page`, `page_size` |
 | GET | `/search/faq` | | 자주 묻는 질문 검색 | `q` | 질문·답변 목록 |
 | GET | `/store-stock/stores` | | 쇼핑몰 매장 목록 (관심·선호 매장 선택과 재고 조회 공통) | - | 매장 목록 |

@@ -220,7 +220,7 @@
 .shop .newDeliveryInput{margin-top:18px;padding:14px;background:#f3fbf7;border:1px solid #d6e9df;border-radius:12px}
 .shop .newDeliveryInput h4{margin:0 0 10px}
 .shop .newDeliveryInput>.saveDelivery{margin-bottom:0}
-.shop .deliveryCard>span{flex:1;min-width:0;text-align:center}
+.shop .deliveryCard>span{flex:1;min-width:0;text-align:left}
 .shop .deliveryCard strong{display:block;overflow-wrap:anywhere}
 .shop .deliveryCard small{overflow-wrap:anywhere;word-break:normal}
 .shop .deliveryCard button{white-space:nowrap;background:#087957;color:#fff;border:1px solid #087957;border-radius:8px;padding:10px 14px;font-weight:750}

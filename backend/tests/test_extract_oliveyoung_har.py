@@ -1,4 +1,4 @@
-# 올리브영 HAR 상품 목록 추출 스크립트(scripts/extract_oliveyoung_har.py) 테스트입니다.
+# 원본 자료 HAR 상품 목록 추출 스크립트(scripts/extract_oliveyoung_har.py) 테스트입니다.
 # 실제 HAR 대신 같은 마크업 구조의 가상 상품으로 만든 최소 HAR을 사용합니다.
 import json
 
@@ -24,7 +24,7 @@ def item_html(goods_no, number, brand, name, cur, org=None, reviews="(12)", flag
 
 
 PAGE = (
-    "<html><head><title>스킨케어 &gt; 스킨/토너 | 올리브영</title></head><body><ul class=\"cate_prd_list\">"
+    "<html><head><title>스킨케어 &gt; 스킨/토너 | 예시 쇼핑몰</title></head><body><ul class=\"cate_prd_list\">"
     + item_html("A000000000001", 1, "테스트랩", "[기획] 수분 토너 200ml", "18,000", org="24,000", reviews="(999+)")
     + item_html("A000000000002", 2, "샘플코스", "약산성 스킨 150ml", "12,000", flags=())
     + "</ul></body></html>"

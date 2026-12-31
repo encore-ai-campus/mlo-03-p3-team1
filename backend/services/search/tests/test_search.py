@@ -55,7 +55,7 @@ def test_product_search_returns_current_product_info(client, catalog_engine):
     assert data["total"] == 1
     assert data["items"] == [{
         "id": 1, "category": 103, "brand": "라운드랩", "name": "독도 수분 크림 80ml",
-        "list": 20000, "price": 15000, "reviews": 12, "reviews_capped": False, "likes": 1,
+        "list": 20000, "price": 15000, "source_review_count": 10, "reviews": 12, "reviews_capped": False, "likes": 1,
         "image": "https://image.example/1.jpg", "flags": "쿠폰,증정", "stock": 7, "rating": 92,
         "links": [{"category": 103, "position": 1}, {"category": 1101, "position": 2}],
     }]
@@ -67,6 +67,29 @@ def test_product_search_returns_current_product_info(client, catalog_engine):
     assert (item["price"], item["name"], item["stock"]) == (12000, "독도 크림 리뉴얼", 6)
     # 센터 재고가 없는 상품은 품절(0)로 보낸다.
     assert client.get("/api/v1/user/search/products", params={"q": "피지오겔"}).json()["data"]["items"][0]["stock"] == 0
+
+
+def test_storefront_popularity_sorts_source_reviews_before_pagination(client, catalog_engine, monkeypatch):
+    monkeypatch.setenv("PRODUCT_SEARCH_BACKEND", "elasticsearch")
+
+    with catalog_engine.begin() as conn:
+        conn.execute(text("UPDATE products SET review_count = 11 WHERE product_id = 3"))
+
+    def search(page):
+        response = client.get("/api/v1/user/search/storefront/products", params={
+            "q": "바디케어", "sort": "source_reviews", "page": page, "page_size": 1,
+        })
+        assert response.status_code == 200
+        return response.json()["data"]["items"][0]
+
+    first, second = search(1), search(2)
+    assert (first["id"], first["source_review_count"], first["reviews"]) == (3, 11, 11)
+    assert (second["id"], second["source_review_count"], second["reviews"]) == (1, 10, 12)
+
+    with catalog_engine.begin() as conn:
+        conn.execute(text("UPDATE products SET review_count = 10 WHERE product_id = 3"))
+
+    assert [search(1)["id"], search(2)["id"]] == [1, 3]
 
 
 def test_store_search_uses_database_stores_and_real_store_stock(client, catalog_engine):

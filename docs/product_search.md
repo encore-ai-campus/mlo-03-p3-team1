@@ -1,6 +1,6 @@
 # 쇼핑몰 상품 검색
 
-판매 페이지의 메인 검색은 `PRODUCT_SEARCH_BACKEND=elasticsearch` 설정 시 Elasticsearch에서 상품을 찾고 MariaDB에서 최신 재고를 읽습니다. 메인 검색의 기본값과 매장 재고·상품 Q&A의 상품 검색은 MariaDB입니다.
+판매 페이지의 메인 검색은 `PRODUCT_SEARCH_BACKEND=elasticsearch` 설정 시 Elasticsearch에서 상품을 찾고 MariaDB에서 최신 재고를 읽습니다. 인기순(`source_reviews`)은 Elasticsearch를 설정한 환경에서도 MariaDB에서 검색 및 정렬합니다. 메인 검색의 기본 설정과 매장 재고·상품 Q&A의 상품 검색은 MariaDB입니다.
 (#81 서버 검색 전환, #88 단어 분리·혜택 표시 검색 추가, 검색 결과 상품 정보 포함)
 
 ## API
@@ -12,12 +12,12 @@
 | --- | --- | --- |
 | `q` | (필수) | 검색어, 최대 150자. 빈 값이나 공백만 보내면 빈 결과 반환 |
 | `include_categories` | `true` | `true`면 분류명과 혜택 표시도 검색하며, Elasticsearch는 색인된 성분도 검색. `false`면 브랜드·상품명만 검색 |
-| `sort` | `rank` | `rank`(진열 순위), `low`/`high`(판매가), `sale`(할인율), `new`(상품 ID 내림차순), `id`(상품 ID 오름차순) |
+| `sort` | `rank` | `rank`(진열 순위), `source_reviews`(메인 검색 전용, 원본 자료의 리뷰수 내림차순), `low`/`high`(판매가), `sale`(할인율), `new`(상품 ID 내림차순), `id`(상품 ID 오름차순) |
 | `category_id` | 없음 | 지정한 분류와 바로 아래 분류로 결과 제한. 대표 분류와 추가 진열 분류 모두 확인 |
 | `brand` | 없음 | 브랜드명이 정확히 같은 상품으로 결과 제한 |
 | `page`, `page_size` | `1`, `40` | 페이지네이션 (`page_size` 최대 100) |
 
-응답의 `data`에 상품 목록(`items`), 필터를 적용한 전체 건수(`total`), 페이지 정보가 들어갑니다. 상품에는 첫 화면 카탈로그와 같은 가격·혜택·온라인 재고(`stock`)·평점 비율(`rating`) 등의 필드가 있고, 진열 분류는 `links`에 담깁니다.
+응답의 `data`에 상품 목록(`items`), 필터를 적용한 전체 건수(`total`), 페이지 정보가 들어갑니다. 상품에는 첫 화면 카탈로그와 같은 가격·혜택·온라인 재고(`stock`)·평점 비율(`rating`) 등의 필드가 있고, 진열 분류는 `links`에 담깁니다. 카탈로그와 MariaDB 검색 응답의 `source_review_count`는 원본 자료의 리뷰수이며 `reviews`는 Shop에 등록된 리뷰까지 합한 값입니다.
 
 ```json
 {
@@ -26,7 +26,7 @@
     "items": [
       {
         "id": 1, "category": 103, "brand": "라운드랩", "name": "독도 수분 크림 80ml",
-        "list": 20000, "price": 15000, "reviews": 12, "likes": 1,
+        "list": 20000, "price": 15000, "source_review_count": 10, "reviews": 12, "likes": 1,
         "image": "https://...", "flags": "쿠폰,증정", "stock": 18, "rating": 96,
         "links": [{"category": 103, "position": 1}, {"category": 1101, "position": 2}]
       }
@@ -110,7 +110,7 @@
 
 페이지에 상품이 있으면 **SQL 4개**, 검색 결과가 없거나 범위를 벗어난 페이지면 **SQL 2개**를 실행합니다. 상세 정보를 합친 뒤 응답의 상품 순서는 2번 조회 순서를 유지합니다. 기본은 1페이지 40개이며 요청당 최대 100개입니다.
 
-기본 정렬 `rank`는 상품이 등록된 진열 분류의 `MIN(display_rank)`를 사용하고, 값이 없으면 `99999`로 처리합니다. 가격순은 판매가, 할인율순은 정가와 판매가를 사용합니다. 최신순은 상품 ID 내림차순이며 같은 정렬 조건의 항목은 상품 ID 오름차순으로 정리합니다.
+API 기본값 `rank`는 상품이 등록된 진열 분류의 `MIN(display_rank)`를 사용하고, 값이 없으면 `99999`로 처리합니다. Shop 화면의 인기순은 `source_reviews`를 요청하며, 원본 자료의 리뷰수가 없으면 0으로 처리합니다. 가격순은 판매가, 할인율순은 정가와 판매가를 사용합니다. 최신순은 상품 ID 내림차순이며 같은 정렬 조건의 항목은 상품 ID 오름차순으로 정리합니다.
 
 ## 운영 API 확인 결과
 

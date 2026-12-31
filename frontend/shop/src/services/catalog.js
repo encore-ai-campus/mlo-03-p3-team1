@@ -1,6 +1,7 @@
 import { reactive, ref } from 'vue'
 import { storeDisplayName, storeLocation } from './store_stock.js'
 import { shopBanners } from './banner_catalog.js'
+import { shopName } from './shop_name.js'
 
 export const storeRegions = ['서울', '인천', '경기', '강원', '충청', '전라', '경상', '제주']
 
@@ -153,14 +154,14 @@ const normalize = s => s.toLowerCase().replaceAll(' ', '')
 
 const children = new Map()
 
-// 표시를 허용하는 상품 이미지 주소: 쇼핑몰 서버의 상품 이미지 폴더와 기존 올리브영 이미지 서버
+// 쇼핑몰 서버의 상품 이미지 폴더와 원본 자료의 이미지 서버를 허용한다.
 const productImageUrl = /^https:\/\/(www\.omni\.o-r\.kr\/product-images|image\.oliveyoung\.co\.kr)\//
 
 export function productDisplay(p) {
   const backgroundImage = p.image && productImageUrl.test(p.image) ? 'url("' + encodeURI(p.image) + '")' : 'none'
   return {
-    name: p.name?.replaceAll('올리브영', '엄니도영'),
-    brand: p.brand?.replaceAll('올리브영', '엄니도영'),
+    name: shopName(p.name),
+    brand: shopName(p.brand),
     sale: p.list ? Math.max(0, Math.round(100*(1-p.price/p.list))) : 0,
     photo:{backgroundImage,backgroundSize:'contain',backgroundPosition:'center',backgroundRepeat:'no-repeat'},
   }
