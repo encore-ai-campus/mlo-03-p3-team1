@@ -3,6 +3,8 @@
 `main`에 머지한 PR을 Jenkins로 운영에 배포할 때 백엔드와 프론트엔드가 함께 따르는 절차입니다.
 라벨 조합과 핵심 규칙은 [AGENTS.md](../../AGENTS.md)의 `Deployment Rules`, 작업별 동작은 [백엔드](backend/README.md)와 [프론트엔드](frontend/README.md) 문서를 기준으로 합니다.
 
+서버 버전과 비교한 미배포 PR은 [`mlo-01/deploy`](deploy/README.md)의 빌드 설명과 로그에서도 볼 수 있습니다. 지금은 계산만 하고 배포하지 않습니다.
+
 ## 1. 실제 반영 범위 확인
 
 라벨은 배포를 시작할 대상만 정하고, 배포할 때는 그 시점의 `main`을 올립니다. 앞서 배포 없이 머지한 변경도 함께 나가므로 PR의 diff만 보지 않습니다.

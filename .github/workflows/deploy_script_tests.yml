@@ -37,6 +37,8 @@ jobs:
           persist-credentials: false
       - name: 백엔드 배포 스크립트
         run: python3 -m unittest discover -s infra/jenkins/backend/tests -v
+      - name: 미배포 계산
+        run: python3 -m unittest discover -s infra/jenkins/deploy/tests -v
       - name: 라벨과 GitHub 토큰
         run: python3 infra/jenkins/frontend/test_labels.py
 
@@ -71,3 +73,6 @@ jobs:
         # 백엔드 테스트가 실패해도 실행하지만, 내려받은 Groovy를 확인하지 못했으면 실행하지 않는다.
         if: ${{ !cancelled() && steps.setup_groovy.outcome == 'success' }}
         run: '"$JAVA_HOME_11_X64/bin/java" -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/groovy.jar" groovy.ui.GroovyMain infra/jenkins/frontend/test_pipeline.groovy'
+      - name: 배포 계산 파이프라인
+        if: ${{ !cancelled() && steps.setup_groovy.outcome == 'success' }}
+        run: '"$JAVA_HOME_11_X64/bin/java" -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/groovy.jar" groovy.ui.GroovyMain infra/jenkins/deploy/tests/test_pipeline.groovy'
