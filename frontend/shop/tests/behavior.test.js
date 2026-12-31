@@ -156,8 +156,7 @@ test('구버전 검색이 인기순을 거부하면 첫 페이지와 더 보기�
   })
   const scope = effectScope()
   t.after(() => scope.stop())
-  const search = scope.run(() => useSearch('search/storefront/products', ref({q:'선크림',sort:'source_reviews'}),
-    0, undefined, undefined, {source_reviews:'rank'}))
+  const search = scope.run(() => useSearch('search/storefront/products', ref({q:'선크림',sort:'source_reviews'})))
 
   await new Promise(resolve => setImmediate(resolve))
   await search.loadMore()
