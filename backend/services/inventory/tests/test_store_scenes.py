@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from common.core import permissions
 from common.database.dependencies import get_db_engine
 from services.inventory.repositories import store_scene_repository
@@ -8,7 +10,7 @@ WRITE = "/api/v1/admin/inventory/store-scenes"
 
 
 def test_selected_store_reads_saved_scene_and_admin_can_change_it(client, catalog_engine, monkeypatch):
-    scene = {"size": "large", "visitor_count": 10, "running": False}
+    scene = {"size": "large", "visitor_count": Decimal("10"), "running": Decimal("0")}
     monkeypatch.setattr(store_scene_repository, "read_scene", lambda conn, code: scene)
 
     def save(conn, code, size, visitor_count):
@@ -44,7 +46,7 @@ def test_bulk_visitor_count_requires_admin_and_accepts_only_visitor_count(client
 
 
 def test_admin_simulation_controls_preserve_the_store_settings(client, target_app, fake_engine, monkeypatch):
-    scene = {"warehouse_id": "ST-1", "name": "Test store", "size": "large", "visitor_count": 10, "running": True}
+    scene = {"warehouse_id": "ST-1", "name": "Test store", "size": "large", "visitor_count": Decimal("10"), "running": Decimal("1")}
     target_app.dependency_overrides[get_db_engine] = lambda: fake_engine
     monkeypatch.setattr(permissions, "_has_admin_token", lambda request: request.headers.get("X-Admin-Token") == "test")
     monkeypatch.setattr(store_scene_repository, "list_scenes", lambda conn: [scene])

@@ -4,11 +4,19 @@ from ..repositories import store_scene_repository as repository
 from ..schemas.store_scene import StoreScene, StoreSceneItem, StoreSimulationStatusResult, StoreVisitorCountResult
 
 
+def _scene_values(row):
+    return {
+        "size": row["size"],
+        "visitor_count": int(row["visitor_count"]),
+        "running": bool(row["running"]),
+    }
+
+
 def _current_scene(conn, store_code):
     row = repository.read_scene(conn, store_code)
     if row is None:
         raise NotFoundException("등록된 오프라인 매장이 없습니다.")
-    return StoreScene(size=row["size"], visitor_count=row["visitor_count"], running=row["running"])
+    return StoreScene(**_scene_values(row))
 
 
 def get_store_scene(engine, store_code):
@@ -18,7 +26,10 @@ def get_store_scene(engine, store_code):
 
 def list_store_scenes(engine):
     with engine.begin() as conn:
-        return [StoreSceneItem.model_validate(row) for row in repository.list_scenes(conn)]
+        return [
+            StoreSceneItem(warehouse_id=row["warehouse_id"], name=row["name"], **_scene_values(row))
+            for row in repository.list_scenes(conn)
+        ]
 
 
 def update_store_scene(engine, store_code, scene):
