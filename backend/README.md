@@ -139,7 +139,7 @@ python -m scripts.manage_shipment_flow workers DC-01 PICKING 6 --admin admin@exa
 
 #### 테이블 적용 순서
 
-결제가 출고 센터와 LOT 배정을 읽으므로 `warehouse.sql` → `stock_movement.sql` → `inventory_lots.sql` → `inventory_admin_operations.sql` → `shipment.sql` 순서로 적용합니다. LOT 추적(`ORDER_LOT_TRACKING_ENABLED`)이 꺼져 있어도 `stock_lot_movements` 테이블은 있어야 합니다.
+결제가 출고 센터와 LOT 배정을 읽으므로 `warehouse.sql` → `stock_movement.sql` → `inventory_lots.sql` → `inventory_admin_operations.sql` → `shipment.sql` → `shop_outbox.sql` 순서로 적용합니다. LOT 추적(`ORDER_LOT_TRACKING_ENABLED`)이 꺼져 있어도 `stock_lot_movements` 테이블은 있어야 합니다.
 
 LOT 추적이 켜져 있거나 주문에 LOT 이력이 있으면 상품별 주문 수량, LOT 배정 합계, 피킹 수량을 대조합니다. 다르면 결제 전체를 롤백하고 409를 돌려주며, 원인은 `출고 작업 생성 중단`으로 시작하는 로그에 남깁니다.
 

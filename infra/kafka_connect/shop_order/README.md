@@ -33,7 +33,7 @@
 ```sql
 SELECT o.order_id FROM orders o
 LEFT JOIN shop_outbox e
-  ON e.aggregatetype='order' AND e.aggregateid=CAST(o.order_id AS CHAR) AND e.type='ORDER_PLACED'
+  ON e.aggregatetype='order' AND e.aggregateid=CAST(o.order_id AS CHAR) COLLATE utf8mb4_general_ci AND e.type='ORDER_PLACED'
 WHERE o.created_at >= :deployed_at AND e.id IS NULL;
 ```
 
@@ -42,7 +42,7 @@ WHERE o.created_at >= :deployed_at AND e.id IS NULL;
 | 상황 | 동작과 조치 |
 | --- | --- |
 | Kafka나 Connect가 멈춤 | 주문은 정상 처리되고 이벤트는 테이블에 쌓인다. 복구하면 이어서 발행한다 |
-| binlog 보관 기간(10일)보다 오래 멈춤 | 이어서 읽지 못한다. 스냅샷으로 다시 보내며 같은 이벤트가 다시 올 수 있다 |
+| binlog 보관 기간(10일)보다 오래 멈춤 | 이어서 읽지 못하고, 재시작만으로는 스냅샷을 다시 뜨지 않는다. 저장된 위치를 초기화해 다시 보내는 절차는 아직 시험하지 않았으며, 소비자를 붙이는 2단계 전에 확정한다 |
 | 같은 이벤트가 다시 옴 | 재시작할 때 생길 수 있다. 소비자는 `event_id`로 중복을 거른다 |
 | 이벤트 저장이 실패함 | 주문 전체가 취소된다. 테이블이 있는지 먼저 확인한다 |
 | Outbox의 오래된 행을 지움 | 새 메시지는 만들어지지 않는다. 탈퇴 회원의 주문 기록으로도 쓰므로 지우기 전에 보관 정책을 확인한다 |

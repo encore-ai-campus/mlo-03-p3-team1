@@ -215,7 +215,7 @@ def test_topic_is_listed_in_convention():
 
 ```sql
 SELECT o.order_id FROM orders o
-LEFT JOIN shop_outbox e ON e.aggregatetype='order' AND e.aggregateid=CAST(o.order_id AS CHAR) AND e.type='ORDER_PLACED'
+LEFT JOIN shop_outbox e ON e.aggregatetype='order' AND e.aggregateid=CAST(o.order_id AS CHAR) COLLATE utf8mb4_general_ci AND e.type='ORDER_PLACED'
 WHERE o.created_at >= :deployed_at AND e.id IS NULL;
 ```
 
