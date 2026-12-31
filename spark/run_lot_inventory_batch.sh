@@ -1,9 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-: "${LOT_ENV_FILE:?Set LOT_ENV_FILE to the private environment file}"
+if (($#)); then
+    printf '%s\n' "Run this script without arguments." >&2
+    exit 2
+fi
+config="${LOT_ENV_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/omni/lot_inventory_batch.env}"
+if [[ ! -r "$config" ]]; then
+    printf 'Cannot read the LOT inventory environment file: %s\n' "$config" >&2
+    exit 2
+fi
 set -a
-source "$LOT_ENV_FILE"
+source "$config"
 set +a
 : "${SPARK_HOME:?}" "${LOT_SPARK_MASTER:?}" "${LOT_SPARK_DRIVER_HOST:?}"
 
@@ -24,4 +32,4 @@ exec flock -n "$lock" "$SPARK_HOME/bin/spark-submit" \
     --conf "spark.driver.host=$LOT_SPARK_DRIVER_HOST" \
     --conf "spark.cores.max=${LOT_SPARK_CORES:-2}" --executor-cores 1 \
     --executor-memory 1g --driver-memory 1g --conf spark.sql.shuffle.partitions=8 \
-    "$root/lot_inventory_batch.py" "$@"
+    "$root/inventory_medallion.py"
