@@ -1,0 +1,84 @@
+// 배포 계산 작업 (mlo-01/deploy)
+//
+// main 의 커밋을 하나로 고정하고, 서버의 실제 버전과 비교해 아직 배포되지 않은 PR을 표시한다.
+// 지금은 계산만 한다. 배포는 기존 작업(backend, search, user, product, order, inventory, frontend)이 그대로 맡는다.
+// 설계: docs/superpowers/specs/2026-12-31-deploy-flow-design.md
+
+// GitHub API를 부르는 단계를 감싼다. Credential이 없으면 토큰 없이 실행한다. 감싼 단계가 실패하면 그대로 실패한다.
+def withGithubToken(Closure body) {
+    def found = false
+    try {
+        return withCredentials([string(credentialsId: 'github-api-token', variable: 'GITHUB_API_TOKEN')]) {
+            found = true
+            body()
+        }
+    } catch (err) {
+        if (found) { throw err }
+        echo 'github-api-token Credential을 읽지 못해 토큰 없이 GitHub API를 호출합니다. (IP당 시간당 60회 제한)'
+    }
+    return body()
+}
+
+// 직전 빌드가 남긴 서버 버전을 읽는다. 다음 단계의 멈춤 판단에 쓸 값이라 이 Jenkins에서 읽히는지 로그로 확인한다.
+def readPreviousRecord() {
+    try {
+        def previous = currentBuild.previousBuild
+        if (!previous) {
+            echo '직전 빌드가 없습니다.'
+            return ''
+        }
+        def result = previous.result
+        def record = previous.buildVariables?.DEPLOY_RECORD ?: ''
+        echo "직전 빌드 #${previous.number} ${result}: 서버 버전 ${record ? '기록 읽음' : '기록 없음'}"
+        return record
+    } catch (err) {
+        echo "직전 빌드 기록을 읽지 못했습니다. 다음 단계로 넘어가기 전에 해결해야 합니다: ${err}"
+        return ''
+    }
+}
+
+pipeline {
+    agent none
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        skipDefaultCheckout(true)
+        timeout(time: 15, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '50'))
+    }
+
+    triggers {
+        githubPush()
+        pollSCM('H/2 * * * *')
+    }
+
+    stages {
+        stage('미배포 계산') {
+            agent any
+            steps {
+                script {
+                    def scmInfo = checkout([
+                        $class: 'GitSCM',
+                        branches: [[name: '*/main']],
+                        userRemoteConfigs: [[url: 'https://github.com/encore-ai-campus/mlo-03-p3-team1.git']]
+                    ])
+                    env.COMMIT_ID = scmInfo.GIT_COMMIT
+                    def previousRecord = readPreviousRecord()
+                    withGithubToken {
+                        withEnv(["PREVIOUS_RECORD=${previousRecord}"]) {
+                            sh 'PYTHONIOENCODING=utf-8 python3 infra/jenkins/deploy/plan.py --commit "$COMMIT_ID" --out deploy_plan'
+                        }
+                    }
+                    env.DEPLOY_RECORD = readFile(file: 'deploy_plan/record.txt', encoding: 'UTF-8').trim()
+                    currentBuild.description = '계산만 · ' + readFile(file: 'deploy_plan/description.txt', encoding: 'UTF-8').trim()
+                }
+            }
+            post {
+                always {
+                    deleteDir()
+                }
+            }
+        }
+    }
+}
