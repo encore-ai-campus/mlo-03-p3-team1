@@ -248,6 +248,7 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 - 다른 서비스의 작업도 같은 폴더에 `search`, `user`, `product`, `order`, `inventory`라는 이름으로 만들고 같은 Script Path를 씁니다.
   `backend` 작업을 복사해 만들고, 설정 화면에서 Script Path를 확인한 뒤 저장합니다.
   배포 PR을 머지하기 전에 한 번 빌드해 `배포 대상 아님`으로 성공하는지 확인합니다. 이 빌드가 있어야 `pollSCM`이 등록되어 이후 머지를 감지합니다.
+- `ACTIVATE_SHIPMENT_LOTS`는 재고 작업에서만 쓰는 수동 실행 옵션입니다. 운영 DB 구조를 바꾸므로 평소에는 끄고, [LOT 전환 절차](../../shipment_worker/README.md#lot-예약과-출고-완료-차감-전환)에 따라 승인받은 뒤에만 켭니다.
 - `Jenkinsfile`을 바꾸려면 수정한 뒤 PR로 `main`에 머지합니다. Jenkins 화면에 따로 붙여 넣지 않습니다.
 - 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper, Credentials Binding (모두 설치되어 있음)
 - 사용 Credential: `github-api-token` (PR 라벨 조회용), `discord-webhook-url` (실패 알림용). 공개 저장소라 체크아웃에는 Credential을 쓰지 않습니다.
