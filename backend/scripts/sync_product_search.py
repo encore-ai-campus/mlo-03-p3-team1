@@ -29,7 +29,7 @@ def search_endpoint(send, index):
     if len(indexes) != 1:
         raise ValueError(f"Search target {index} must resolve to a single index.")
     properties = next(iter(indexes.values()))["mappings"].get("properties", {})
-    if not {"product_id", "product_name", "search_name", "search_all", "category_ids"} <= properties.keys():
+    if not {"product_id", "product_name", "search_name", "search_all", "category_ids", "source_review_count"} <= properties.keys():
         raise ValueError(f"Search target {index} does not have the product search mapping.")
     return endpoint
 

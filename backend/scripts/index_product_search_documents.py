@@ -39,12 +39,18 @@ def index_documents(send, batches):
     first_batch = next(iterator, None)
     if not first_batch:
         raise ValueError("product_search_documents에 적재할 상품이 없습니다.")
+    def validate(documents):
+        if any(type(document.get("source_review_count")) is not int or document["source_review_count"] < 0
+               for document in documents):
+            raise ValueError("검색 문서에 source_review_count가 없습니다. 검색 문서 테이블을 다시 생성하세요.")
+    validate(first_batch)
     index = f"omni-products-projection-{uuid4().hex[:12]}"
     if not send("PUT", f"/{index}", index_mapping()).get("acknowledged"):
         raise ValueError(f"ES가 인덱스 생성을 확인하지 않았습니다: {index}")
     print(f"테스트 인덱스: {index}", flush=True)
     total = 0
     for documents in chain([first_batch], iterator):
+        validate(documents)
         result = send("POST", f"/{index}/_bulk", bulk_body(documents))
         items = result["items"]
         if result["errors"] or len(items) != len(documents):

@@ -46,8 +46,13 @@ def search_product_ids(connection, keywords, include_categories, pagination, sor
               "brand": brand, "category_id": category_id, "page_size": pagination.page_size,
               "offset": pagination.offset, "sort": sort}
     total = connection.scalar(text("SELECT COUNT(*) " + source), params)
+    name_priority = " AND ".join(
+        f"LOWER(REPLACE(p.product_name, ' ', '')) LIKE :{name} ESCAPE '!'"
+        for name in patterns
+    )
     order = """
         ORDER BY
+          CASE WHEN :sort IN ('rank', 'source_reviews') THEN CASE WHEN """ + name_priority + """ THEN 0 ELSE 1 END END,
           CASE WHEN :sort = 'source_reviews' THEN COALESCE(p.review_count, 0) END DESC,
           CASE WHEN :sort = 'rank' THEN COALESCE((
               SELECT MIN(l.display_rank) FROM product_category_links l

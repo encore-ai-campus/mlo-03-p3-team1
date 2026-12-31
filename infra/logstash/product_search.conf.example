@@ -44,6 +44,7 @@ filter {
       statement => "
         SELECT p.product_id, p.category_id, p.brand_name, p.product_name,
                p.list_price, p.sale_price, p.flags, p.image_url, d.ingredients,
+               COALESCE(p.review_count, 0) AS source_review_count,
                c.category_id AS resolved_category_id, c.parent_id, c.category_name,
                parent.category_name AS parent_name, l.category_id AS linked_category_id, l.display_rank,
                COALESCE(GREATEST(0, ROUND(100 * (1 - p.sale_price / NULLIF(p.list_price, 0)))), 0)
@@ -90,6 +91,7 @@ filter {
               event.set(field, product[field])
             end
             event.set('search_name', search_name)
+            event.set('source_review_count', product['source_review_count'].to_i)
             event.set('search_all', ([search_name] + paths + [normalize.call(product['flags'])] + ingredients).uniq)
             event.set('category_ids', categories.flat_map { |row| [row['resolved_category_id'], row['parent_id']] }.compact.uniq.sort)
             event.set('product_category_links', links)

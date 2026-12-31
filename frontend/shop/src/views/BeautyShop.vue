@@ -343,6 +343,11 @@ function comparePopularity(a, b) {
 const limit=ref(40)
 watch([view,term,group,sub,sort,()=>route.fullPath],()=>limit.value=40)
 const searchSort = {'인기순':'source_reviews','낮은 가격순':'low','높은 가격순':'high','할인율순':'sale','신상품순':'new'}
+const searchFocused = ref(false)
+const {results: searchSuggestions, pending: suggestionsPending, failed: suggestionsFailed} =
+  useSearch('search/storefront/products', () => searchFocused.value && query.value.trim().length >= 2 &&
+    query.value.trim() !== term.value.trim() ? {q: query.value.trim(), sort: 'source_reviews', page_size: 5} : null,
+  250, items => items.map(item => ({id: item.id, brand: item.brand, name: item.name})))
 const {results: productResults, total: productTotal, pending: productPending, failed: productFailed,
   hasMore: moreProducts, loadMore: loadMoreProducts, retry: retryProducts} =
   useSearch('search/storefront/products', () => term.value.trim() ? {
@@ -630,6 +635,7 @@ watch([inventoryStore, () => route.hash], async ([selected, hash]) => {
 }, {flush:'post'})
 function search(q) {
   q = q.trim()
+  searchFocused.value = false
   browse(q ? '“' + q + '” 검색 결과' : '전체 상품', -1, '', q)
 }
 function like(id) {
@@ -855,16 +861,35 @@ watch(stockView,view=>{
             <path fill="#ff781f" d="M36 0Q36 9 44 10Q35 11 32 20Q32 11 24 10Q33 9 36 0"/>
           </svg><span>엄니도영</span>
         </button>
-        <form class="search" @submit.prevent="search(query)">
+        <form class="search" @submit.prevent="search(query)"
+          @focusin="searchFocused=true"
+          @focusout="e=>{if(!e.currentTarget.contains(e.relatedTarget))searchFocused=false}"
+          @keydown.esc="searchFocused=false">
           <input
             type="search"
             aria-label="상품 검색"
+            aria-autocomplete="list"
+            aria-controls="product-search-suggestions"
+            :aria-expanded="searchFocused && (suggestionsPending || suggestionsFailed || searchSuggestions.length > 0)"
             maxlength="150"
             v-model="query"
+            @input="searchFocused=true"
             placeholder="상품명, 브랜드, 카테고리 검색"
 
           />
           <button aria-label="검색"><Icon name="search" /></button>
+          <div v-if="searchFocused && query.trim().length >= 2 && query.trim() !== term.trim() &&
+              (suggestionsPending || suggestionsFailed || searchSuggestions.length)"
+            id="product-search-suggestions" class="searchSuggestions">
+            <p v-if="suggestionsPending" role="status">추천 상품을 찾고 있어요.</p>
+            <p v-else-if="suggestionsFailed" role="status">추천 상품을 불러오지 못했어요. 검색은 계속할 수 있어요.</p>
+            <template v-else>
+              <button v-for="item in searchSuggestions" :key="item.id" type="button"
+                @click="search(item.name)">
+                <strong>{{ item.name }}</strong><span>{{ item.brand }}</span>
+              </button>
+            </template>
+          </div>
         </form>
         <div class="tools">
           <button aria-label="찜한 상품" @click="browse('찜한 상품')"><Icon name="heart" />찜</button>

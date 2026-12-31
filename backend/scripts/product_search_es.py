@@ -30,6 +30,7 @@ def index_mapping():
                 "sale_price": {"type": "long"},
                 "discount_pct": {"type": "integer"},
                 "display_rank": {"type": "long"},
+                "source_review_count": {"type": "long"},
                 "category_ids": {"type": "long"},
                 "product_category_links": {"type": "object", "enabled": False},
                 "search_name": search_field,

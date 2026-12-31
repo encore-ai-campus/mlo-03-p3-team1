@@ -10,6 +10,7 @@ from sqlalchemy.exc import OperationalError
 from common.database.dependencies import get_db_engine
 from services.search import elasticsearch
 from services.search.main import app
+from services.search.repositories import elasticsearch_product_repository
 
 STOREFRONT = "/api/v1/user/search/storefront/products"
 
@@ -18,7 +19,8 @@ def product(product_id):
     return {"_source": {
         "product_id": product_id, "category_id": 103, "brand_name": "브랜드", "product_name": f"크림 {product_id}",
         "flags": None, "list_price": 2000, "sale_price": 1000, "rating_pct": None, "image_url": None,
-        "product_category_links": [], "review_total": 0, "wishlist_count": 0}}
+        "product_category_links": [], "review_total": 0, "wishlist_count": 0,
+        "source_review_count": 0}}
 
 
 class Response(BytesIO):
@@ -101,6 +103,25 @@ def test_storefront_hydrates_card_stats_when_the_new_index_excludes_them(client,
     result, expected = [reply.json()["data"]["items"][0] for reply in (live, catalog)]
     for field in ("reviews", "likes", "rating", "stock"):
         assert result[field] == expected[field]
+
+
+def test_storefront_popularity_uses_indexed_review_count(client, catalog_engine, es, monkeypatch):
+    requests = []
+
+    def send(method, path, body):
+        requests.append(body)
+        return found(3, 1)
+
+    monkeypatch.setattr(elasticsearch_product_repository, "es_request", lambda: send)
+    response = client.get(STOREFRONT, params={"q": "바디케어", "sort": "source_reviews", "page_size": 2})
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["data"]["items"]] == [3, 1]
+    assert len(requests) == 1
+    assert requests[0]["sort"][1:] == [
+        {"source_review_count": "desc"}, {"product_id": "asc"},
+    ]
+    assert requests[0]["sort"][0]["_script"]["script"]["params"]["terms"] == ["바디케어"]
 
 
 def test_mariadb_stock_failure_is_not_returned_as_out_of_stock(es):
