@@ -45,3 +45,17 @@ sudo systemctl disable --now omni_shipment_worker  # 중지. 두 서버에서 �
 6. 장애 시 먼저 쓰기를 중지하고 미확정 예약과 Kafka 오프셋을 보존합니다. DB 실패 시 워커가 해당 이벤트 위치를 커밋하지 않으므로 원인 수정 뒤 같은 소비자 그룹으로 재시작합니다. 보존 기간을 초과하면 미확정 출고를 DB와 대조해 복구합니다. LOT 쓰기가 시작된 뒤 기존 집계로 즉시 되돌리면 수량이 달라지므로, 승인된 복구 절차에서 정합성을 맞춘 뒤 재개합니다.
 
 사용자 화면과 관리자 API 계약은 유지됩니다. MongoDB 관리자 조회 모델의 서버 준비는 [조회 모델 운영 문서](../../docs/inventory_mongo_read_model.md)를 따릅니다. 사용자 상품별 컬렉션에는 기존 조회 모델 설정을 유지합니다.
+
+### 켜기 직전 점검
+
+아래를 모두 확인한 뒤 `ACTIVATE_SHIPMENT_LOTS`를 실행합니다.
+
+| 항목 | 확인 방법 |
+| --- | --- |
+| 앱 버전 | 127·128의 8000~8005 `/health` `revision`이 모두 현재 `main` 커밋과 같아야 합니다. 한 번에 맞추려면 백엔드와 서비스 라벨 전부에 `🔵 Blue`·`🟢 Green`을 붙인 PR을 머지합니다. 배포한 뒤 켤 때까지 다른 PR은 머지하지 않습니다. |
+| Connector-01 패키지 | `python3-venv`가 있어야 설치 스크립트가 가상환경을 만듭니다. (Ubuntu 24.04는 `python3.12-venv`) |
+| Connector-01 커넥터 | `product-connector`(8083)와 `lot_bronze_s3_sink_connector01`(8084)의 커넥터·태스크가 `RUNNING`이어야 합니다. 서버의 자동 업데이트가 Kafka Connect를 재시작할 수 있으므로 켜기 직전에 다시 확인합니다. |
+| 재고 Projection Worker | DB 이름 잠금 때문에 한 인스턴스만 실행됩니다. 다른 서버에서 실행 중이면 새 워커가 시작하지 못해 전환이 실패하므로 켜기 직전에 멈춥니다. 새 워커가 초기 데이터를 10분 안에 만들지 못하면 스위치를 켜지 않고 실패하며, 이때 멈춘 워커를 다시 시작합니다. |
+| 재고와 LOT 합계 | 주문을 멈춘 상태에서 [검증 SQL](../../backend/sql/modules/inventory_lots_verify.sql)의 첫 번째 조회 결과가 0건이어야 합니다. |
+
+`ORDER_LOT_TRACKING_ENABLED`를 켜지 않은 앱이 받은 주문은 기존 재고만 줄이므로 LOT 합계가 어긋날 수 있습니다. `stock_lot_movements`가 없는 `주문 출고` 이동이 원인이면, 승인을 받아 유통기한이 빠른 LOT부터 주문 수량만큼 빼고 같은 `movement_id`로 LOT 이력을 남깁니다. `reconcile_lot_inventory.py --apply`는 최근 LOT부터 빼고 이력을 남기지 않으므로 이 경우에 쓰지 않습니다.
