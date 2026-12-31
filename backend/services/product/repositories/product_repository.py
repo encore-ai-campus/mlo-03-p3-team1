@@ -36,11 +36,11 @@ def insert_product(conn, data):
         INSERT INTO product_disclosures (product_id, origin, {", ".join(DISCLOSURE_FIELDS)})
         VALUES (:pid, 'ADMIN', {", ".join(":" + field for field in DISCLOSURE_FIELDS)})
     """), {"pid": pid, **data.disclosure.model_dump()})
-    if not shipment_lots.enabled():
+    if not shipment_lots.enabled(conn, write=True):
         conn.execute(text("INSERT INTO product_stock (product_id, quantity) VALUES (:pid, 0)"), params)
     if data.quantity:
         change_stock(conn, [(data.warehouse_id, pid, data.quantity)], "입고")
-    elif not shipment_lots.enabled():
+    elif not shipment_lots.enabled(conn, write=True):
         conn.execute(text("""
             INSERT INTO warehouse_stock (warehouse_id, product_id, quantity)
             VALUES (:warehouse_id, :pid, 0)
@@ -57,9 +57,9 @@ def verified_product(conn, pid):
         FROM products p
         JOIN product_category_links l ON l.product_id=p.product_id AND l.category_id=p.category_id
         LEFT JOIN product_disclosures d ON d.product_id=p.product_id
-        JOIN {shipment_lots.product_balances()} s ON s.product_id=p.product_id
+        JOIN {shipment_lots.product_balances(conn)} s ON s.product_id=p.product_id
         WHERE p.product_id=:pid AND p.source='OMNI'
-          AND s.quantity=(SELECT COALESCE(SUM(w.quantity), 0) FROM {shipment_lots.site_balances()} w WHERE w.product_id=p.product_id)
+          AND s.quantity=(SELECT COALESCE(SUM(w.quantity), 0) FROM {shipment_lots.site_balances(conn)} w WHERE w.product_id=p.product_id)
     """), {"pid": pid}).mappings().first()
     if row is None:
         return None

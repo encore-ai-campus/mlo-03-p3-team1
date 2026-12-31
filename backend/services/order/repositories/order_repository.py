@@ -15,7 +15,7 @@ def find_orders(connection, stage=None, limit=50, offset=0, claim_status=None):
         filters.append("pc.status=:claim_status")
     claims = "" if claim_status is None else "JOIN order_claims pc ON pc.user_id=o.user_id AND pc.order_id=o.order_id"
     where = "WHERE " + " AND ".join(filters) if filters else ""
-    center = "COALESCE(s.warehouse_id, sm.warehouse_id)" if shipment_lots.enabled() else "sm.warehouse_id"
+    center = "COALESCE(s.warehouse_id, sm.warehouse_id)" if shipment_lots.enabled(connection) else "sm.warehouse_id"
     return [dict(row) for row in connection.execute(text(f"""
         SELECT o.order_id, o.user_id, u.email, o.created_at, o.stage, o.amount, o.recipient,
                {center} AS fulfillment_center_id,

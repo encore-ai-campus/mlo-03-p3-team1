@@ -46,6 +46,7 @@ def SSH_HOSTS = [
     'mlo-01-fastapi-blue' : '192.168.0.127',
     'mlo-01-fastapi-green': '192.168.0.128',
     'mlo-01-haproxy'      : '192.168.0.124',
+    'mlo-01-connector'    : '192.168.0.138',
 ]
 
 // 네트워크가 잠깐 끊긴 경우를 대비해 SSH 포트 연결을 먼저 확인하고 실패하면 재시도한다.
@@ -645,6 +646,51 @@ fi
                         }
                         throw err
                     }
+                }
+            }
+        }
+        stage('출고 LOT 전환 및 Connector 워커 설치') {
+            when {
+                expression {
+                    return env.DEPLOY_SERVICE == 'inventory' && env.DEPLOY_TARGETS?.contains(',')
+                }
+            }
+            steps {
+                script {
+                    def changed = sh(returnStdout: true, script: '''
+                        if [ -n "$PREVIOUS_COMMIT" ]; then
+                            git diff --name-only "$PREVIOUS_COMMIT" "$COMMIT_ID" -- \
+                                infra/shipment_worker/setup_shipment_lots.sh \
+                                backend/sql/modules/shipment_lot_reservations.sql
+                        elif git cat-file -e "$COMMIT_ID:infra/shipment_worker/setup_shipment_lots.sh"; then
+                            echo initial-rollout
+                        fi
+                    ''').trim()
+                    if (!changed) {
+                        echo '출고 LOT 설치 또는 스키마 변경이 없어 전환을 건너뜁니다.'
+                        return
+                    }
+                    withEnv(["LOT_BLUE_HOST=${SSH_HOSTS[DEPLOY_TARGETS.blue]}",
+                             "LOT_GREEN_HOST=${SSH_HOSTS[DEPLOY_TARGETS.green]}"]) {
+                        sh '''
+                        set -eu
+                        python3 infra/shipment_worker/wait_for_lot_revision.py \
+                            --revision "$COMMIT_ID" --host "$LOT_BLUE_HOST" --host "$LOT_GREEN_HOST"
+                        cp infra/shipment_worker/setup_shipment_lots.sh \
+                            infra/shipment_worker/omni_shipment_lot_consumer.service \
+                            infra/shipment_worker/omni_admin_inventory_projection.service "$PACKAGE_DIR/"
+                        '''
+                    }
+                    def connector = 'mlo-01-connector'
+                    waitForSsh(SSH_HOSTS[connector])
+                    publishSsh(connector, sshTransfer(
+                        sourceFiles: "${env.PACKAGE_DIR}/**",
+                        removePrefix: env.PACKAGE_DIR,
+                        remoteDirectory: "omni_shipment_lots/incoming/${env.RELEASE_ID}",
+                        execCommand: 'set -eu\ncd "$HOME/omni_shipment_lots/incoming/' + env.RELEASE_ID + '"\n' +
+                            'sudo -n bash setup_shipment_lots.sh backend_release.tar.gz ' + env.COMMIT_ID,
+                        execTimeout: 1020000
+                    ))
                 }
             }
         }

@@ -3,6 +3,8 @@
 import argparse
 import json
 import logging
+import os
+import socket
 import signal
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -140,6 +142,7 @@ def project(conn, mongo_db, consumer, lock_name, stop, rebuild=False):
         for partition, offset in offsets.items():
             consumer.seek(partition, offset)
 
+        ready_notified = False
         while not stop.is_set():
             records = consumer.poll(timeout_ms=1000, max_records=BATCH_SIZE)
             product_ids = changed_products(record for batch in records.values() for record in batch)
@@ -153,6 +156,11 @@ def project(conn, mongo_db, consumer, lock_name, stop, rebuild=False):
             # The checkpoint advances only after all the documents in the Kafka batch were written.
             publish_state(conn, states, epoch, lock_name, generation=generation, baseline_complete=True,
                           offsets=encode_offsets(offsets), lag_records=lag, ready=lag == 0, warehouse_projection=True)
+            if lag == 0 and not ready_notified:
+                if address := os.getenv("NOTIFY_SOCKET"):
+                    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notifier:
+                        notifier.sendto(b"READY=1", "\0" + address[1:] if address.startswith("@") else address)
+                ready_notified = True
     finally:
         states.update_one({"_id": STATE_ID, "writer_epoch": epoch}, {"$set": {"ready": False}})
 

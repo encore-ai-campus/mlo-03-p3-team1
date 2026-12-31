@@ -1,7 +1,6 @@
 """Reservation and finalization for the shipment LOT ledger."""
 
 from collections import defaultdict
-import os
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -10,8 +9,17 @@ from ..core.exceptions import ConflictException
 from . import lots
 
 
-def enabled():
-    return os.getenv("SHIPMENT_LOT_RESERVATION_ENABLED", "").lower() == "true"
+ACTIVATION_KEY = "shipment_lot_reservation_enabled"
+
+
+def enabled(conn, *, write=False):
+    dialect = getattr(getattr(conn, "dialect", None), "name", None)
+    if dialect not in {"mysql", "mariadb"}:
+        return False
+    lock = " LOCK IN SHARE MODE" if write else ""
+    return conn.scalar(text(f"""
+        SELECT setting_value FROM logistics_settings WHERE setting_key=:key{lock}
+    """), {"key": ACTIVATION_KEY}) == "true"
 
 
 def available(conn, warehouse_id, product_id, holdings):
@@ -190,23 +198,23 @@ def change(conn, changes, reason, order_id=None, transfer_id=None):
     return result
 
 
-def site_balances():
-    if enabled():
+def site_balances(conn):
+    if enabled(conn):
         return """(SELECT warehouse_id, product_id, SUM(quantity) AS quantity
                     FROM warehouse_lot_stock GROUP BY warehouse_id, product_id)"""
     return "warehouse_stock"
 
 
-def product_balances():
-    if enabled():
+def product_balances(conn):
+    if enabled(conn):
         return """(SELECT p.product_id, COALESCE(SUM(s.quantity), 0) AS quantity
                     FROM products p LEFT JOIN warehouse_lot_stock s USING (product_id)
                     GROUP BY p.product_id)"""
     return "product_stock"
 
 
-def movement_history():
-    if enabled():
+def movement_history(conn):
+    if enabled(conn):
         return """(
             SELECT movement_id, created_at, warehouse_id, product_id, quantity, reason, order_id, transfer_id
             FROM stock_movements

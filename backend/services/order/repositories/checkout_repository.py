@@ -32,7 +32,7 @@ def checkout(member, data):
                     VALUES(:uid,:oid,:pid,:qty,:price)""", oid=oid, pid=pid, qty=qty, price=price)
     # 배송지 우편번호 대표 좌표에서 가까운 물류센터 중 주문 수량을 채울 수 있는 곳에서 출고한다.
     need = {pid: qty for pid, qty, _ in items}
-    if shipment_lots.enabled():
+    if shipment_lots.enabled(member.db, write=True):
         if not shipment_settings.flow_enabled(member.db):
             raise ConflictException("Shipment workflow is required for LOT reservations.")
         center = shipment_lots.reserve(member.db, oid, need, data.address.zip)

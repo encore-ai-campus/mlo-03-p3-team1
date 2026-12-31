@@ -38,13 +38,14 @@ class LotOperationsService:
             if facility not in allowed:
                 raise InvalidRequestException("입출고는 중앙 물류센터에서, 이동은 재고 보관 거점 간에만 할 수 있습니다.")
 
-        if shipment_lots.enabled():
+        lot_only = shipment_lots.enabled(conn, write=True)
+        if lot_only:
             shipment_lots.lock_products(conn, [pid])
         elif lots.lock_product(conn, pid) is None:
             raise NotFoundException(f"상품을 찾을 수 없습니다: {pid}")
         holdings = {}
         for site in sites:
-            total = None if shipment_lots.enabled() else lots.lock_stock(conn, site, pid)
+            total = None if lot_only else lots.lock_stock(conn, site, pid)
             holdings[site] = dict(lots.lock_lots(conn, site, pid))
             if total is not None and sum(holdings[site].values()) != total:
                 raise ConflictException(f"{site}의 상품 재고와 LOT 합계가 일치하지 않습니다.")
@@ -53,7 +54,7 @@ class LotOperationsService:
             allocation = {lots.create_unknown_lot(conn, pid, f"ADMIN-{request_id}"): data.quantity}
         else:
             available = holdings[source]
-            if shipment_lots.enabled():
+            if lot_only:
                 available = shipment_lots.available(conn, source, pid, available)
             allocation = lots.allocate_outbound(available, data.quantity)
         quantities = {source: allocation}
@@ -62,10 +63,10 @@ class LotOperationsService:
 
         reason = REASONS[data.action]
         changes = [(site, pid, sum(quantities[site].values())) for site in sites]
-        movement_ids = {} if shipment_lots.enabled() else change_stock(conn, changes, reason, operation_id=request_id)
+        movement_ids = {} if lot_only else change_stock(conn, changes, reason, operation_id=request_id)
         result = []
         for site, _, delta in changes:
-            if shipment_lots.enabled():
+            if lot_only:
                 movement_id = shipment_lots.write_movement(
                     conn, site, pid, quantities[site], reason, transfer_id=request_id if target else None)
             else:

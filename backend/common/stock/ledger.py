@@ -18,21 +18,21 @@ REASONS = ("입고", "주문 출고", "취소 복구", "반품 복구", "이동"
 # 온라인 주문은 이 유형의 거점(물류센터)에서만 출고한다. 같은 권역이면 앞 유형(중앙 물류센터)부터 고른다.
 CENTERS = ("중앙 물류센터", "지역 물류센터")
 # 온라인 재고: 상품별 물류센터 재고 합계. 쇼핑몰 화면의 재고 표시와 주문 가능 수량이 이 값을 쓴다.
-def online_stock():
+def online_stock(connection):
     return f"""(
-        SELECT ws.product_id, SUM(ws.quantity{_reserved_subtraction()}) AS quantity
-        FROM {_online_stock_source()}
+        SELECT ws.product_id, SUM(ws.quantity{_reserved_subtraction(connection)}) AS quantity
+        FROM {_online_stock_source(connection)}
         WHERE w.facility_type IN ('{CENTERS[0]}', '{CENTERS[1]}')
         GROUP BY ws.product_id
     )"""
 
 
-def _reserved_subtraction():
-    return " - COALESCE(r.quantity, 0)" if shipment_lots.enabled() else ""
+def _reserved_subtraction(connection):
+    return " - COALESCE(r.quantity, 0)" if shipment_lots.enabled(connection) else ""
 
 
-def _online_stock_source():
-    if shipment_lots.enabled():
+def _online_stock_source(connection):
+    if shipment_lots.enabled(connection):
         return """warehouse_lot_stock ws JOIN warehouse w USING (warehouse_id)
                   LEFT JOIN shipment_lot_reserved_stock r
                     ON (r.warehouse_id, r.product_id, r.lot_id) = (ws.warehouse_id, ws.product_id, ws.lot_id)"""
@@ -143,10 +143,10 @@ def restore_order(connection, order_id, reason):
     이력에서 이 주문의 거점·상품별 순증감을 구해 아직 돌아오지 않은 만큼만 되돌리므로 두 번 불러도 한 번만 반영된다.
     재고 원장 도입 전 주문은 출고 이력이 없어 배송지 권역의 물류센터로 되돌린다.
     """
-    if shipment_lots.enabled() and shipment_lots.restore(connection, order_id, reason):
+    if shipment_lots.enabled(connection, write=True) and shipment_lots.restore(connection, order_id, reason):
         return
     rows = connection.execute(text(f"""
-        SELECT warehouse_id, product_id, SUM(quantity) FROM {shipment_lots.movement_history()} AS movement
+        SELECT warehouse_id, product_id, SUM(quantity) FROM {shipment_lots.movement_history(connection)} AS movement
         WHERE order_id=:oid GROUP BY warehouse_id, product_id
     """), {"oid": order_id}).all()
     if rows:
@@ -162,7 +162,7 @@ def restore_order(connection, order_id, reason):
 
 
 def _change_order_stock(connection, changes, reason, order_id):
-    if shipment_lots.enabled() or os.getenv("ORDER_LOT_TRACKING_ENABLED", "").lower() != "true":
+    if shipment_lots.enabled(connection, write=True) or os.getenv("ORDER_LOT_TRACKING_ENABLED", "").lower() != "true":
         return change_stock(connection, changes, reason, order_id)
     if not changes:
         return
@@ -213,7 +213,7 @@ def change_stock(connection, changes, reason, order_id=None, *, operation_id=Non
     deltas = {key: qty for key, qty in sorted(deltas.items()) if qty}
     if not deltas:
         return
-    if shipment_lots.enabled():
+    if shipment_lots.enabled(connection, write=True):
         return shipment_lots.change(
             connection, [(wid, pid, qty) for (pid, wid), qty in deltas.items()],
             reason, order_id, (operation_id or uuid4().hex) if reason == "이동" else None,

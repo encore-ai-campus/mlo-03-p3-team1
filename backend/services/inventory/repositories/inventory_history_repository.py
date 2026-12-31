@@ -15,7 +15,7 @@ def stocks(connection, pairs):
     if not pairs:
         return {}
     rows = connection.execute(text(f"""
-        SELECT warehouse_id, product_id, quantity FROM {site_balances()} ws
+        SELECT warehouse_id, product_id, quantity FROM {site_balances(connection)} ws
         WHERE warehouse_id IN :wids AND product_id IN :pids
     """).bindparams(bindparam("wids", expanding=True), bindparam("pids", expanding=True)),
         {"wids": sorted({w for w, _ in pairs}), "pids": sorted({p for _, p in pairs})}).all()
@@ -33,7 +33,7 @@ def movements(connection, warehouse_id=None, product_id=None, reason=None, order
     return connection.execute(text(f"""
         SELECT m.movement_id, m.created_at, m.warehouse_id, w.name AS warehouse_name,
                m.product_id, p.product_name, m.quantity, m.reason, m.order_id, m.transfer_id
-        FROM {movement_history()} m
+        FROM {movement_history(connection)} m
         LEFT JOIN warehouse w ON w.warehouse_id = m.warehouse_id
         LEFT JOIN products p ON p.product_id = m.product_id
         {"WHERE " + " AND ".join(where) if where else ""}

@@ -43,6 +43,8 @@ def process_record(engine, record, finalize):
 
 def main():
     import logging
+    import os
+    import socket
 
     from dotenv import load_dotenv
     from kafka import KafkaConsumer, TopicPartition
@@ -65,6 +67,15 @@ def main():
         max_poll_records=20,
     )
     try:
+        from sqlalchemy import text
+
+        with get_engine().connect() as connection:
+            connection.execute(text("SELECT state FROM shipment_lot_reservations LIMIT 1"))
+        if TOPIC not in consumer.topics():
+            raise RuntimeError(f"Shipment topic is unavailable: {TOPIC}")
+        if address := os.getenv("NOTIFY_SOCKET"):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notifier:
+                notifier.sendto(b"READY=1", "\0" + address[1:] if address.startswith("@") else address)
         for record in consumer:
             try:
                 process_record(get_engine(), record, finalize)

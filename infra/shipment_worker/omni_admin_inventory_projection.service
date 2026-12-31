@@ -1,0 +1,19 @@
+[Unit]
+Description=Omni inventory MongoDB projection
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+TimeoutStartSec=600
+User=omni-shipment
+WorkingDirectory=/opt/omni/shipment_lots/current
+EnvironmentFile=/etc/omni/inventory_projection.env
+ExecStart=/opt/omni/shipment_lots/current/.venv/bin/python -m services.inventory.inventory_projection_worker
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

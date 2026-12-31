@@ -23,8 +23,8 @@ PRODUCT_SELECT = """
 """
 
 
-def product_select():
-    return PRODUCT_SELECT.format(stock_source=online_stock())
+def product_select(connection):
+    return PRODUCT_SELECT.format(stock_source=online_stock(connection))
 
 
 def product_row(row, **extra):
@@ -38,7 +38,7 @@ def read_products(connection, ids):
     if not ids:
         return []
     found = {row["id"]: product_row(row, links=[]) for row in connection.execute(
-        text(product_select() + " WHERE product_id IN :ids").bindparams(bindparam("ids", expanding=True)),
+        text(product_select(connection) + " WHERE product_id IN :ids").bindparams(bindparam("ids", expanding=True)),
         {"ids": ids},
     ).mappings()}
     links = text("""
