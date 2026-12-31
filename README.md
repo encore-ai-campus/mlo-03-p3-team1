@@ -553,7 +553,7 @@ npm run dev
 
 ### 배포
 
-서버 구성은 [2-1 전체 아키텍처](#2-1-전체-아키텍처)를 참고합니다. 배포 절차는 [infra/README.md](infra/README.md)에 정리할 예정입니다.
+서버 구성은 [2-1 전체 아키텍처](#2-1-전체-아키텍처)를 참고합니다. 배포 순서는 [배포 가이드](docs/deploy_guide.md)를 따릅니다.
 
 ---
 
@@ -600,5 +600,6 @@ npm run dev
 | [infra/README.md](infra/README.md) | 인프라·배포 |
 | [metadata/README.md](metadata/README.md) | 데이터 명세 |
 | [docs/git_convention.md](docs/git_convention.md) | GitHub 협업 및 커밋 컨벤션 |
+| [docs/deploy_guide.md](docs/deploy_guide.md) | 배포 순서와 문제 발생 시 처리 (팀원·AI 공통) |
 | [docs/AGENTS.md](docs/AGENTS.md) | 프로젝트 개요와 개발·안전 규칙 |
 | [meetings/](meetings/) | 데일리 회의록 |
