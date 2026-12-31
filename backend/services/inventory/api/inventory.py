@@ -11,6 +11,8 @@ from common.response import ApiResponse, ok
 from .integrated_stock import router as integrated_stock_router
 from ..schemas.inventory import (AdjustmentRequest, LotOperationRequest, LotOperationResult, Movement, ReceiptRequest, StockChangeResult,
                                         TransferRequest)
+from ..schemas.store_scene import StoreCode, StoreScene, StoreVisitorCount, StoreVisitorCountResult
+from ..services import store_scene_service
 from ..services.inventory_service import AdminInventoryService
 from ..services.lot_operations_service import LotOperationsService
 
@@ -29,6 +31,17 @@ Reason = Literal["입고", "출고", "주문 출고", "취소 복구", "반품 �
 @router.post("/lot-operations", response_model=ApiResponse[LotOperationResult])
 def manage_lot_stock(engine: Annotated[Engine, Depends(get_db_engine)], body: LotOperationRequest):
     return ok(LotOperationsService(engine).apply(body), "LOT 재고를 반영했습니다.")
+
+
+@router.post("/store-scenes/visitors/all", response_model=ApiResponse[StoreVisitorCountResult])
+def save_all_store_visitors(body: StoreVisitorCount, engine: Annotated[Engine, Depends(get_db_engine)]):
+    return ok(store_scene_service.update_visitor_count_for_all(engine, body.visitor_count),
+              "전국 매장의 가상 방문 고객 수를 저장했습니다.")
+
+
+@router.post("/store-scenes/{store_code}", response_model=ApiResponse[StoreScene])
+def save_store_scene(store_code: StoreCode, body: StoreScene, engine: Annotated[Engine, Depends(get_db_engine)]):
+    return ok(store_scene_service.update_store_scene(engine, store_code, body), "3D 매장 설정을 저장했습니다.")
 
 
 @router.post("/receipts", response_model=ApiResponse[StockChangeResult])

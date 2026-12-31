@@ -120,3 +120,14 @@ python -m scripts.backfill_inventory_lots --as-of-date 2026-12-30 --apply
 최초 적재는 `lot_id`가 작을수록 최근 날짜였다. 2026-12-30에 상품별 날짜 묶음(입고일·제조일·만료일)의 순서를 뒤집어 위 기준에 맞췄고, 적재 스크립트도 같은 순서로 만들도록 고쳤다. LOT별 잔량은 바꾸지 않았으므로 이전에 집계한 만료일별 재고 수량은 다시 계산해야 한다.
 
 LOT 모듈이 있는 환경에서 공용 재고 원장은 입고·조정·이동을 LOT 잔량 및 이력과 같은 트랜잭션으로 기록한다. 입고와 양수 조정에는 UNKNOWN LOT을 만든다. `ORDER_LOT_TRACKING_ENABLED=true`이면 주문 출고·취소·반품도 같은 트랜잭션에서 LOT에 반영한다. 취소와 반품은 기존 LOT 이력을 따라 배정한다. 상품·거점 수량과 LOT 잔량에 차이가 있으면 해당 LOT 작업을 409로 거절한다. 배포 시 대조는 [LOT 재고 점검 도구](../pipeline/lot_inventory/README.md), CDC 복제는 [Kafka Connect 운영 문서](../infra/kafka_connect/admin_lot_cdc/README.md)를 참고한다.
+
+## 3D 매장 설정
+
+[매장 설정 SQL](sql/modules/store_scenes.sql)은 기존 `warehouse`에 연결되는 지점별 설정 테이블을 추가한다. 운영에서는 DB 승인 후 이 파일을 먼저 적용한다. `backend`에서 `python -m scripts.seed_store_scenes`로 반경 1km 내 등록 지점과 역·터미널·쇼핑시설 등의 지점명에 따른 규모 배정을 미리 확인한다. `--apply`를 붙이면 상위 약 15%에 대형·10명, 다음 약 30%에 중형·6명, 나머지에 소형·3명을 저장한다. 이미 관리자가 저장한 값은 유지한다.
+
+위치와 지점명은 초기 배정에 사용하는 수요 추정 기준이다. 설정 행이 없는 새 지점에는 모의 적재 수용량 3,000개 미만에서 소형·3명, 10,000개 미만에서 중형·6명, 그 이상에서 대형·10명을 적용한다.
+
+관리자는 `POST /api/v1/admin/inventory/store-scenes/{store_code}`로 저장하고, 3D 미리보기와 쇼핑몰은 `GET /api/v1/user/store-stock/stores/{store_code}/scene`으로 설정을 읽는다. 규모와 가상 방문 고객 수는 3D 화면에 적용된다.
+
+관리자는 전국 물류 네트워크에서 모든 오프라인 매장의 가상 방문 고객 수를 한 번에 저장할 수 있다.
+일괄 API는 기존 매장 크기를 유지하고, 새 지점의 설정은 용량 기준 기본 크기로 추가한다.

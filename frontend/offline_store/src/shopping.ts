@@ -71,10 +71,10 @@ export class Shopping {
   units=0
   version=0
 
-  constructor(readonly displays:Display[],private readonly random=Math.random) {
+  constructor(readonly displays: Display[], private readonly random = Math.random, customerCount = capacity) {
     // Open with customers already in the aisles. New arrivals use the front door.
     const opening=['H01','B01','J01','D01']
-    for(let i=0;i<capacity;i++){
+    for(let i=0;i<customerCount;i++){
       const customer:Shopper={ ...porchIn, id:0, speed:0, yaw:Math.PI, pace:1.4,
         cart:[],goal:1,action:{kind:'away',seconds:(i-opening.length)*2.7} }
       this.customers.push(customer)
