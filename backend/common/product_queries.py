@@ -1,13 +1,13 @@
 # 여러 서비스가 함께 쓰는 상품 정보 조회입니다.
 from sqlalchemy import bindparam, text
 
-from .stock.ledger import ONLINE_STOCK
+from .stock.ledger import online_stock
 
 # 쇼핑몰 화면이 쓰는 상품 정보. 첫 화면 카탈로그와 검색 결과가 같은 모양을 쓴다.
 # stock은 온라인 재고(물류센터 재고 합계)다.
 # reviews_capped가 참이면 수집한 리뷰 수가 999에서 잘린 값이라(원본 표시 "999+") 정확한 수가 아니다.
 # MariaDB에서 COALESCE(INT UNSIGNED, 0)는 DECIMAL이 되어 JSON에 문자열로 나가므로 정수 칼럼은 CAST한다.
-PRODUCT_SELECT = f"""
+PRODUCT_SELECT = """
     SELECT product_id AS id, category_id AS category, brand_name AS brand,
            product_name AS name, list_price AS list, sale_price AS price,
            CAST(COALESCE(review_count,0) AS UNSIGNED) AS source_review_count,
@@ -17,10 +17,14 @@ PRODUCT_SELECT = f"""
            CAST(COALESCE(st.quantity,0) AS UNSIGNED) AS stock,
            CAST(ROUND(rating_pct) AS UNSIGNED) AS rating
     FROM products
-    LEFT JOIN {ONLINE_STOCK} st USING(product_id)
+    LEFT JOIN {stock_source} st USING(product_id)
     LEFT JOIN (SELECT product_id,COUNT(*) total FROM reviews GROUP BY product_id) r USING(product_id)
     LEFT JOIN (SELECT product_id,COUNT(*) total FROM wishlists GROUP BY product_id) w USING(product_id)
 """
+
+
+def product_select():
+    return PRODUCT_SELECT.format(stock_source=online_stock())
 
 
 def product_row(row, **extra):
@@ -34,7 +38,7 @@ def read_products(connection, ids):
     if not ids:
         return []
     found = {row["id"]: product_row(row, links=[]) for row in connection.execute(
-        text(PRODUCT_SELECT + " WHERE product_id IN :ids").bindparams(bindparam("ids", expanding=True)),
+        text(product_select() + " WHERE product_id IN :ids").bindparams(bindparam("ids", expanding=True)),
         {"ids": ids},
     ).mappings()}
     links = text("""

@@ -389,7 +389,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |
 | GET | `/locations` | 거점 위치 목록 (인증 불필요) | - |
-| GET | `/inventory` | 거점별 재고·수용량·지연 현황 | - |
+| GET | `/inventory` | 거점별 재고·수용량·지연 현황. 활성화 시 재고 합계를 MongoDB에서 우선 조회 | - |
 | GET | `/products` | 재고 조회용 상품 검색 | `q` (선택) |
 | GET | `/products/{product_id}` | 상품의 거점별 재고 분포 | `product_id` |
 | GET | `/{warehouse_id}/stock` | 거점의 상품별 재고 | `warehouse_id` |
@@ -425,7 +425,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |
 | POST | `/lot-operations` | 관리자 LOT 입고·출고·이동. 입출고는 중앙 물류센터만 가능, 중복 요청 방지와 LOT 이력 반환 | `request_id`, `action`, `warehouse_id`, `to_warehouse_id`(이동), `product_id`, `quantity` |
-| GET | `/integrated-stock/warehouses/{warehouse_id}` | ??? LOT ???????? ?????? ??. ??? ? MongoDB ??, MariaDB ?? ?? | `warehouse_id`, 선택 `q`, `status`, `threshold`, `limit`, `offset` |
+| GET | `/integrated-stock/warehouses/{warehouse_id}` | 거점별 LOT 수량·상태·조회 시각·페이지 정보. 활성화 시 MongoDB 우선, MariaDB 대체 조회 | `warehouse_id`, 선택 `q`, `status`, `threshold`, `limit`, `offset` |
 | GET | `/integrated-stock/products/{product_id}` | 전국 LOT 수량, 거점별 수량·상태, 가까운 보유 매장 · 활성화 시 MongoDB 우선, MariaDB 대체 조회 | `product_id`, 선택 `warehouse_id`, `threshold` |
 | POST | `/receipts` | 물류센터 입고 (매장·허브 400, 없는 거점 404) | `warehouse_id`, `items`(`product_id`, `quantity` 1~1,000,000) |
 | POST | `/adjustments` | 거점 재고 조정, 증감 수량 (0 미만이 되면 409, 전체 롤백) | `warehouse_id`, `items`(`product_id`, `quantity` ±) |

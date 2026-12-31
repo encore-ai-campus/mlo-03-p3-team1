@@ -1,6 +1,8 @@
 # 재고 이동 이력(stock_movements) 조회 SQL입니다. 재고 변경은 common.stock.ledger.change_stock만 합니다.
 from sqlalchemy import bindparam, text
 
+from common.stock.shipment_lots import movement_history, site_balances
+
 
 def facility(connection, warehouse_id):
     """거점 유형(facility_type). 없는 거점이면 None."""
@@ -12,8 +14,8 @@ def stocks(connection, pairs):
     """(거점 ID, 상품 ID) 목록의 현재 거점 재고."""
     if not pairs:
         return {}
-    rows = connection.execute(text("""
-        SELECT warehouse_id, product_id, quantity FROM warehouse_stock
+    rows = connection.execute(text(f"""
+        SELECT warehouse_id, product_id, quantity FROM {site_balances()} ws
         WHERE warehouse_id IN :wids AND product_id IN :pids
     """).bindparams(bindparam("wids", expanding=True), bindparam("pids", expanding=True)),
         {"wids": sorted({w for w, _ in pairs}), "pids": sorted({p for _, p in pairs})}).all()
@@ -31,7 +33,7 @@ def movements(connection, warehouse_id=None, product_id=None, reason=None, order
     return connection.execute(text(f"""
         SELECT m.movement_id, m.created_at, m.warehouse_id, w.name AS warehouse_name,
                m.product_id, p.product_name, m.quantity, m.reason, m.order_id, m.transfer_id
-        FROM stock_movements m
+        FROM {movement_history()} m
         LEFT JOIN warehouse w ON w.warehouse_id = m.warehouse_id
         LEFT JOIN products p ON p.product_id = m.product_id
         {"WHERE " + " AND ".join(where) if where else ""}

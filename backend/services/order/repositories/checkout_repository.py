@@ -8,7 +8,7 @@ from common.member.repository import order_with_claim
 from common.product_queries import read_products
 from common.search import literal_contains_pattern, split_keywords
 from common.shipment import settings as shipment_settings, workflow as shipment_workflow
-from common.stock import ledger
+from common.stock import ledger, shipment_lots
 
 from . import order_event_repository, order_repository
 
@@ -32,10 +32,14 @@ def checkout(member, data):
                     VALUES(:uid,:oid,:pid,:qty,:price)""", oid=oid, pid=pid, qty=qty, price=price)
     # 배송지 우편번호 대표 좌표에서 가까운 물류센터 중 주문 수량을 채울 수 있는 곳에서 출고한다.
     need = {pid: qty for pid, qty, _ in items}
-    center = ledger.ship_order(member.db, oid, need, data.address.zip)
-    # 스위치가 켜져 있으면 배정된 센터와 LOT로 피킹·포장·출고 작업을 만든다. 꺼져 있으면 시간 경과로 단계를 진행한다.
-    if shipment_settings.flow_enabled(member.db):
-        shipment_workflow.create(member.db, oid, center, need)
+    if shipment_lots.enabled():
+        if not shipment_settings.flow_enabled(member.db):
+            raise ConflictException("Shipment workflow is required for LOT reservations.")
+        center = shipment_lots.reserve(member.db, oid, need, data.address.zip)
+    else:
+        center = ledger.ship_order(member.db, oid, need, data.address.zip)
+        if shipment_settings.flow_enabled(member.db):
+            shipment_workflow.create(member.db, oid, center, need)
     # 결제대행 연동 전 모의 결제: 항상 승인하고 결제수단과 무작위 승인번호만 남긴다.
     member.run("""INSERT INTO order_payments(user_id,order_id,method,approval_no,amount)
                 VALUES(:uid,:oid,:method,:approval,:amount)""",

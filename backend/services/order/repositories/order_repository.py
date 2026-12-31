@@ -3,7 +3,7 @@
 from sqlalchemy import text
 
 from common.order_progress import CLAIM_EXISTS, FINAL_STAGE, NO_CLAIM, SHIPMENT_EXISTS
-from common.stock import ledger
+from common.stock import ledger, shipment_lots
 
 
 def find_orders(connection, stage=None, limit=50, offset=0, claim_status=None):
@@ -15,9 +15,10 @@ def find_orders(connection, stage=None, limit=50, offset=0, claim_status=None):
         filters.append("pc.status=:claim_status")
     claims = "" if claim_status is None else "JOIN order_claims pc ON pc.user_id=o.user_id AND pc.order_id=o.order_id"
     where = "WHERE " + " AND ".join(filters) if filters else ""
+    center = "COALESCE(s.warehouse_id, sm.warehouse_id)" if shipment_lots.enabled() else "sm.warehouse_id"
     return [dict(row) for row in connection.execute(text(f"""
         SELECT o.order_id, o.user_id, u.email, o.created_at, o.stage, o.amount, o.recipient,
-               sm.warehouse_id AS fulfillment_center_id,
+               {center} AS fulfillment_center_id,
                w.name AS fulfillment_center_name,
                c.claim_type, c.status AS claim_status, s.status AS shipment_status,
                (SELECT COALESCE(SUM(i.quantity), 0) FROM order_items i
@@ -33,8 +34,8 @@ def find_orders(connection, stage=None, limit=50, offset=0, claim_status=None):
             SELECT MIN(m.movement_id) FROM stock_movements m
             WHERE m.order_id=o.order_id AND m.reason='주문 출고' AND m.quantity < 0
         )
-        LEFT JOIN warehouse w ON w.warehouse_id=sm.warehouse_id
         LEFT JOIN shipments s ON s.order_id=o.order_id
+        LEFT JOIN warehouse w ON w.warehouse_id={center}
         LEFT JOIN order_claims c ON c.user_id=o.user_id AND c.order_id=o.order_id
         ORDER BY o.order_id DESC
     """), {"stage": stage, "claim_status": claim_status, "limit": limit, "offset": offset}).mappings()]

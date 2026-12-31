@@ -1,0 +1,17 @@
+[Unit]
+Description=Omni shipment LOT finalization
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=omni-shipment
+WorkingDirectory=/opt/omni/shipment_lots/backend
+EnvironmentFile=/etc/omni/shipment_lots.env
+ExecStart=/opt/omni/shipment_lots/backend/.venv/bin/python -m services.inventory.shipment_lot_consumer
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

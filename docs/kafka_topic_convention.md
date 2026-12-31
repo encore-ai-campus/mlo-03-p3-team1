@@ -145,7 +145,7 @@ kafka-topics.sh --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" --describe \
 | 토픽 | 원본·생산자 | 키 | 소비자 | 보관 | 상태 |
 |---|---|---|---|---|---|
 | `event_logistics_shipment` | 출고 작업 Outbox(`logistics_outbox`) | `shipment_id` (UTF-8 문자열) | MongoDB Sink, S3 Sink | 7일 | 운영 연결 완료, 출고 작업 스위치가 꺼져 있어 메시지 없음 |
-| `cdc_logistics_shipment` | `shipments` (`claimed_by`, `claimed_until` 제외) | `shipment_id` | MongoDB Sink, S3 Sink | 7일 | 운영 연결 완료, 출고 작업 스위치가 꺼져 있어 메시지 없음 |
+| `cdc_logistics_shipment` | `shipments` (`claimed_by`, `claimed_until` 제외) | `shipment_id` | MongoDB Sink, S3 Sink, 출고 LOT 차감 Worker | 7일 | 기존 Sink 운영 연결, LOT 차감 Worker는 전환 후 기동 |
 | `event_logistics_shipment_sim` | 출고 작업 시뮬레이터 | `shipment_id` (UTF-8 문자열) | 시뮬레이션용 MongoDB Sink, S3 Sink | 7일 | 운영 중, 정답 대조 완료 |
 | `cdc_logistics_shipment_sim` | 출고 작업 시뮬레이터 | `shipment_id` | 시뮬레이션용 MongoDB Sink, S3 Sink | 7일 | 운영 중, 정답 대조 완료 |
 | `event_shop_order` | 주문 Outbox(`shop_outbox`), 쇼핑몰 주문 접수 | `order_id` (UTF-8 문자열) | 없음. 물류 소비자는 2단계에서 추가 | 30일 | 커넥터 연결 완료, 백엔드 배포 전이라 메시지 없음 |
