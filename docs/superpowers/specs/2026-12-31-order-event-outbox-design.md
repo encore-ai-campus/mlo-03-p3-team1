@@ -51,7 +51,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 토픽 | `event_shop_order` (파티션 3, 복제 1, 보관 7일) |
+| 토픽 | `event_shop_order` (파티션 3, 복제 1, 보관 30일. 2026-12-31 사용자 결정) |
 | 키 | `order_id` (UTF-8 문자열) |
 | 유형 | `ORDER_PLACED` |
 
@@ -154,7 +154,7 @@ CREATE TABLE IF NOT EXISTS shop_outbox (
 각 단계는 실행 전에 따로 승인을 받는다.
 
 1. 운영 DB에 `shop_outbox`를 만든다.
-2. 토픽 `event_shop_order`(파티션 3, 보관 7일)와 내부 토픽 `__debezium-heartbeat.order_event`(파티션 1)를 만든다.
+2. 토픽 `event_shop_order`(파티션 3, 보관 30일)와 내부 토픽 `__debezium-heartbeat.order_event`(파티션 1)를 만든다.
 3. `event_shop_order_source`를 등록하고 `RUNNING`인지 확인한다.
 4. PR을 머지해 주문(8004)과 통합 앱(8000)을 배포한다. 라벨은 `⚙️ Backend`, `🧾 Order`, `🔵 Blue`, `🟢 Green`이며, 커밋 후 `affected_services.py`로 대상을 다시 확인한다.
 5. 시험 주문으로 DB와 Kafka의 이벤트를 비교하고, 배포 이후 주문 중 이벤트가 없는 주문이 0건인지 확인한다.
@@ -163,7 +163,7 @@ CREATE TABLE IF NOT EXISTS shop_outbox (
 
 ## 9. 알려진 한계
 
-- 1단계에는 이벤트를 저장하는 소비자가 없어 Kafka에서는 7일 뒤 사라진다. 원본은 `shop_outbox`에 남는다.
+- 1단계에는 이벤트를 저장하는 소비자가 없어 Kafka에서는 30일 뒤 사라진다. 원본은 `shop_outbox`에 남는다.
 - `shop_outbox`는 주문마다 한 줄씩 늘어난다. 보관 기간과 정리는 이번 범위에 넣지 않는다.
 
 ## 10. 결정 사항: `user_id` 포함
@@ -172,7 +172,7 @@ CREATE TABLE IF NOT EXISTS shop_outbox (
 
 - **할 수 있는 것:** 같은 회원의 주문끼리 묶어 보기, 탈퇴 전 주문의 상품·수량·금액 확인
 - **할 수 없는 것:** `users`도 함께 지워지므로 `user_id`만으로 누구였는지는 알 수 없다. 배송지, 취소·환불 내역도 이벤트에 없어 주문을 완전히 복구할 수 없다.
-- **보관 위치:** 토픽에는 7일만 남고, 오래 남는 기록은 `shop_outbox`다. 나중에 이 테이블을 정리할 때는 기록 보관 용도를 먼저 확인한다.
+- **보관 위치:** 토픽에는 30일만 남고, 오래 남는 기록은 `shop_outbox`다. 나중에 이 테이블을 정리할 때는 기록 보관 용도를 먼저 확인한다.
 - 탈퇴 회원의 기록을 얼마나 보관할지는 회원 탈퇴 정책(#182)에서 함께 정한다.
 
 ## 11. 2단계 설계에 반영할 내용

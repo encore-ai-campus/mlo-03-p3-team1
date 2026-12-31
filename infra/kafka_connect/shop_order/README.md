@@ -1,12 +1,12 @@
 # 주문 이벤트 Kafka 구성
 
-주문이 접수되면 `ORDER_PLACED` 이벤트를 Kafka로 보낸다. 이 폴더의 JSON은 예시이며, 운영에는 승인을 받은 뒤 등록한다. 테이블은 2026-12-31에 운영 DB에 만들었고, **토픽과 커넥터는 아직 등록하지 않았다.**
+주문이 접수되면 `ORDER_PLACED` 이벤트를 Kafka로 보낸다. 이 폴더의 JSON은 예시이며, 운영에는 승인을 받은 뒤 등록한다. 2026-12-31에 운영 DB 테이블과 토픽 2개를 만들었고, **커넥터는 아직 등록하지 않았다.**
 
 ```text
 주문 저장 + shop_outbox 저장 (한 트랜잭션) → event_shop_order_source → event_shop_order
 ```
 
-- **소비자:** 아직 없다. 물류 소비자가 이 이벤트로 출고 작업을 만드는 것은 2단계에서 진행한다. 토픽의 메시지는 7일 뒤 사라지고 원본은 `shop_outbox`에 남는다.
+- **소비자:** 아직 없다. 물류 소비자가 이 이벤트로 출고 작업을 만드는 것은 2단계에서 진행한다. 토픽의 메시지는 30일 뒤 사라지고 원본은 `shop_outbox`에 남는다.
 - **`event_logistics_shipment`와의 차이:** 그 토픽의 `ORDER_CREATED`는 출고 작업이 만들어졌다는 이벤트다. 이 토픽은 고객의 주문이 접수됐다는 이벤트이며 출고 작업 스위치와 관계없이 발행된다.
 - **Outbox를 따로 둔 이유:** 출고용 커넥터는 `logistics_outbox`의 모든 행을 `event_logistics_*`로 보낸다. 주문은 `shop` 영역이라 테이블과 커넥터를 나눴다.
 - **개인정보:** 이름·주소·연락처는 넣지 않는다. `user_id`는 들어 있고 회원이 탈퇴해도 남는다.
@@ -22,7 +22,7 @@
 
    | 토픽 | 파티션 | 복제 | 보관 |
    | --- | --- | --- | --- |
-   | `event_shop_order` | 3 | 1 | 7일 (`retention.ms=604800000`) |
+   | `event_shop_order` | 3 | 1 | 30일 (`retention.ms=2592000000`) |
    | `__debezium-heartbeat.order_event` | 1 | 1 | 브로커 기본값 |
 
 3. 모든 커넥터의 상태를 백업하고, `<unique_server_id_order_event>`에 MariaDB와 다른 Source가 쓰지 않는 번호를 넣는다. 출고 이벤트 Source는 `184055`를 쓴다.
