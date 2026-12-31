@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -14,13 +15,14 @@ from services.search.repositories.product_search_document_repository import buil
 def test_ingredients_only_extend_the_default_search_fields(ingredients, expected):
     product = {
         "brand_name": "브랜드", "product_name": "수분 토너", "flags": "쿠폰",
-        "ingredients": ingredients, "discount_pct": 0, "source_review_count": 7,
+        "ingredients": ingredients, "discount_pct": 0, "source_review_count": Decimal("7"),
     }
     document = build_document(product, [])
 
     assert document["search_name"] == "브랜드수분토너"
     assert document["search_all"] == ["브랜드수분토너", "쿠폰", *expected]
     assert document["source_review_count"] == 7
+    assert type(document["source_review_count"]) is int
     assert "ingredients" not in document
     assert not {"rating_pct", "review_count", "review_total", "wishlist_count"} & document.keys()
 
