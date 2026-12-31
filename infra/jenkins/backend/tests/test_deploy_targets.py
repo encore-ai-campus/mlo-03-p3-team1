@@ -18,6 +18,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent.parent
 TARGETS = {
     "backend": ("/home/test/omni_backend", "omni_backend", "8000", "app.main:app"),
+    "search": ("/home/test/omni_search", "omni_search", "8001", "services.search.main:app"),
     "user": ("/home/test/omni_user", "omni_user", "8002", "services.user.main:app"),
     "product": ("/home/test/omni_product", "omni_product", "8003", "services.product.main:app"),
     "order": ("/home/test/omni_order", "omni_order", "8004", "services.order.main:app"),
@@ -132,6 +133,7 @@ esac''')
         write_command(self.bin / "journalctl", "echo log")
         # 실행 중인 릴리스의 커밋과 openapi.json 을 돌려준다.
         write_command(self.bin / "curl", f'''case "$*" in
+*/smoke*) [ ! -f "{self.tmp}/smoke_fails" ] ;;
 */health) printf '{{"status":"ok","revision":"%s"}}\\n200' "$(cat "{self.root}/current/REVISION")" ;;
 *) cat "{self.tmp}/stuck.json" 2>/dev/null || cat "{self.root}/current/openapi.json" ;;
 esac''')
@@ -247,6 +249,20 @@ esac''')
         self.assertNotEqual(code, 0)
         self.assertIn("API 정의에 /new 가 없습니다", output)
         self.assertEqual((self.current(), self.result()), ("r1", "r2 restored"))
+
+    def test_failed_smoke_request_rolls_back(self):
+        # /health 와 API 목록은 정상이지만 실제 요청이 실패하는 앱(예: 검색 색인이 코드와 맞지 않음)
+        self.assertEqual(self.deploy("r1")[0], 0)
+        script = self.script.read_text(encoding="utf-8")
+        old = "REQUIRED_PATHS=(/api/v1/user/auth/checkout /api/v1/admin/orders)"
+        self.assertEqual(script.count(old), 1)
+        self.script.write_text(script.replace(old, f"{old} SMOKE_PATH='/smoke?q=1'"), encoding="utf-8")
+        self.assertEqual(self.deploy("r2")[0], 0)
+        (self.tmp / "smoke_fails").write_text("")
+        code, output = self.deploy("r3")
+        self.assertNotEqual(code, 0)
+        self.assertIn("실제 요청이 실패했습니다: /smoke?q=1", output)
+        self.assertEqual((self.current(), self.result()), ("r2", "r3 restored"))
 
     def test_missing_revision_stops_before_restart(self):
         self.assertEqual(self.deploy("r1")[0], 0)

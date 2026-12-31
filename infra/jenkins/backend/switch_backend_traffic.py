@@ -49,6 +49,7 @@ Service = namedtuple("Service", "backend port servers")
 # 전환할 수 있는 서비스. Jenkinsfile, deploy_backend.sh 의 값과 같아야 한다. (tests/test_deploy_targets.py 에서 확인)
 SERVICES = {
     "backend": Service("fastapi-server", 8000, {"192.168.0.127": "Fastapi-01", "192.168.0.128": "Fastapi-02"}),
+    "search": Service("search-server", 8001, {"192.168.0.127": "Search-Primary", "192.168.0.128": "Search-Backup"}),
     "user": Service("user-server", 8002, {"192.168.0.127": "User-01", "192.168.0.128": "User-02"}),
     "product": Service("product-server", 8003, {"192.168.0.127": "Product-01", "192.168.0.128": "Product-02"}),
     "order": Service("order-server", 8004, {"192.168.0.127": "Order-01", "192.168.0.128": "Order-02"}),

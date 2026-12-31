@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # FastAPI 서버(192.168.0.127, 192.168.0.128)에서 Jenkins 자동 배포를 받기 위한 최초 1회 설정.
 #
-# 사용법: sudo bash setup_backend_server.sh <backend|user|product|order|inventory>
+# 사용법: sudo bash setup_backend_server.sh <backend|search|user|product|order|inventory>
 #
 # 수행 내용
 #   1. 배포 디렉터리 생성 (예: /home/test/omni_order)
@@ -20,11 +20,12 @@ BACKEND_ENV="/home/${DEPLOY_USER}/omni_backend/shared/.env"
 # deploy_backend.sh 의 허용 조합과 같아야 한다. (tests/test_deploy_targets.py 에서 확인)
 case "${1:-}" in
     backend)   SERVICE_NAME=omni_backend;   APP_PORT=8000; APP_MODULE=app.main:app ;;
+    search)    SERVICE_NAME=omni_search;    APP_PORT=8001; APP_MODULE=services.search.main:app ;;
     user)      SERVICE_NAME=omni_user;      APP_PORT=8002; APP_MODULE=services.user.main:app ;;
     product)   SERVICE_NAME=omni_product;   APP_PORT=8003; APP_MODULE=services.product.main:app ;;
     order)     SERVICE_NAME=omni_order;     APP_PORT=8004; APP_MODULE=services.order.main:app ;;
     inventory) SERVICE_NAME=omni_inventory; APP_PORT=8005; APP_MODULE=services.inventory.main:app ;;
-    *) echo "사용법: sudo bash $0 <backend|user|product|order|inventory>" >&2; exit 1 ;;
+    *) echo "사용법: sudo bash $0 <backend|search|user|product|order|inventory>" >&2; exit 1 ;;
 esac
 DEPLOY_ROOT="/home/${DEPLOY_USER}/${SERVICE_NAME}"
 STOP_LEGACY="${STOP_LEGACY:-1}"
