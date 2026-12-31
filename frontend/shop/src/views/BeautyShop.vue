@@ -1337,7 +1337,7 @@ watch(stockView,view=>{
                 <div class="newDeliveryInput">
                   <h4><span>배송지 새로 입력하기</span></h4>
                   <label
-                    >받는 분<input v-model="recipient" required maxlength="30" placeholder="이름 입력"
+                    >받는 분<input v-model="recipient" class="deliveryTextInput" required maxlength="30" placeholder="이름 입력"
                   /></label>
                   <label for="zip">배송지</label>
                   <div class="zipRow">
@@ -1349,7 +1349,7 @@ watch(stockView,view=>{
                     <div ref="finder" class="postcodeBox"></div>
                   </section>
                   <input aria-label="기본주소" v-model="address" :readonly="!manual" required maxlength="120" placeholder="도로명 또는 지번 주소"/>
-                  <input aria-label="상세주소" ref="detailField" v-model="detail" maxlength="100" placeholder="상세주소 (동·호수 등, 선택)"/>
+                  <input aria-label="상세주소" ref="detailField" v-model="detail" class="deliveryTextInput" maxlength="100" placeholder="상세주소 (동·호수 등, 선택)"/>
                   <div class="saveDelivery">
                     <label><input type="checkbox" v-model="saveForLater" />이 배송지를 다음에도 사용하기</label>
                     <span class="deliveryAddWrap" :tabindex="deliveryAddReason ? 0 : -1" :aria-describedby="deliveryAddReason ? 'delivery-add-hint' : undefined">
