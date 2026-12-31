@@ -397,7 +397,7 @@ const {results: productResults, total: productTotal, pending: productPending, fa
     trackBehavior('SEARCH_PERFORMED', { search_request_id: crypto.randomUUID(),
       entry_source: 'search', query_length: Math.min(150, params.q.length), result_count: total, page,
       search_action: action, ...(params.category_id ? { category_id: params.category_id } : {}) })
-  }, {source_reviews:'rank'}, {pageSize: productPageSize})
+  }, {pageSize: productPageSize})
 const bannerProducts = computed(() => selectBannerProducts(products, activeBanner.value?.id, stocks.value))
 const filtered = computed(() => (activeBanner.value && !panel.value ? bannerProducts.value : term.value.trim() ? productResults.value : products).filter(
     (p) =>

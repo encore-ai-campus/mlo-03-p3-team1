@@ -156,8 +156,7 @@ test('구버전 검색이 인기순을 거부하면 첫 페이지와 더 보기�
   })
   const scope = effectScope()
   t.after(() => scope.stop())
-  const search = scope.run(() => useSearch('search/storefront/products', ref({q:'선크림',sort:'source_reviews'}),
-    0, undefined, undefined, {source_reviews:'rank'}))
+  const search = scope.run(() => useSearch('search/storefront/products', ref({q:'선크림',sort:'source_reviews'})))
 
   await new Promise(resolve => setImmediate(resolve))
   await search.loadMore()
@@ -183,7 +182,7 @@ test('번호로 이동한 검색 결과는 요청한 20개 페이지로 바뀌�
   const scope = effectScope()
   t.after(() => scope.stop())
   const search = scope.run(() => useSearch('search/storefront/products', criteria,
-    0, undefined, undefined, {source_reviews:'rank'}, {pageSize:20}))
+    0, undefined, undefined, {pageSize:20}))
   const settle = () => new Promise(resolve => setImmediate(resolve))
 
   await settle()
