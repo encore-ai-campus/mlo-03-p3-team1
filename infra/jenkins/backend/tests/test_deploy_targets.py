@@ -380,14 +380,14 @@ class ConsistencyTest(unittest.TestCase):
         self.assertIn("ExecStart=${DEPLOY_ROOT}/current/venv/bin/python -m uvicorn ${APP_MODULE} --host 0.0.0.0 --port ${APP_PORT}\n", text)
 
     def test_jenkinsfile_and_switch_script(self):
-        rows = re.findall(r"^    (\w+)\s*: \[label: '(\w+)', root: '(\w+)', port: '(\d+)', module: '([^']+)',\s+"
+        rows = re.findall(r"^    (\w+)\s*: \[root: '(\w+)', port: '(\d+)', module: '([^']+)',\s+"
                           r"haproxy: '([^']+)', blue: '([^']+)', green: '([^']+)'", read("Jenkinsfile"), re.M)
-        self.assertEqual({r[0]: (f"/home/test/{r[2]}", r[2], r[3], r[4]) for r in rows}, TARGETS)
+        self.assertEqual({r[0]: (f"/home/test/{r[1]}", r[1], r[2], r[3]) for r in rows}, TARGETS)
         spec = importlib.util.spec_from_file_location("switch_backend_traffic", HERE / "switch_backend_traffic.py")
         switch = importlib.util.module_from_spec(spec)
         with mock.patch.dict(sys.modules, {} if sys.platform.startswith("linux") else {"fcntl": mock.Mock()}):
             spec.loader.exec_module(switch)
-        self.assertEqual({r[0]: (r[5], int(r[3]), {"192.168.0.127": r[6], "192.168.0.128": r[7]}) for r in rows},
+        self.assertEqual({r[0]: (r[4], int(r[2]), {"192.168.0.127": r[5], "192.168.0.128": r[6]}) for r in rows},
                          {name: tuple(service) for name, service in switch.SERVICES.items()})
 
 

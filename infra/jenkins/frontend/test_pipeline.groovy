@@ -152,7 +152,7 @@ def withToken(String file, boolean registered, boolean bodyFails = false) {
     return seen
 }
 
-['infra/jenkins/frontend/Jenkinsfile', 'infra/jenkins/backend/Jenkinsfile'].each { file ->
+['infra/jenkins/frontend/Jenkinsfile', 'infra/jenkins/deploy/Jenkinsfile'].each { file ->
     def ok = withToken(file, true)
     assert ok.credentials == [[credentialsId: 'github-api-token', variable: 'GITHUB_API_TOKEN']]
     assert ok.runs == 1 && ok.result == 'labels' && ok.echo.isEmpty()

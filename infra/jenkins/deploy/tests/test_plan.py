@@ -1,12 +1,15 @@
 """미배포 계산 테스트. 네트워크와 서버에 접속하지 않는다."""
 import importlib.util
+import io
 import itertools
 import json
+import os
 import re
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("deploy_plan", HERE / "plan.py")
@@ -50,19 +53,17 @@ class LabelTest(unittest.TestCase):
                                 "warehouse" if warehouse else "nowarehouse", "#1"])
             self.assertEqual(new, old, labels)
 
-    def test_backend_matches_current_pipeline(self):
+    def test_backend_label_rule(self):
+        # 라벨 이름은 작업 이름과 같고, 이모지를 뺀 단어로 판단한다.
         source = (HERE.parent / "backend" / "Jenkinsfile").read_text(encoding="utf-8")
-        services = dict(re.findall(r"^    (\w+)\s*: \[label: '(\w+)'", source, re.M))
-        backend_apps = {a: v["label"] for a, v in plan.APPS.items() if "port" in v}
-        self.assertEqual(backend_apps, services)
-        ports = dict(re.findall(r"^    (\w+)\s*: \[label: .*?port: '(\d+)'", source, re.M))
-        self.assertEqual({a: str(v["port"]) for a, v in plan.APPS.items() if "port" in v}, ports)
+        ports = dict(re.findall(r"^    (\w+)\s*: \[root: .*?port: '(\d+)'", source, re.M))
+        self.assertEqual({a: str(plan.APPS[a]["port"]) for a in plan.MANAGED}, ports)
         names = [BACKEND, "🔎 Search", "👤 User", "🏷️ Product", ORDER, INVENTORY, BLUE, GREEN, FRONT]
         for picked in itertools.product([False, True], repeat=len(names)):
             labels = [n for n, use in zip(names, picked) if use]
             text = " ".join(labels).lower()
-            for app, label in services.items():
-                match = re.search(r"\b%s\b" % label, text)
+            for app in ports:
+                match = re.search(r"\b%s\b" % app, text)
                 colors = {c for c in BOTH if match and re.search(r"\b%s\b" % c, text)}
                 self.assertEqual(plan.wanted(app, labels), (colors, bool(match and not colors)), (app, labels))
 
@@ -93,6 +94,15 @@ class PendingTest(unittest.TestCase):
         self.assertEqual(self.pending("shop", 7, 4, {5: prs[5]})["colors"], ["green"])
         result = self.pending("shop", 7, 5, prs)
         self.assertEqual((result["colors"], result["prs"]), (["green"], [70]))
+
+    def test_backend_retry_covers_both_servers(self):
+        # 첫 서버만 배포하고 실패한 뒤 남은 서버만 배포하면 자동 장애 전환이 꺼진 채 끝난다.
+        prs = {5: pr(50, ORDER, BLUE, GREEN)}
+        for blue, green in ((5, 4), (4, 5)):
+            self.assertEqual(self.pending("order", blue, green, prs)["colors"], ["blue", "green"])
+        # 한 색상만 붙인 PR은 그 색상만 배포한다.
+        self.assertEqual(self.pending("order", 4, 4, {5: pr(50, ORDER, GREEN)})["colors"], ["green"])
+        self.assertEqual(self.pending("order", 4, 5, {5: pr(50, ORDER, GREEN)})["colors"], [])
 
     def test_both_server_apps_follow_the_older_server(self):
         result = self.pending("admin", 9, 3, {5: pr(50, FRONT, ADMIN)})
@@ -134,11 +144,13 @@ class ReadVersionTest(unittest.TestCase):
         for body in ("{}", "[]", '{"revision": "unknown"}', "not json"):
             with self.assertRaises(plan.PlanError):
                 plan.read_versions(self.fetch(lambda u, h: body if ":8004/" in u else None))
+
+    def test_unmanaged_app_does_not_block_backend(self):
         # 물류센터 경로가 없으면 관리자 HTML이 200으로 온다.
         for body in ("<!-- omni-admin %s-1 -->" % sha(3),
                      "<!-- omni-warehouse %s-1 --><!-- omni-warehouse %s-1 -->" % (sha(1), sha(2))):
-            with self.assertRaises(plan.PlanError):
-                plan.read_versions(self.fetch(lambda u, h: body if u.endswith("/warehouse/") else None))
+            versions = plan.read_versions(self.fetch(lambda u, h: body if u.endswith("/warehouse/") else None))
+            self.assertEqual(set(versions), set(plan.APPS) - {"warehouse"})
 
     def test_retries_then_fails(self):
         calls = []
@@ -231,10 +243,57 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(plan.changes(plan.from_record(record), changed),
                          ["주문 blue %s -> %s" % (sha(1)[:7], sha(2)[:7])])
 
+    def test_hold(self):
+        versions = {"order": {"blue": sha(1), "green": sha(1)}, "shop": {"blue": sha(2), "green": sha(2)}}
+        record = plan.to_record({"order": versions["order"]})
+        self.assertEqual(plan.hold_reasons("SUCCESS", record, versions), [])
+        for result in ("FAILURE", "UNSTABLE", "ABORTED", ""):
+            self.assertEqual(len(plan.hold_reasons(result, record, versions)), 1, result)
+        # 1단계 빌드처럼 기록이 없으면 사람이 처음 한 번 시작한다.
+        self.assertIn("기록이 없습니다", plan.hold_reasons("SUCCESS", "", versions)[0])
+        # 수동으로 되돌렸거나 직접 배포했다.
+        rolled_back = {"order": {"blue": sha(1), "green": sha(9)}}
+        self.assertIn("주문 green", plan.hold_reasons("SUCCESS", record, rolled_back)[0])
+
+    def test_verified_versions(self):
+        record = plan.to_record({"order": {"blue": sha(1), "green": sha(1)}, "user": {"blue": sha(1), "green": sha(1)}})
+
+        def server(green):
+            return lambda url, headers=None: json.dumps({"revision": sha(5) if "127" in url else green})
+        updated = plan.from_record(plan.verify("order", ["blue", "green"], sha(5), record, server(sha(5))))
+        self.assertEqual(updated, {"order": {"blue": sha(5), "green": sha(5)}, "user": {"blue": sha(1), "green": sha(1)}})
+        with self.assertRaises(plan.PlanError):
+            plan.verify("order", ["blue", "green"], sha(5), record, server(sha(1)))
+        self.assertEqual(plan.from_record(plan.verify("order", ["blue"], sha(5), record, server(sha(1))))["order"]["green"], sha(1))
+
+    def test_targets_follow_deploy_order(self):
+        item = {"colors": ["blue", "green"], "prs": [3, 4], "no_color": [], "without_pr": 0}
+        self.assertEqual(plan.target_lines({"backend": item, "inventory": item, "shop": item}),
+                         ["inventory|재고|blue,green|#3 #4", "backend|통합 앱|blue,green|#3 #4"])
+
+    def test_token_is_sent_only_when_it_exists(self):
+        sent = []
+
+        def urlopen(request, timeout):
+            sent.append(request)
+            return io.BytesIO(b"[]")
+        with mock.patch("urllib.request.urlopen", urlopen):
+            with mock.patch.dict(os.environ, {"GITHUB_API_TOKEN": " secret\n"}):
+                plan.github_get("/pulls")
+            with mock.patch.dict(os.environ):
+                os.environ.pop("GITHUB_API_TOKEN", None)
+                plan.github_get("/pulls")
+        self.assertEqual(sent[0].get_header("Authorization"), "Bearer secret")
+        self.assertNotIn("Authorization", sent[0].headers)  # 리다이렉트할 때 복사되는 헤더
+        self.assertFalse(sent[1].has_header("Authorization"))
+
     def test_description(self):
         result = {"order": {"colors": ["blue"], "prs": [3], "no_color": [4], "without_pr": 0},
                   "shop": {"colors": [], "prs": [], "no_color": [], "without_pr": 0}}
         self.assertEqual(plan.describe(sha(1), result), "%s · 배포 대상: 주문 #3(blue) · 미배포: 주문 #4(색상 없음)" % sha(1)[:7])
+        result["shop"].update(colors=["blue"], prs=[7])
+        self.assertTrue(plan.describe(sha(1), result).endswith("프론트엔드(기존 작업이 배포): 쇼핑몰 #7(blue)"))
+        result["shop"].update(colors=[], prs=[])
         result["order"].update(colors=[], prs=[], no_color=[])
         self.assertEqual(plan.describe(sha(1), result), "%s · 배포 대상 없음" % sha(1)[:7])
 

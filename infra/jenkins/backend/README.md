@@ -1,7 +1,7 @@
 # 백엔드 Jenkins 자동 배포
 
-GitHub PR이 `main`에 머지되면 Jenkins(`192.168.0.251:8080`) 작업이 머지된 PR의 라벨을 확인하고
-라벨에 맞는 FastAPI 서버로 배포합니다.
+GitHub PR이 `main`에 머지되면 Jenkins(`192.168.0.251:8080`)의 [`mlo-01/deploy`](../deploy/README.md)가 PR 라벨과 서버 버전을 비교해
+배포할 서비스를 정하고, 아래 작업에 커밋을 넘겨 하나씩 배포합니다. 아래 작업은 머지로 직접 시작하지 않습니다.
 배포 후 HAProxy(`192.168.0.124`) 트래픽을 새로 배포한 서버로 전환합니다.
 
 ## 배포 서비스
@@ -33,7 +33,7 @@ python3 infra/jenkins/backend/affected_services.py --base origin/main           
 python3 infra/jenkins/backend/affected_services.py backend/common/stock/ledger.py        # 파일 지정
 ```
 
-배포하는 빌드의 로그에도 결과가 나옵니다. 참고용이며 라벨에 없는 서비스를 자동으로 배포하지는 않습니다.
+`mlo-01/deploy`의 로그에도 결과가 나옵니다. 참고용이며 라벨에 없는 서비스를 자동으로 배포하지는 않습니다.
 이전 버전과 함께 실행되면 안 되는 변경은 [설계 문서 7-2장](../../../docs/superpowers/specs/2026-12-24-order-inventory-service-design.md)의 절차를 따릅니다.
 
 ## 라벨과 배포 순서
@@ -45,7 +45,7 @@ python3 infra/jenkins/backend/affected_services.py backend/common/stock/ledger.p
 | `⚙️ Backend` + `🔵 Blue` | `mlo-01-fastapi-blue` |
 | `⚙️ Backend` + `🟢 Green` | `mlo-01-fastapi-green` |
 | `⚙️ Backend` + `🔵 Blue` + `🟢 Green` | 대기 서버 배포 → 트래픽 전환 → 기존 활성 서버 배포 |
-| 그 외 | 배포하지 않고 성공으로 끝남 (빌드 설명에 이유 표시. [배포되지 않고 성공으로 끝났을 때](#배포되지-않고-성공으로-끝났을-때) 참고) |
+| 그 외 | 배포하지 않음. `mlo-01/deploy` 빌드 설명에 `미배포`로 표시 |
 
 | 배포 대상 | 순서와 HAProxy 트래픽 |
 | --- | --- |
@@ -78,7 +78,7 @@ blue와 green을 함께 배포할 때 예시 (현재 blue 활성):
 
 ### 활성 서버 점검
 
-활성 서버 색상만 붙인 PR을 머지하면 빌드가 아무것도 바꾸지 않고 실패합니다. 머지된 PR에 다른 색상 라벨을 추가해 두 색상을 모두 붙이고 다시 빌드합니다.
+활성 서버 색상만 붙인 PR을 머지하면 빌드가 아무것도 바꾸지 않고 실패합니다. 머지된 PR에 다른 색상 라벨을 추가해 두 색상을 모두 붙이고 [배포를 재개](../deploy/README.md#멈춤과-재개)합니다.
 
 배포 없이 활성 서버만 재시작해야 할 때는 Jenkins를 쓰지 않고 다음 순서로 합니다. 서버 변경과 트래픽 전환은 먼저 승인을 받습니다.
 
@@ -110,7 +110,7 @@ backend/user 등 여러 작업은 HAProxy 전환 공통 잠금으로 설정 변�
 ### 버전을 확인할 수 없을 때의 배포
 
 예비 서버가 `backup`인데 고장 나서 응답하지 않거나 `/health`에 `revision`이 없는 구버전이면, 위 1번에서 배포가 중단됩니다.
-일시적인 문제였다면 다시 빌드합니다. 고친 버전을 배포해야 풀리는 문제라면 승인을 받고 다음 순서로 합니다.
+일시적인 문제였다면 [배포를 재개](../deploy/README.md#멈춤과-재개)합니다. 고친 버전을 배포해야 풀리는 문제라면 승인을 받고 다음 순서로 합니다.
 
 1. 활성 서버가 정상인지 확인합니다. 활성 서버가 `UP`이 아니면 다음 명령도 중단합니다.
 2. HAProxy 서버에서 예비 서버를 직접 뺍니다. 이때부터 자동 장애 전환이 꺼지고, 배포가 실패해도 자동으로 켜지지 않습니다.
@@ -125,33 +125,19 @@ backend/user 등 여러 작업은 HAProxy 전환 공통 잠금으로 설정 변�
 
 라벨은 이모지를 빼고 영문 단어(`backend`, `blue`, `green`)로 판단합니다.
 PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 되지 않습니다.
-(예: Frontend+Blue PR과 Backend+Green PR이 함께 들어오면 green에만 배포)
+(예: Frontend+Blue PR과 Backend+Green PR이 함께 들어오면 백엔드는 green에만 배포)
 
-### 배포되지 않고 성공으로 끝났을 때
+### 배포되지 않았을 때
 
-빌드할 때 PR에 서비스 라벨이나 색상 라벨이 없으면 `배포를 건너뜁니다`라는 로그를 남기고 **성공**으로 끝납니다. 머지한 뒤 라벨을 뺀 경우도 같습니다.
-성공 표시만 보지 말고, Jenkins 빌드 목록의 설명으로 실제로 배포했는지 확인합니다. 배포를 생략해도 Discord 알림은 보내지 않습니다.
+배포 대상과 배포하지 않은 PR은 `mlo-01/deploy`의 빌드 설명에서 봅니다. 서비스 작업의 빌드 설명은 다음과 같습니다.
 
 | 빌드 설명 | 의미 |
 | --- | --- |
 | `배포 완료: mlo-01-fastapi-blue, mlo-01-fastapi-green (커밋 1234567, 배포 트리거 #2)` | 표시된 서버에 그 커밋의 `backend/` 전체를 배포함. 배포 트리거는 라벨로 배포를 시작하게 한 PR |
-| `배포 생략 — 색상 라벨 없음 (#2)` | 서비스 라벨은 있지만 `Blue`·`Green` 라벨이 없음. 배포하려던 PR이면 아래 순서로 다시 배포 |
-| `배포 대상 아님 — inventory 라벨 없음` | 이 작업의 서비스 라벨이 붙은 PR이 없음 |
-| `배포 대상 아님 — 머지된 PR 없음` | 조회한 커밋에서 머지된 PR을 찾지 못함 |
+| `배포하지 않음 — 배포는 mlo-01/deploy 에서 시작합니다` | 커밋 없이 직접 실행함. 서버는 바뀌지 않음 |
 
-배포할 때 같은 서비스의 색상 라벨 없는 PR도 함께 조회됐으면, 빌드 로그에 `색상 라벨이 없지만 이번 커밋에 포함된 inventory PR: #1`처럼 남깁니다.
-
-새 PR을 만들기 전에, 배포하지 못한 PR의 머지 커밋을 다음 빌드가 조회하는지 확인합니다. 직전 성공 커밋은 마지막 빌드 로그의 `커밋: ... (직전 성공 커밋: ...)`에서 봅니다. 그 빌드가 성공했으면 앞의 `커밋`이, 실패했으면 뒤의 `직전 성공 커밋`이 다음 빌드의 기준입니다.
-
-| 직전 성공 커밋 | 다음 빌드가 조회하는 커밋 |
-| --- | --- |
-| `main`의 최신 커밋과 다름 | 직전 성공 커밋 뒤에 `main`에 들어온 커밋 (최신부터 최대 20개) |
-| `main`의 최신 커밋과 같거나 없음 | `main`의 최신 커밋 하나 |
-
-- **조회 범위에 있으면:** 머지된 PR에 서비스 라벨과 색상 라벨을 다시 붙이고 빌드합니다. 새 PR은 필요 없습니다. (예: 생략된 PR의 머지 커밋이 아직 `main`의 최신 커밋)
-- **조회 범위에 없으면:** 서비스 라벨과 색상 라벨을 붙인 새 PR을 머지합니다. (예: 생략된 뒤 다른 PR이 머지되고 빌드도 성공)
-
-어느 쪽이든 배포할 때는 그 시점의 `main` 전체를 올립니다. 실패로 끝난 빌드를 다시 실행할 때도 PR의 라벨이 그대로인지 먼저 확인합니다.
+라벨을 빠뜨린 채 머지했으면 그 PR에 서비스 라벨과 두 색상 라벨을 붙이고 `mlo-01/deploy`를 실행합니다. 서버 버전과 비교하므로 오래된 PR도 찾습니다. 새 PR은 필요 없습니다.
+배포할 때는 그 시점의 `main` 전체를 올립니다.
 
 서버가 꺼져 있는 등 배포를 미뤄야 하면 색상 라벨을 빼지 말고 PR 머지를 미룹니다. 이미 머지한 PR의 라벨을 뺐다면 배포 담당자에게 알립니다.
 
@@ -159,7 +145,7 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
 
 | 파일 | 실행 위치 | 역할 |
 | --- | --- | --- |
-| `Jenkinsfile` | Jenkins | PR 라벨 조회, 배포 대상 판단, 소스 패키징, Publish Over SSH 전송 |
+| `Jenkinsfile` | Jenkins | 받은 커밋 체크아웃, 소스 패키징, Publish Over SSH 전송 |
 | `deploy_backend.sh` | FastAPI 서버 (`test`) | 릴리스 설치, 가상환경 준비, 재시작, 헬스 체크, 실패 시 롤백 |
 | `setup_backend_server.sh` | FastAPI 서버 (`sudo`, 최초 1회) | 배포 디렉터리, `.env`, systemd 서비스, sudoers 설정 |
 | `switch_backend_traffic.py` | HAProxy 서버 (`root`) | 서비스별 활성 서버 전환, 예비 서버 켜기·끄기, 확인, 실패 시 설정 복구 |
@@ -168,13 +154,10 @@ PR마다 따로 판단하므로, 다른 PR의 라벨이 섞여 배포 대상이 
 
 ## 배포 흐름
 
-1. `main`에 새 커밋이 생기면 빌드가 시작됩니다.
-   - GitHub 웹훅(`/github-webhook/`, push 이벤트)을 받거나, 2분마다 저장소를 확인(`pollSCM`)합니다.
-2. 직전 성공 빌드 이후 `main`에 들어온 커밋(최대 20개)을 GitHub API
-   `GET /repos/{저장소}/commits/{커밋}/pulls`로 조회해 머지된 PR과 라벨을 찾습니다.
-   Credential `github-api-token`이 있으면 로그인한 요청으로 보냅니다. 없으면 인증 없이 호출하는데,
-   같은 공인 IP를 쓰는 PC를 모두 합쳐 시간당 60회로 제한되어 `403 rate limit exceeded`로 실패할 수 있습니다.
-3. 라벨로 배포 대상을 정하고, 대상이 있으면 `python3 -m compileall`로 `app`, `common`, `services`의 문법을 검사하고
+1. `mlo-01/deploy`가 `COMMIT`, `DEPLOY_COLORS`, `DEPLOY_PRS`를 넘겨 작업을 시작합니다. 대상을 정하는 방법은 [배포 작업](../deploy/README.md)을 참고합니다.
+2. `COMMIT`이 `main`에 포함된 커밋인지 확인하고 그 커밋을 체크아웃합니다. 그사이 다른 PR이 머지됐어도 바뀌지 않습니다.
+   `Jenkinsfile`은 `main`의 최신본을 쓰므로, `Jenkinsfile`을 바꾸는 PR은 바로 앞 버전의 배포 스크립트와도 맞아야 합니다.
+3. `python3 -m compileall`로 `app`, `common`, `services`의 문법을 검사하고
    배포 스크립트 테스트(`tests/`)를 실행합니다. 테스트가 실패하면 배포하지 않습니다.
 4. `backend/`를 테스트(모든 `tests` 폴더와 `conftest.py`), `.env` 를 제외하고 `backend_release.tar.gz`로 묶습니다.
 5. 배포 전에 HAProxy stats(`http://192.168.0.124:9000/stats;csv`)에서 서비스의 활성 서버(`MAINT`와 `backup`이 아닌 서버)를 확인해
@@ -247,14 +230,15 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 
 - 다른 서비스의 작업도 같은 폴더에 `search`, `user`, `product`, `order`, `inventory`라는 이름으로 만들고 같은 Script Path를 씁니다.
   `backend` 작업을 복사해 만들고, 설정 화면에서 Script Path를 확인한 뒤 저장합니다.
-  배포 PR을 머지하기 전에 한 번 빌드해 `배포 대상 아님`으로 성공하는지 확인합니다. 이 빌드가 있어야 `pollSCM`이 등록되어 이후 머지를 감지합니다.
+  배포 PR을 머지하기 전에 한 번 빌드해 `배포하지 않음`으로 성공하는지 확인합니다. 이 빌드가 있어야 `COMMIT` 같은 입력값이 등록됩니다.
+  새 서비스는 `infra/jenkins/deploy/plan.py`의 `APPS`에도 추가합니다.
 - `ACTIVATE_SHIPMENT_LOTS`는 재고 작업에서만 쓰는 수동 실행 옵션입니다. 운영 DB 구조를 바꾸므로 평소에는 끄고, [LOT 전환 절차](../../shipment_worker/README.md#lot-예약과-출고-완료-차감-전환)에 따라 승인받은 뒤에만 켭니다.
 - `Jenkinsfile`을 바꾸려면 수정한 뒤 PR로 `main`에 머지합니다. Jenkins 화면에 따로 붙여 넣지 않습니다.
 - 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper, Credentials Binding (모두 설치되어 있음)
-- 사용 Credential: `github-api-token` (PR 라벨 조회용), `discord-webhook-url` (실패 알림용). 공개 저장소라 체크아웃에는 Credential을 쓰지 않습니다.
+- 사용 Credential: `github-api-token` (`deploy`·`frontend`의 PR 라벨 조회용), `discord-webhook-url` (실패 알림용). 공개 저장소라 체크아웃에는 Credential을 쓰지 않습니다.
 - `github-api-token` 등록: GitHub에서 fine-grained personal access token을 Repository access **Public repositories (read-only)**로 만들고 추가 권한은 주지 않습니다.
-  Jenkins `mlo-01` 폴더의 Credentials에 종류 Secret text, ID `github-api-token`으로 저장합니다. frontend 작업도 같은 토큰을 씁니다.
-  토큰이 만료되면 라벨 조회가 401로 실패하므로 새 토큰으로 바꾸거나, 급하면 Credential을 삭제하고 다시 빌드합니다.
+  Jenkins `mlo-01` 폴더의 Credentials에 종류 Secret text, ID `github-api-token`으로 저장합니다. `deploy`와 `frontend` 작업이 같은 토큰을 씁니다.
+  토큰이 만료되면 라벨 조회가 401로 실패하므로 새 토큰으로 바꾸거나, 급하면 Credential을 삭제하고 다시 실행합니다.
 - 배포 단계는 30분, 빌드 전체는 50분으로 제한합니다. 배포가 시간을 넘겨도 자동 장애 전환을 복구할 시간을 남기기 위해서입니다.
 - `sshPublisher`는 실패해도 예외를 내지 않고, 결과가 `FAILURE`면 그 뒤의 `sshPublisher`를 건너뜁니다. 직접 부르지 말고 `publishSsh`를 씁니다.
 - 빌드가 실패·불안정·중단(타임아웃 포함)으로 끝나면 `post { unsuccessful }`에서 Discord로 알립니다.
@@ -343,7 +327,7 @@ Jenkins를 올려 Groovy 버전이 바뀌면 `.github/workflows/deploy_script_te
 - `test_switch_backend_traffic.py`: 전환 설정 생성, 예비 서버 켜기·끄기·복구, frontend 작업과 겹칠 때 대기, 실패 시 복구
 - `test_active_server.py`: `Jenkinsfile`의 활성 서버 확인
 - `test_affected_services.py`: 영향받는 서비스 계산
-- `test_pipeline.groovy`: 서비스별 배포·전환 순서와 전달하는 값, 라벨 판단, 배포 완료·생략 표시, 활성 서버 단독 배포 차단, 실패 시 중단·복구·알림 문구
+- `test_pipeline.groovy`: 서비스별 배포·전환 순서와 전달하는 값, 받은 커밋·색상 검증, 커밋 없이 실행하면 배포하지 않는지, LOT 전환, 활성 서버 단독 배포 차단, 실패 시 중단·복구·알림 문구
 
 ## 배포 후 점검
 
