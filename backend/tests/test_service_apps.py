@@ -61,6 +61,12 @@ EXPECTED = {
         GET /api/v1/admin/inventory/integrated-stock/products/{product_id}
         GET /api/v1/admin/inventory/movements
         POST /api/v1/admin/inventory/receipts
+        GET /api/v1/admin/inventory/store-scenes
+        POST /api/v1/admin/inventory/store-scenes/simulation/all
+        POST /api/v1/admin/inventory/store-scenes/visitors/all
+        POST /api/v1/admin/inventory/store-scenes/visitors/random
+        POST /api/v1/admin/inventory/store-scenes/{store_code}
+        POST /api/v1/admin/inventory/store-scenes/{store_code}/simulation
         POST /api/v1/admin/inventory/transfers
         GET /api/v1/admin/logistics-network/facilities
         GET /api/v1/admin/logistics-network/facilities/{facility_id}
@@ -82,6 +88,7 @@ EXPECTED = {
         GET /api/v1/user/store-stock/products/{product_id}
         GET /api/v1/user/store-stock/stores
         GET /api/v1/user/store-stock/stores/{store_code}
+        GET /api/v1/user/store-stock/stores/{store_code}/scene
     """,
     "analytics": """
         GET /api/v1/admin/analytics/anomalies
@@ -112,7 +119,7 @@ def test_service_app_has_only_its_apis(name):
 
 def test_combined_app_has_every_api_once():
     names = [api for name in EXPECTED for api in expected(name)]
-    assert len(names) == len(set(names)) == 70
+    assert len(names) == len(set(names)) == 77
     assert operations(app) == set(names) | {"GET /health"}
 
 
