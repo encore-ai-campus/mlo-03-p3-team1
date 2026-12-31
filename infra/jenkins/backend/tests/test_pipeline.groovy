@@ -9,7 +9,8 @@ def simulate(Map input) {
     def build = [currentResult: 'SUCCESS']
     def host = null
     def haproxy = [input.haproxy, input.haproxyAfter]
-    def vars = new Binding([env: env, currentBuild: build, any: 'any'])
+    def vars = new Binding([env: env, currentBuild: build, any: 'any',
+                            params: [ACTIVATE_SHIPMENT_LOTS: input.activateLots ?: false]])
     def enabled = true
     // Publish Over SSH 처럼 실패해도 예외를 내지 않고 결과만 바꾼다.
     def step = { String name, Map args ->
@@ -19,7 +20,7 @@ def simulate(Map input) {
     }
     ['pipeline', 'stages', 'script', 'post', 'success', 'failure'].each { name -> vars[name] = { Closure body -> body() } }
     ['unsuccessful', 'always'].each { name -> vars[name] = { Closure body -> } }
-    ['agent', 'options', 'triggers'].each { name -> vars[name] = { arg -> } }
+    ['agent', 'options', 'parameters', 'triggers'].each { name -> vars[name] = { arg -> } }
     vars.environment = { Closure body ->
         body.delegate = env
         body.resolveStrategy = Closure.DELEGATE_FIRST
@@ -41,6 +42,10 @@ def simulate(Map input) {
     vars.timeout = { Map args, Closure body -> body() }
     vars.readFile = { arg -> arg instanceof Map ? input.labels : 'SWITCH_SCRIPT' }
     vars.sh = { arg ->
+        if (arg instanceof String && arg.contains('wait_for_lot_revision.py')) {
+            if (input.staleLotRevision) { throw new IllegalStateException('LOT revision mismatch') }
+            return null
+        }
         if (host && host == input.lostAfterDeploy && trace.any { it.startsWith('deploy') }) { throw new IllegalStateException('SSH 접속 불가') }
         if (host && host == input.unreachable) { throw new IllegalStateException('SSH 접속 불가') }
         if (!(arg instanceof Map)) { return null }
@@ -58,6 +63,8 @@ def simulate(Map input) {
             def call = (commands[-1] =~ /--service '(\w+)' --backend '([\w-]+)' --port '(\d+)' --action '([\w-]+)'(?: --target '([\d.]+)')?/)[0]
             step([call[4], call[5]].findAll().join(' '), args)
             trace[-1] += " ${call[1]} ${call[2]} ${call[3]}"
+        } else if (server.configName == 'mlo-01-connector') {
+            step('install-lot', args)
         } else if (transfer.execCommand.contains('.deploy_result')) {
             checks << server.configName - 'mlo-01-fastapi-'
             if (input.unverified) { build.currentResult = args.failOnError ? 'FAILURE' : 'UNSTABLE' }
@@ -120,8 +127,25 @@ result = simulate(job: 'inventory', labels: both, haproxy: 'none none')
 assert result.failure == null
 assert result.trace == ["deploy blue omni_inventory/incoming/${release}", "deploy green omni_inventory/incoming/${release}"]*.toString()
 
+// LOT 전환은 재고 작업을 ACTIVATE_SHIPMENT_LOTS 로 직접 실행할 때만 한다. 머지 배포는 다른 서비스의 버전을 기다리지 않는다.
+result = simulate(job: 'inventory', labels: both, haproxy: 'none none', staleLotRevision: true)
+assert result.failure == null && result.steps == ['deploy', 'deploy']
+result = simulate(job: 'inventory', labels: both, haproxy: 'none none', activateLots: true)
+assert result.failure == null && result.steps == ['deploy', 'deploy', 'install-lot']
+assert result.commands[-1].contains("setup_shipment_lots.sh backend_release.tar.gz ${'a' * 40}")
+// 새로 배포할 PR이 없어도 전환할 수 있다.
+result = simulate(job: 'inventory', labels: '#1|frontend\n', activateLots: true)
+assert result.failure == null && result.steps == ['install-lot']
+assert result.commands[-1].contains("omni_shipment_lots/incoming/${release}")
+assert result.build.description == '출고 LOT 전환 완료 (커밋 aaaaaaa)'
+result = simulate(job: 'inventory', labels: both, haproxy: 'none none', activateLots: true, staleLotRevision: true)
+assert result.failure == 'LOT revision mismatch' && result.steps == ['deploy', 'deploy']
+// 다른 서비스 작업에서는 켜도 전환하지 않는다.
+result = simulate(job: 'order', labels: '#1|frontend\n', activateLots: true)
+assert result.failure == null && result.trace.isEmpty()
+
 // 사용자·상품도 같은 방식으로 처리하고, 다른 서비스 라벨만 있으면 배포하지 않는다.
-[['user', '8002'], ['product', '8003']].each { job, port ->
+[['search', '8001'], ['user', '8002'], ['product', '8003']].each { job, port ->
     def labels = "#1|${job} 🔵 blue 🟢 green\n".toString()
     result = simulate(job: job, labels: labels, haproxy: 'none none')
     assert result.failure == null

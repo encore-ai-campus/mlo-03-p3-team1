@@ -1,7 +1,7 @@
 from sqlalchemy import text
 
-from common.product_queries import PRODUCT_SELECT, product_row
-from common.stock.ledger import ONLINE_STOCK
+from common.product_queries import product_select, product_row
+from common.stock.ledger import online_stock
 
 
 def read_catalog(connection):
@@ -13,7 +13,7 @@ def read_catalog(connection):
             SELECT category_id AS id, parent_id AS parent, category_name AS name
             FROM product_categories ORDER BY sort_order, category_id
         """),
-        "products": [product_row(row) for row in rows(PRODUCT_SELECT + " ORDER BY product_id")],
+        "products": [product_row(row) for row in rows(product_select(connection) + " ORDER BY product_id")],
         "links": rows("""
             SELECT product_id AS id, category_id AS category, display_rank AS position
             FROM product_category_links ORDER BY display_rank, product_id
@@ -38,7 +38,7 @@ def read_stats(connection, pid, detail=None):
         SELECT CAST(COALESCE(p.review_count,0)+(SELECT COUNT(*) FROM reviews WHERE product_id=:pid) AS UNSIGNED) AS reviews,
                COALESCE(p.review_count_capped,0) AS reviews_capped,
                (SELECT COUNT(*) FROM wishlists WHERE product_id=:pid) AS likes,
-               CAST(COALESCE((SELECT st.quantity FROM {ONLINE_STOCK} st WHERE st.product_id=:pid),0) AS UNSIGNED) AS stock,
+               CAST(COALESCE((SELECT st.quantity FROM {online_stock(connection)} st WHERE st.product_id=:pid),0) AS UNSIGNED) AS stock,
                p.category_id AS category, p.product_name AS name, p.brand_name AS brand,
                p.list_price AS list, p.sale_price AS price, p.image_url AS image, p.flags,
                CAST(ROUND(p.rating_pct) AS UNSIGNED) AS rating,

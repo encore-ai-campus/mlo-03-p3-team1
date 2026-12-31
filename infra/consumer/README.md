@@ -1,5 +1,7 @@
 # Kafka → MongoDB 컨슈머
 
+> **2026-12-31부터 운영하지 않습니다.** Kafka에 `add_product` 토픽이 없어 재시작만 반복했고, 이 토픽은 폐기하기로 했습니다. 두 서버에서 `systemctl disable --now omni_mongo_consumer`로 멈추고 자동 실행을 껐습니다. 파일과 설정은 그대로 있습니다.
+
 `add_product` 메시지를 읽어 MongoDB에 저장하는 상시 실행 서비스입니다. 코드는 [`backend/services/product/consumers/kafka_to_mongo.py`](../../backend/services/product/consumers/kafka_to_mongo.py)에 있고, FastAPI 서버에서 API와 별도의 systemd 서비스 `omni_mongo_consumer`가 연결 파일(`python -m app.consumers.kafka_to_mongo`)로 실행합니다.
 
 ## 저장 방식

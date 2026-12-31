@@ -33,10 +33,11 @@ CLAIM_TIME = timedelta(minutes=2)
 LOT_EVENTS = (CREATED_EVENT, "PICKING_COMPLETED")
 
 
-def create(connection, order_id, warehouse_id, need):
+def create(connection, order_id, warehouse_id, need, *, lines=None):
     """결제한 주문의 출고 작업을 만든다. need는 상품 ID → 수량이고, 재고 차감 뒤에 불러야 배정된 LOT를 찾는다."""
     now = utc_now()
-    lines = _item_lines(connection, order_id, need)
+    if lines is None:
+        lines = _item_lines(connection, order_id, need)
     shipment = {
         "order_id": order_id, "warehouse_id": warehouse_id, "status": FLOW[0], "now": now,
         "item_count": len(need), "total_quantity": sum(need.values()),

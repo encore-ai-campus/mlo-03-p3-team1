@@ -25,10 +25,17 @@ done
 target="$SERVICE_NAME $DEPLOY_ROOT $APP_PORT $APP_MODULE"
 # 허용 조합. Jenkinsfile, setup_backend_server.sh 의 값과 같아야 한다. (tests/test_deploy_targets.py 에서 확인)
 # REQUIRED_PATHS: 배포 후 API 정의에 있어야 하는 주소. 이 서비스의 API가 빠진 채 배포되는 것을 막는다.
+# SMOKE_PATH: 배포 후 200으로 응답해야 하는 조회 주소(선택). /health 로 드러나지 않는 실패를 전환 전에 찾는다.
+SMOKE_PATH=""
 case "$target" in
     "omni_backend /home/test/omni_backend 8000 app.main:app")
         REQUIRED_PATHS=(/api/v1/user/auth/login /api/v1/user/auth/checkout /api/v1/admin/inventory/receipts
                         /api/v1/admin/auth/login /api/v1/admin/auth/session /api/v1/admin/auth/logout) ;;
+    "omni_search /home/test/omni_search 8001 services.search.main:app")
+        REQUIRED_PATHS=(/api/v1/user/search/storefront/products /api/v1/user/search/products
+                        /api/v1/user/search/stores /api/v1/user/search/faq)
+        # 검색 색인이 코드와 맞지 않으면 /health 는 정상이어도 이 요청은 503이다. (q=크림)
+        SMOKE_PATH="/api/v1/user/search/storefront/products?q=%ED%81%AC%EB%A6%BC&sort=source_reviews&page_size=1" ;;
     "omni_user /home/test/omni_user 8002 services.user.main:app")
         REQUIRED_PATHS=(/api/v1/user/auth/login /api/v1/user/auth/session
                         /api/v1/admin/auth/login /api/v1/admin/auth/session /api/v1/admin/auth/logout) ;;
@@ -136,6 +143,14 @@ if expected != served:
     log "API 확인 성공: 커밋 $revision, $APP_MODULE 의 API와 모두 일치"
 }
 
+# 서비스에 SMOKE_PATH 가 있으면 실제 요청까지 확인한다. 직전 릴리스는 이 주소를 지원하지 않을 수 있어 새 릴리스에만 쓴다.
+check_smoke() {
+    [[ -n "$SMOKE_PATH" ]] || return 0
+    curl -fsS -m 15 -o /dev/null "http://127.0.0.1:${APP_PORT}${SMOKE_PATH}" \
+        || { log "실제 요청이 실패했습니다: $SMOKE_PATH"; return 1; }
+    log "실제 요청 확인 성공: $SMOKE_PATH"
+}
+
 # 1. 사전 점검
 [[ -f "$ARCHIVE" ]] || fail "배포 파일이 없습니다: $ARCHIVE"
 [[ -f "$SHARED_DIR/.env" ]] || fail "$SHARED_DIR/.env 가 없습니다. setup_backend_server.sh 를 먼저 실행하세요."
@@ -197,7 +212,7 @@ switch_current "$RELEASE_DIR"
 log "current -> $RELEASE_DIR, 서비스 재시작"
 
 # 재시작 명령이 실패해도 set -e 로 끝나지 않고 롤백하도록 조건문 안에서 실행한다.
-if ! { restart_service && check_health && check_api "$RELEASE_DIR"; }; then
+if ! { restart_service && check_health && check_api "$RELEASE_DIR" && check_smoke; }; then
     log "재시작, 헬스 체크 또는 API 확인 실패. 최근 서비스 로그:"
     journalctl -u "$SERVICE_NAME" -n 30 --no-pager 2>/dev/null || true
     if [[ -n "$previous_release" && -d "$previous_release" && "$previous_release" != "$RELEASE_DIR" ]]; then

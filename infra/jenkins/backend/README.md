@@ -6,17 +6,18 @@ GitHub PR이 `main`에 머지되면 Jenkins(`192.168.0.251:8080`) 작업이 머�
 
 ## 배포 서비스
 
-다섯 Jenkins 작업이 이 폴더의 `Jenkinsfile` 하나를 함께 쓰고, **작업 이름으로 배포할 서비스를 정합니다.**
+여섯 Jenkins 작업이 이 폴더의 `Jenkinsfile` 하나를 함께 쓰고, **작업 이름으로 배포할 서비스를 정합니다.**
 
 | Jenkins 작업 | 라벨 | 폴더·systemd 서비스 | 포트 | 실행 앱 | HAProxy 백엔드 | 상태 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `mlo-01/backend` | `⚙️ Backend` | `omni_backend` | 8000 | `app.main:app` | `fastapi-server` | 운영 중 |
+| `mlo-01/search` | `🔎 Search` | `omni_search` | 8001 | `services.search.main:app` | `search-server` | **전환 전.** 지금은 예전에 수동 설치한 버전이 운영 중 ([전환 절차](#검색8001을-jenkins-배포로-전환)) |
 | `mlo-01/user` | `👤 User` | `omni_user` | 8002 | `services.user.main:app` | `user-server` | 운영 중. 가입, 로그인, 세션, 프로필, 찜·장바구니 저장 등 처리 ([연결 상태](#사용자8002-haproxy-연결-상태)) |
 | `mlo-01/product` | `🏷️ Product` | `omni_product` | 8003 | `services.product.main:app` | `product-server` | 운영 중. 상품 조회, 리뷰·문의 작성, 관리자 상품·문의 처리 ([연결 상태](#상품8003-haproxy-연결-상태)) |
 | `mlo-01/order` | `🧾 Order` | `omni_order` | 8004 | `services.order.main:app` | `order-server` | 운영 중. 결제·취소의 재고 차감과 복원도 처리 ([연결 상태](#주문8004-haproxy-연결-상태)) |
 | `mlo-01/inventory` | `🗃️ Inventory` | `omni_inventory` | 8005 | `services.inventory.main:app` | `inventory-server` | 재고 조회·변경 운영 중. 결제·취소의 재고 차감은 주문(8004)이 처리 ([연결 상태](#재고8005-haproxy-연결-상태)) |
 
-- 폴더는 모두 `/home/test/` 아래에 있습니다. 검색(8001)은 이 작업으로 배포하지 않습니다.
+- 폴더는 모두 `/home/test/` 아래에 있습니다. 검색(8001)은 [전환](#검색8001을-jenkins-배포로-전환)이 끝날 때까지 `🔎 Search` 라벨로 배포하지 않습니다.
 - 작업 이름이 표와 다르면 아무것도 하지 않고 실패합니다. 작업을 복사하거나 이름을 바꿀 때 주의합니다.
 - Jenkins가 표의 값을 서버 스크립트에 모두 넘기고, `deploy_backend.sh`와 `switch_backend_traffic.py`가 허용한 조합인지 다시 확인합니다.
   값이 빠지거나 섞이면 릴리스 교체, 재시작, HAProxy 변경 전에 중단합니다. systemd에 등록된 실행 명령도 비교합니다.
@@ -231,9 +232,9 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 수동 uvicorn을 유지하려면 `sudo STOP_LEGACY=0 bash /tmp/setup_backend_server.sh backend`로 실행합니다.
 이 경우 8000번 포트가 겹쳐 배포가 실패하므로 첫 배포 전에 직접 종료해야 합니다.
 
-나머지 서비스는 통합 앱을 먼저 설정한 서버에서 `backend` 대신 `user`, `product`, `order`, `inventory`로 실행합니다.
+나머지 서비스는 통합 앱을 먼저 설정한 서버에서 `backend` 대신 `search`, `user`, `product`, `order`, `inventory`로 실행합니다. 검색은 먼저 [전환 절차](#검색8001을-jenkins-배포로-전환)를 확인합니다.
 이때 `.env`는 새로 만들지 않고 통합 앱의 파일을 링크로 함께 쓰며, 실행 중인 uvicorn은 종료하지 않습니다.
-함께 쓰는 `.env`를 바꾸면 그 값을 쓰는 서비스를 모두 재시작해야 합니다. 검색(8001)의 `.env`는 따로 있습니다.
+함께 쓰는 `.env`를 바꾸면 그 값을 쓰는 서비스를 모두 재시작해야 합니다. 검색(8001)은 전환하기 전까지 릴리스 폴더의 `.env`를 따로 씁니다.
 
 ### 2. Jenkins
 
@@ -244,9 +245,10 @@ vi /home/test/omni_backend/shared/.env   # DB 접속 정보 입력
 | Definition | Pipeline script from SCM |
 | Script Path | `infra/jenkins/backend/Jenkinsfile` |
 
-- 다른 서비스의 작업도 같은 폴더에 `user`, `product`, `order`, `inventory`라는 이름으로 만들고 같은 Script Path를 씁니다.
+- 다른 서비스의 작업도 같은 폴더에 `search`, `user`, `product`, `order`, `inventory`라는 이름으로 만들고 같은 Script Path를 씁니다.
   `backend` 작업을 복사해 만들고, 설정 화면에서 Script Path를 확인한 뒤 저장합니다.
   배포 PR을 머지하기 전에 한 번 빌드해 `배포 대상 아님`으로 성공하는지 확인합니다. 이 빌드가 있어야 `pollSCM`이 등록되어 이후 머지를 감지합니다.
+- `ACTIVATE_SHIPMENT_LOTS`는 재고 작업에서만 쓰는 수동 실행 옵션입니다. 운영 DB 구조를 바꾸므로 평소에는 끄고, [LOT 전환 절차](../../shipment_worker/README.md#lot-예약과-출고-완료-차감-전환)에 따라 승인받은 뒤에만 켭니다.
 - `Jenkinsfile`을 바꾸려면 수정한 뒤 PR로 `main`에 머지합니다. Jenkins 화면에 따로 붙여 넣지 않습니다.
 - 사용 플러그인: GitHub, Git, Publish Over SSH, Pipeline, Timestamper, Credentials Binding (모두 설치되어 있음)
 - 사용 Credential: `github-api-token` (PR 라벨 조회용), `discord-webhook-url` (실패 알림용). 공개 저장소라 체크아웃에는 Credential을 쓰지 않습니다.
@@ -464,6 +466,62 @@ HAProxy에 연결하기 전에 문제가 있으면 `sudo systemctl disable --now
 
 운영 DB를 함께 쓰므로 실제 가입, 로그인, 비밀번호 변경, 탈퇴는 이 단계에서 보내지 않습니다.
 HAProxy에 연결하기 전에 문제가 있으면 `sudo systemctl disable --now omni_user`로 끕니다. 요청은 계속 8000이 처리합니다.
+
+### 검색(8001)을 Jenkins 배포로 전환
+
+검색은 다른 서비스보다 먼저 수동으로 설치해 구성이 다릅니다. 2026-12-31에 두 서버를 조회한 결과입니다.
+
+| 항목 | 지금 | 전환 후 |
+| --- | --- | --- |
+| 실행 앱 | `app.api.user.search.main:app` (지금 `main`에 없는 경로) | `services.search.main:app` |
+| 수신 주소 | 서버 IP | `0.0.0.0` |
+| 릴리스 | `releases/search-cdc.*`, 커밋 정보 없음 | `releases/<빌드번호-커밋>`, `REVISION` 있음 |
+| `.env` | `current/.env` | `shared/.env` → 통합 앱의 `.env` 링크 |
+| 재시작 권한 | 없음 | sudoers 등록 |
+
+- 실제로 쓰는 `current/.env`는 통합 앱의 `.env`와 값이 모두 같습니다. **`shared/.env`는 예전 색인 이름이 남은 쓰지 않는 파일**이라 그대로 두면 안 됩니다.
+- HAProxy는 127(`Search-Primary`)이 활성, 128(`Search-Backup`)이 `backup`입니다.
+
+**먼저 끝나야 할 것: 검색 색인.** #286부터 검색 코드는 `source_review_count`가 있는 색인이 필요합니다. 없는 색인에서는 기본 정렬까지 모두 503입니다. 통합 앱(8000)이 같은 색인과 새 코드를 쓰므로 아래 요청으로 확인합니다. **두 서버 모두 200이 아니면 전환하지 않습니다.**
+
+```sh
+for ip in 192.168.0.127 192.168.0.128; do
+  curl -s -o /dev/null -w "$ip %{http_code}\n" "http://$ip:8000/api/v1/user/search/storefront/products?q=%ED%81%AC%EB%A6%BC&sort=source_reviews&page_size=1"
+done
+```
+
+**순서** (단계마다 승인을 받습니다)
+
+1. Jenkins에 `mlo-01/search` 작업을 만들고 한 번 빌드해 `배포 대상 아님`으로 끝나는지 확인합니다.
+2. HAProxy 서버에서 예비 서버(128)를 뺍니다. 지금 버전에는 `revision`이 없어 `--allow-unknown-revision`이 필요합니다. 이때부터 자동 장애 전환이 꺼집니다.
+
+   ```sh
+   sudo python3 switch_backend_traffic.py --service search --backend search-server --port 8001 --action standby-off --allow-unknown-revision
+   ```
+
+3. 128에서 설정을 백업하고 표준 구성으로 바꿉니다. 실행 중인 앱은 재시작하기 전까지 그대로 동작합니다.
+
+   ```sh
+   sudo cp -p /etc/systemd/system/omni_search.service /home/test/omni_search/omni_search.service.manual
+   readlink -f /home/test/omni_search/current | tee /home/test/omni_search/manual_release.txt
+   mv /home/test/omni_search/shared/.env /home/test/omni_search/shared/.env.manual
+   sudo bash /tmp/setup_backend_server.sh search
+   ```
+
+4. 127에서도 3번을 실행하고 **바로 배포합니다.** 3번부터 배포가 끝날 때까지 127의 앱이 멈추거나 서버가 재부팅되면 새 실행 명령으로 옛 코드를 찾아 시작하지 못합니다.
+5. `🔎 Search` + `🔵 Blue` + `🟢 Green` 라벨의 PR을 머지합니다. Jenkins가 128 배포 → 트래픽 전환 → 127 배포 → 자동 장애 전환 켜기 순서로 진행합니다. 배포할 때 실제 검색 요청이 실패하면 트래픽을 바꾸기 전에 멈춥니다.
+6. 두 서버의 8001 `/health` `revision`, 운영 주소의 검색 결과와 자동완성을 확인합니다. 이 절차와 `AGENTS.md`, `docs/git_convention.md`의 "전환 전" 표시를 지웁니다.
+
+**되돌리기.** 첫 배포가 실패하면 자동 롤백은 성공하지 못합니다. 옛 릴리스에는 새 실행 명령의 앱이 없기 때문입니다. 그 서버에서 옛 구성을 직접 복원합니다.
+
+```sh
+sudo cp -p /home/test/omni_search/omni_search.service.manual /etc/systemd/system/omni_search.service
+ln -sfn "$(cat /home/test/omni_search/manual_release.txt)" /home/test/omni_search/current
+sudo systemctl daemon-reload && sudo systemctl restart omni_search
+curl -fsS "http://$(hostname -I | awk '{print $1}'):8001/health"
+```
+
+첫 배포가 끝나고 문제가 없는 것을 확인할 때까지 옛 릴리스(`search-*`, `search-cdc.*`)를 지우지 않습니다. `search-cdc.*`의 `venv`는 `search-*` 폴더를 가리킵니다. 배포 스크립트는 최근 릴리스 5개만 남기므로 다섯 번째 배포부터는 옛 폴더가 정리될 수 있습니다.
 
 ### 사용자(8002) HAProxy 연결 상태
 
