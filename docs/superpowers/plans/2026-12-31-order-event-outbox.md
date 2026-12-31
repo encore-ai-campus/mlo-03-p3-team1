@@ -209,7 +209,7 @@ def test_topic_is_listed_in_convention():
 
 - [x] **Step 1: 테이블 생성** (2026-12-31 완료): 운영 `umni`에 `shop_outbox.sql` 적용 → `SHOW CREATE TABLE`이 파일과 같고 0건
 - [x] **Step 2: 토픽 생성** (2026-12-31 완료): `event_shop_order`(파티션 3, 복제 1, `retention.ms=2592000000`), `__debezium-heartbeat.order_event`(파티션 1, 복제 1) → `--describe`로 확인
-- [ ] **Step 3: 커넥터 등록**: 기존 커넥터 상태를 백업하고, 사용 중인 `database.server.id`를 모두 조회해 겹치지 않는 번호를 정한다. 설정 검사를 통과하면 등록 → 새 커넥터와 기존 커넥터 모두 `RUNNING`
+- [x] **Step 3: 커넥터 등록** (2026-12-31 완료, `database.server.id` 184056): 기존 커넥터 상태를 백업하고, 사용 중인 `database.server.id`를 모두 조회해 겹치지 않는 번호를 정한다. 설정 검사를 통과하면 등록 → 새 커넥터와 기존 커넥터 모두 `RUNNING`
 - [ ] **Step 4: 머지와 배포**: 운영 버전과 배포할 `main`의 차이를 알리고 승인받아 머지 → 127·128의 8004·8000 `/health`의 `revision`이 머지 커밋과 같음
 - [ ] **Step 5: 시험 주문 확인**: 시험 계정으로 장바구니 주문과 바로구매를 한 건씩 한 뒤 `shop_outbox`와 토픽의 본문을 비교한다. 배포 완료 시각을 넣은 아래 조회는 0건이어야 한다. 시험 주문은 취소한다.
 

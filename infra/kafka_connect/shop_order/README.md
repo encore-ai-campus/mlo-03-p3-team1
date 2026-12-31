@@ -1,6 +1,6 @@
 # 주문 이벤트 Kafka 구성
 
-주문이 접수되면 `ORDER_PLACED` 이벤트를 Kafka로 보낸다. 이 폴더의 JSON은 예시이며, 운영에는 승인을 받은 뒤 등록한다. 2026-12-31에 운영 DB 테이블과 토픽 2개를 만들었고, **커넥터는 아직 등록하지 않았다.**
+주문이 접수되면 `ORDER_PLACED` 이벤트를 Kafka로 보낸다. 이 폴더의 JSON은 예시이며, 운영에는 승인을 받은 뒤 등록한다. 2026-12-31에 운영 DB 테이블, 토픽 2개, 커넥터를 모두 준비했다. **이벤트를 저장하는 백엔드는 아직 배포하지 않아 메시지가 없다.**
 
 ```text
 주문 저장 + shop_outbox 저장 (한 트랜잭션) → event_shop_order_source → event_shop_order
@@ -25,7 +25,7 @@
    | `event_shop_order` | 3 | 1 | 30일 (`retention.ms=2592000000`) |
    | `__debezium-heartbeat.order_event` | 1 | 1 | 브로커 기본값 |
 
-3. 모든 커넥터의 상태를 백업하고, `<unique_server_id_order_event>`에 MariaDB와 다른 Source가 쓰지 않는 번호를 넣는다. 출고 이벤트 Source는 `184055`를 쓴다.
+3. 모든 커넥터의 상태를 백업하고, `<unique_server_id_order_event>`에 MariaDB와 다른 Source가 쓰지 않는 번호를 넣는다. 공용 Source는 `184054`, 출고 이벤트 Source는 `184055`, 이 Source는 `184056`을 쓴다.
 4. `PUT /connector-plugins/<클래스>/config/validate`로 검사한 뒤 등록한다. 새 커넥터와 기존 커넥터가 모두 `RUNNING`인지 확인한다.
 5. 주문(8004)과 통합 앱(8000)을 배포한다.
 6. 시험 주문을 하고 `shop_outbox`의 `payload`와 토픽의 메시지가 같은지 비교한다. 배포 완료 시각(UTC)을 넣은 아래 조회는 0건이어야 한다.

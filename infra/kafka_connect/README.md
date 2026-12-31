@@ -10,7 +10,7 @@ Connector-01의 `omni_kafka_connect.service`가 `/opt/kafka/config/connect-distr
 | `product-connector` · `umni.product_questions` | `cdc_shop_product_question` | `cdc_shop_product_question_mongodb_sink` | `umni.cdc_shop_product_question` |
 | `product-connector` · `umni.shipments` | `cdc_logistics_shipment` | `cdc_logistics_shipment_mongodb_sink` | `umni.cdc_logistics_shipment` |
 | `event_logistics_shipment_source` · `umni.logistics_outbox` | `event_logistics_shipment` | `event_logistics_shipment_mongodb_sink` | `umni.event_logistics_shipment` |
-| `event_shop_order_source` · `umni.shop_outbox` (등록 예정) | `event_shop_order` | 없음 | 없음 |
+| `event_shop_order_source` · `umni.shop_outbox` | `event_shop_order` | 없음 | 없음 |
 
 상품 상세 API는 위 컬렉션 중 `cdc_shop_*`를 읽는다. Logstash는 상품 토픽을 소비하며 Elasticsearch 별칭 `shop_products_v1`을 사용한다. 자세한 내용은 [백엔드 README](../../backend/README.md#쇼핑몰-상품-상세-조회)를 참고한다.
 
