@@ -292,7 +292,8 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | --- | --- | --- | --- |
 | 로그인 | `/admin/login` | `LoginPage`, `LoginForm` (작업 중 만료되면 화면을 가리고 `LoginDialog`) | `POST /auth/login` |
 | 관리자 공통 | `/admin/*` | `AdminLayout` (로그인하지 않으면 `/admin/login`으로 이동, 탭으로 돌아올 때와 저장 직전에 계정 재확인, 확인하지 못하면 `VerifyDialog`, 메뉴의 `가상 물류센터`는 `/warehouse/`를 새 탭으로 엶) | `GET /auth/session`, `POST /auth/logout` |
-| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(북쪽 고정, 드래그로 이동, 휠로 확대·축소, 권역 클릭으로 지역 3D 보기, 유형별 거점 도넛), `InventoryFilter`, `StoreVisitorSettings`, `StoreScenePreview`, `FacilityDialog`(오프라인 매장 상세의 상품별 우선순위 아래에 3D 매장 시뮬레이션 표시, `DC-01`~`DC-05` 상세의 `물류센터 운영관리`는 `/warehouse/?center={센터 코드}`를 새 탭으로 엶), `IntegratedStock`(LOT 품절·부족 및 가까운 보유 매장 조회) | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `GET /inventory/integrated-stock/warehouses/{warehouse_id}`, `GET /inventory/integrated-stock/products/{product_id}`, `GET /api/v1/user/store-stock/stores/{store_code}/scene`, `POST /inventory/store-scenes/{store_code}`, `POST /inventory/store-scenes/visitors/all` |
+| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(북쪽 고정, 드래그로 이동, 휠로 확대·축소, 권역 클릭으로 지역 3D 보기, 유형별 거점 도넛), `InventoryFilter`, `StoreScenePreview`, `FacilityDialog`(오프라인 매장 상세의 상품별 우선순위 아래에 3D 매장 시뮬레이션 표시, `DC-01`~`DC-05` 상세의 `물류센터 운영관리`는 `/warehouse/?center={센터 코드}`를 새 탭으로 엶), `IntegratedStock`(LOT 품절·부족 및 가까운 보유 매장 조회) | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `GET /inventory/integrated-stock/warehouses/{warehouse_id}`, `GET /inventory/integrated-stock/products/{product_id}`, `GET /api/v1/user/store-stock/stores/{store_code}/scene` |
+| 오프라인 매장 시뮬레이션 관리 | `/admin/store-simulations` | `StoreSimulationsPage` | `GET /inventory/store-scenes`, `POST /inventory/store-scenes/{store_code}`, `POST /inventory/store-scenes/visitors/all`, `POST /inventory/store-scenes/{store_code}/simulation`, `POST /inventory/store-scenes/simulation/all` |
 | 입출고 내역 | `/admin/network/movements` | `NetworkPage`, `InventoryMovements` | `GET /inventory/movements`로 실이력과 신규 이동 ID 조회 |
 | 재고 현황·관리 | `/admin/network/stock` | `NetworkPage`, `FacilityDialog`, `StockOperation` | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `POST /inventory/lot-operations` |
 | 주문 관리 | `/admin/orders` | `OrdersPage`(주문별 출고 센터와 출고 작업 상태 표시, 출고 작업이 있는 주문은 단계 변경 버튼 비활성화) | `GET /orders`, `POST /orders/{order_id}/stage`, `POST /orders/{order_id}/claim` |
@@ -350,7 +351,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | GET | `/search/faq` | | 자주 묻는 질문 검색 | `q` | 질문·답변 목록 |
 | GET | `/store-stock/stores` | | 쇼핑몰 매장 목록 (관심·선호 매장 선택과 재고 조회 공통) | - | 매장 목록 |
 | GET | `/store-stock/stores/{store_code}` | | 매장의 상품별 재고 (매장이 없으면 404) | `store_code` | 상품 ID별 수량 |
-| GET | `/store-stock/stores/{store_code}/scene` | | 3D 매장 규모와 가상 방문 고객 수 조회 | `store_code` | `size`, `visitor_count` |
+| GET | `/store-stock/stores/{store_code}/scene` | | 3D 매장 규모와 가상 방문 고객 수·실행 상태 조회 | `store_code` | `size`, `visitor_count`, `running` |
 | GET | `/store-stock/products/{product_id}` | | 상품의 매장별 재고 | `product_id` | 매장 코드별 수량 |
 | POST | `/auth/signup` | | 회원가입 (201) | `email`, `password`(영문·특수문자 포함 8~128자) | `null` |
 | POST | `/auth/login` | | 로그인, 세션 쿠키 발급 (8시간) | `email`, `password` | 회원 정보 |
@@ -429,6 +430,9 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | POST | `/lot-operations` | 관리자 LOT 입고·출고·이동. 입출고는 중앙 물류센터만 가능, 중복 요청 방지와 LOT 이력 반환 | `request_id`, `action`, `warehouse_id`, `to_warehouse_id`(이동), `product_id`, `quantity` |
 | POST | `/store-scenes/{store_code}` | 관리자 인증으로 지점의 3D 매장 규모와 가상 방문 고객 수 변경 | `store_code`, `size`, `visitor_count` |
 | POST | `/store-scenes/visitors/all` | 관리자 인증으로 전국 오프라인 매장의 가상 방문 고객 수 변경 | `visitor_count` (0~20) |
+| GET | `/store-scenes` | 관리자 인증으로 오프라인 매장의 규모·고객 수·실행 상태 목록 조회 | - |
+| POST | `/store-scenes/{store_code}/simulation` | 관리자 인증으로 해당 매장 시뮬레이션을 시작·중지 | `store_code`, `running` |
+| POST | `/store-scenes/simulation/all` | 관리자 인증으로 전체 매장 시뮬레이션을 시작·중지 | `running` |
 | GET | `/integrated-stock/warehouses/{warehouse_id}` | 거점별 LOT 수량·상태·조회 시각·페이지 정보. 활성화 시 MongoDB 우선, MariaDB 대체 조회 | `warehouse_id`, 선택 `q`, `status`, `threshold`, `limit`, `offset` |
 | GET | `/integrated-stock/products/{product_id}` | 전국 LOT 수량, 거점별 수량·상태, 가까운 보유 매장 · 활성화 시 MongoDB 우선, MariaDB 대체 조회 | `product_id`, 선택 `warehouse_id`, `threshold` |
 | POST | `/receipts` | 물류센터 입고 (매장·허브 400, 없는 거점 404) | `warehouse_id`, `items`(`product_id`, `quantity` 1~1,000,000) |

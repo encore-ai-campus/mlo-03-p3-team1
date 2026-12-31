@@ -12,8 +12,27 @@ class StoreVisitorCount(BaseModel):
     visitor_count: Annotated[int, Field(strict=True, ge=0, le=20)]
 
 
-class StoreScene(StoreVisitorCount):
+class StoreSceneSettings(StoreVisitorCount):
     size: Literal["small", "medium", "large"]
+
+
+class StoreScene(StoreSceneSettings):
+    running: bool
+
+
+class StoreSceneItem(StoreScene):
+    warehouse_id: str
+    name: str
+
+
+class StoreSimulationStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    running: Annotated[bool, Field(strict=True)]
+
+
+class StoreSimulationStatusResult(StoreSimulationStatus):
+    store_count: int
 
 
 class StoreVisitorCountResult(StoreVisitorCount):

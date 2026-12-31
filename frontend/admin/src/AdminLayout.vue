@@ -48,7 +48,7 @@ async function leave() {
       <div class="bar">
         <strong class="brand"><BrandMark/>OMNI</strong>
         <nav aria-label="관리자 메뉴">
-          <RouterLink v-for="(label, name) in {network:'전국 물류 네트워크', analytics:'데이터 분석', orders:'주문 관리', inquiries:'문의 관리', products:'상품 등록'}"
+          <RouterLink v-for="(label, name) in {network:'전국 물류 네트워크', 'store-simulations':'오프라인 매장 시뮬레이션 관리', analytics:'데이터 분석', orders:'주문 관리', inquiries:'문의 관리', products:'상품 등록'}"
             :key="name" :to="{ name, query: { facility: getFacility($route.query.facility)?.id } }"
             :class="{ 'router-link-active': $route.path.startsWith(`/admin/${name}`) }">
             {{ label }}

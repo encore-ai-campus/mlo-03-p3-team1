@@ -97,3 +97,20 @@ test('out of stock items stay unavailable, then a restock can sell exactly once'
   expect(shop.units).toBe(1)
   expect(layout[1].items[2]).toMatchObject({count:0,reserved:0})
 })
+
+
+test('live customer count releases removed baskets without selling and new customers can enter', () => {
+  const { shop, sunscreen, items } = sample()
+  shop.tick(1.6)
+  expect(sunscreen.reserved).toBe(1)
+  shop.setCustomerCount(0)
+  expect(shop.customers).toHaveLength(0)
+  expect(sunscreen).toMatchObject({ count: 1, reserved: 0 })
+  expect(items.every(item => item.reserved === 0)).toBe(true)
+  shop.tick(5)
+  expect(shop.sales).toBe(0)
+  shop.setCustomerCount(20)
+  expect(shop.customers).toHaveLength(20)
+  shop.tick(3)
+  expect(shop.customers.some(customer => customer.action.kind === 'entering')).toBe(true)
+})

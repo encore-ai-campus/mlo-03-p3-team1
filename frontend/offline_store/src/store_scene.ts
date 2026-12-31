@@ -7,8 +7,8 @@ export const storeSizes = {
 } as const
 
 export type StoreSize = keyof typeof storeSizes
-export type StoreScene = { size: StoreSize; visitor_count: number }
-export const defaultStoreScene: StoreScene = { size: 'small', visitor_count: 3 }
+export type StoreScene = { size: StoreSize; visitor_count: number; running: boolean }
+export const defaultStoreScene: StoreScene = { size: 'small', visitor_count: 3, running: true }
 export const visitorLimit = 20
 
 export function sceneDimensions(size: StoreSize) {
@@ -31,5 +31,6 @@ export async function loadStoreScene(storeCode: string): Promise<StoreScene> {
     || data.visitor_count < 0 || data.visitor_count > visitorLimit) {
     throw new Error('매장 설정을 확인해 주세요.')
   }
-  return data
+  if (data.running !== undefined && typeof data.running !== 'boolean') throw new Error('매장 운영 상태를 확인해 주세요.')
+  return { size: data.size, visitor_count: data.visitor_count, running: data.running ?? true }
 }

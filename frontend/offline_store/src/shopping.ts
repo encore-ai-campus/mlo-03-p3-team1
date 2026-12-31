@@ -75,8 +75,7 @@ export class Shopping {
     // Open with customers already in the aisles. New arrivals use the front door.
     const opening=['H01','B01','J01','D01']
     for(let i=0;i<customerCount;i++){
-      const customer:Shopper={ ...porchIn, id:0, speed:0, yaw:Math.PI, pace:1.4,
-        cart:[],goal:1,action:{kind:'away',seconds:(i-opening.length)*2.7} }
+      const customer = this.newCustomer((i - opening.length) * 2.7)
       this.customers.push(customer)
       const display=displays.find(d=>d.code===opening[i])
       if(!display) continue
@@ -90,6 +89,24 @@ export class Shopping {
       customer.goal=i===0 ? 1 : 2+i%2
       customer.action={kind:'browsing',seconds:1.4+i*1.15,choice:{display,item}}
     }
+  }
+
+  private newCustomer(delay: number): Shopper {
+    return { ...porchIn, id: 0, speed: 0, yaw: Math.PI, pace: 1.4, cart: [], goal: 1,
+      action: { kind: 'away', seconds: delay } }
+  }
+
+  setCustomerCount(count: number) {
+    if (count === this.customers.length) return
+    if (count < this.customers.length) {
+      for (const customer of this.customers.splice(count)) {
+        const place = this.line.indexOf(customer)
+        if (place !== -1) this.line.splice(place, 1)
+        for (const { item } of customer.cart) item.reserved--
+      }
+    }
+    while (this.customers.length < count) this.customers.push(this.newCustomer(0))
+    this.version++
   }
 
   private arrive(customer:Shopper) {

@@ -11,7 +11,7 @@ import StockOperation from './StockOperation.vue'
 import { request } from './warehouse'
 import { koreaDate, matchesProduct, movements, summarizeMovements } from './movements'
 
-const props = defineProps(['site','product','ledger','facilities','storeSettingsVersion'])
+const props = defineProps(['site','product','ledger','facilities'])
 const emit = defineEmits(['close', 'overview', 'stock-changed'])
 const dialog = ref()
 const tab = computed(() => props.ledger)
@@ -135,7 +135,7 @@ watch(() => [props.site.id,renewals.value,isHistory.value,revision.value], async
             <button :disabled="page===pages" @click="page++">다음</button>
           </div>
       </template>
-      <StoreScenePreview v-if="!ledger && site.type === '오프라인 매장'" :site="site" :settings-version="storeSettingsVersion" />
+      <StoreScenePreview v-if="!ledger && site.type === '오프라인 매장'" :site="site" />
     </div>
   </component>
 </template>

@@ -1,35 +1,48 @@
 from common.core.exceptions import NotFoundException
 
 from ..repositories import store_scene_repository as repository
-from ..schemas.store_scene import StoreScene, StoreVisitorCountResult
+from ..schemas.store_scene import StoreScene, StoreSceneItem, StoreSimulationStatusResult, StoreVisitorCountResult
 
 
 def _current_scene(conn, store_code):
     row = repository.read_scene(conn, store_code)
     if row is None:
         raise NotFoundException("등록된 오프라인 매장이 없습니다.")
-    return row
+    return StoreScene(size=row["size"], visitor_count=row["visitor_count"], running=row["running"])
 
 
 def get_store_scene(engine, store_code):
     with engine.begin() as conn:
-        row = _current_scene(conn, store_code)
-    if row["size"] is not None:
-        return StoreScene(size=row["size"], visitor_count=row["visitor_count"])
-    if row["capacity"] < 3000:
-        return StoreScene(size="small", visitor_count=3)
-    if row["capacity"] < 10000:
-        return StoreScene(size="medium", visitor_count=6)
-    return StoreScene(size="large", visitor_count=10)
+        return _current_scene(conn, store_code)
+
+
+def list_store_scenes(engine):
+    with engine.begin() as conn:
+        return [StoreSceneItem.model_validate(row) for row in repository.list_scenes(conn)]
 
 
 def update_store_scene(engine, store_code, scene):
     with engine.begin() as conn:
         _current_scene(conn, store_code)
         repository.save_scene(conn, store_code, scene.size, scene.visitor_count)
-    return scene
+        return _current_scene(conn, store_code)
+
 
 def update_visitor_count_for_all(engine, visitor_count):
     with engine.begin() as conn:
         store_count = repository.save_visitor_count_for_all(conn, visitor_count)
     return StoreVisitorCountResult(store_count=store_count, visitor_count=visitor_count)
+
+
+def update_simulation_status(engine, store_code, running):
+    with engine.begin() as conn:
+        _current_scene(conn, store_code)
+        repository.save_simulation_status(conn, running, store_code)
+        return _current_scene(conn, store_code)
+
+
+def update_simulation_status_for_all(engine, running):
+    with engine.begin() as conn:
+        repository.save_simulation_status(conn, running)
+        store_count = repository.count_stores(conn)
+    return StoreSimulationStatusResult(store_count=store_count, running=running)

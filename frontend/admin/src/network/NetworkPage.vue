@@ -8,7 +8,6 @@ import DriveView from './DriveView.vue'
 import { direction, filterPlaces, places, regionOf, regions } from './routes'
 import { areaOf, filterByProduct, networkData, palette, request } from './warehouse'
 import FacilityDialog from './FacilityDialog.vue'
-import StoreVisitorSettings from './StoreVisitorSettings.vue'
 import InventoryFilter from './InventoryFilter.vue'
 import './network.css'
 
@@ -26,7 +25,6 @@ watch(() => [route.query.facility, route.query.area], ([id], [previousId, previo
   const timer = setTimeout(() => { detailOpen.value = true }, 340)
   cleanup(() => clearTimeout(timer))
 })
-const storeSettingsVersion = ref(0)
 const search = ref('')
 const type = ref('')
 const status = ref('')
@@ -187,7 +185,7 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
       :trips="trips" :speed="speed" :focus="focus" @region="changeArea($event.hub)"
       @select="select" @track="track"/>
     <FacilityDialog v-if="detailOpen && selected" :key="selected.id" :site="selected"
-      :product="product" :store-settings-version="storeSettingsVersion"
+      :product="product"
       @close="detailOpen=false" @overview="changeArea()"/>
     <aside class="console">
       <div class="heading">
@@ -200,7 +198,6 @@ watch([tab,region,type,status,search,product], () => { if (list.value) list.valu
           <input type="search" v-model="search" placeholder="거점명 또는 ID 검색" aria-label="거점 검색"
             @keydown.esc="search=''" @keydown.enter="visible.length && select(visible[0].id)">
         </div>
-        <StoreVisitorSettings @saved="storeSettingsVersion++"/>
         <InventoryFilter v-model="product"/>
         <p v-if="loading" role="status">거점 불러오는 중…</p>
         <p v-if="error" role="alert">{{error}} <button :disabled="loading" @click="loadNetwork()">재시도</button></p>

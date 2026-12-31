@@ -91,15 +91,20 @@ export function createCrowd(scene:T.Object3D, people:readonly (Shopper | Visitor
   const picking=badge('담기 +1','#daff77')
   const paying=badge('결제 중','#ffda7a')
   const paid=badge('결제 완료','#a2f8db')
-  const actors=people.map((_,i)=>{
+  const actors: (ReturnType<typeof createCustomer> & { label: T.Sprite })[] = []
+  function addActor(i: number) {
     const label=new T.Sprite(picking)
     label.scale.set(1.37,.51,1)
     label.renderOrder=10
     scene.add(label)
-    return {...createCustomer(scene,i,scale),label}
-  })
+    actors.push({ ...createCustomer(scene, i, scale), label })
+  }
 
   function sync(dt:number,player:T.Vector3) {
+    while (actors.length < people.length) addActor(actors.length)
+    for (let i = people.length; i < actors.length; i++) {
+      actors[i].root.visible = actors[i].foot.visible = actors[i].label.visible = false
+    }
     const visible = people.filter(customer => !('action' in customer) || customer.action.kind !== 'away')
     const neighbors = [...visible, player]
     for(const [i,customer] of people.entries()){
