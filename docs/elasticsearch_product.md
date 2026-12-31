@@ -27,7 +27,7 @@
 
 ## 배포 시 확인할 점
 
-운영 주소의 `/api/v1/user/search/` 요청은 HAProxy가 검색 서비스 **8001**로 보낸다. 현재 Jenkins의 `⚙️ Backend` + `🔵 Blue` + `🟢 Green` 라벨은 통합 앱 **8000**을 배포하며 8001은 라벨만으로 배포되지 않는다. 검색 화면에 이번 변경을 반영하려면 8001의 별도 배포가 필요하다. [백엔드 배포 문서](../infra/jenkins/backend/README.md)
+운영 주소의 `/api/v1/user/search/` 요청은 HAProxy가 검색 서비스 **8001**로 보낸다. 검색 코드를 바꾸면 `🔎 Search` + `🔵 Blue` + `🟢 Green` 라벨로 8001을 배포한다. `⚙️ Backend` 라벨은 통합 앱 **8000**만 배포한다. [백엔드 배포 문서](../infra/jenkins/backend/README.md)
 
 운영 판매 사이트의 메인 검색에서 측정한 MariaDB와 ES의 처리량 및 응답 시간은 [운영 상품 검색 부하테스트](rdb_search_load_test.md)에 정리했다.
 
@@ -224,6 +224,12 @@ GET /products_v1/_search
 `python -m scripts.sync_product_search --follow --apply`는 Kafka `cdc_shop_product`를 별도 소비자 그룹으로 읽는다. 상품 ID의 최신 MariaDB 데이터로 검색 문서를 만들고, 상품이 삭제됐으면 같은 ID의 문서를 삭제한다. Elasticsearch에 반영된 뒤 Kafka 오프셋을 커밋한다. 이 작업은 전용 워커에서 실행하며 같은 인덱스에 쓰는 기존 Logstash 작업이 있다면 전환 시점을 맞춘다. 초기에는 백필 후 CDC 워커를 시작하고, 지연 없이 상품이 반영되는지 등록·수정 테스트로 확인한다. 토픽 변경은 `/search/products`와 `/search/storefront/products` 경로·요청 형식·ES 인덱스 매핑을 바꾸지 않는다.
 
 상품 본문 변경은 `cdc_shop_product`에서 반영한다. 분류 연결이나 공시만 변경됐을 때 즉시 재색인하려면 별도 변경 수집 경로가 필요하다. 리뷰와 찜 수는 판매 검색 결과를 조립할 때 MariaDB에서 조회한다.
+
+### 2026-12-31 색인 전환
+
+별칭 `shop_products_v1`을 `source_review_count`가 있는 `omni-products-projection-3c099202a54f`로 옮겼다. 상품 11,320개가 MariaDB와 모두 일치했다. 이전 색인 `omni-products-projection-ece3e7c4204e`는 되돌리기용으로 남겨 두었다. 이 색인에는 전환 이후의 상품 변경이 반영되지 않는다.
+
+Logstash는 ES-01(`192.168.0.130`)에서 `test` 계정이 `~/logstash/omni-cdc.Wh2djk/run-logstash.sh`로 직접 실행한다. systemd에 등록하지 않았으므로 **서버를 재부팅하면 직접 시작해야 한다.** 필드를 추가할 때는 Logstash를 멈추고, 소비 지연이 0인지 확인한 뒤 별칭과 Logstash 설정을 함께 바꾼다. 예전 설정으로 실행하면 상품이 수정될 때 새 필드가 빠진 문서로 덮어써 검색이 503이 된다.
 
 ### Logstash 전환
 
