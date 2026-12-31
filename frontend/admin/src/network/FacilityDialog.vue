@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { renewals } from '../shared/admin_api'
 import { format, getFacility } from '../shared/simulation'
+import { warehouseUrl } from '../shared/virtual_warehouse'
 import StockOverview from './StockOverview.vue'
 import InventoryMovements from './InventoryMovements.vue'
 import IntegratedStock from './IntegratedStock.vue'
@@ -82,6 +83,8 @@ watch(() => [props.site.id,renewals.value,isHistory.value,revision.value], async
         </div>
         <div class="actions">
           <button v-if="!ledger" class="overview" @click="emit('overview')">전국 보기</button>
+          <a v-if="!ledger && warehouseUrl(site)" class="overview" :href="warehouseUrl(site)" target="_blank" rel="noopener"
+            title="새 탭에서 열립니다. 입고·출고를 등록하면 실제 재고가 바뀝니다.">물류센터 운영관리</a>
           <RouterLink v-if="getFacility(site.id)" :to="{name:'analytics',query:{facility:site.id}}">거점 분석 ↗</RouterLink>
           <button v-if="!ledger" class="close" aria-label="거점 상세 닫기" autofocus @click="dialog.close()">×</button>
         </div>
