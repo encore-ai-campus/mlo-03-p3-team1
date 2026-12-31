@@ -207,7 +207,7 @@ def test_topic_is_listed_in_convention():
 
 앞 단계의 확인이 끝나야 다음 단계의 승인을 요청한다.
 
-- [ ] **Step 1: 테이블 생성**: 운영 `umni`에 `shop_outbox.sql` 적용 → `SHOW CREATE TABLE`이 파일과 같고 0건
+- [x] **Step 1: 테이블 생성** (2026-12-31 완료): 운영 `umni`에 `shop_outbox.sql` 적용 → `SHOW CREATE TABLE`이 파일과 같고 0건
 - [ ] **Step 2: 토픽 생성**: `event_shop_order`(파티션 3, 복제 1, `retention.ms=604800000`), `__debezium-heartbeat.order_event`(파티션 1, 복제 1) → `--describe`로 확인
 - [ ] **Step 3: 커넥터 등록**: 기존 커넥터 상태를 백업하고, 사용 중인 `database.server.id`를 모두 조회해 겹치지 않는 번호를 정한다. 설정 검사를 통과하면 등록 → 새 커넥터와 기존 커넥터 모두 `RUNNING`
 - [ ] **Step 4: 머지와 배포**: 운영 버전과 배포할 `main`의 차이를 알리고 승인받아 머지 → 127·128의 8004·8000 `/health`의 `revision`이 머지 커밋과 같음
