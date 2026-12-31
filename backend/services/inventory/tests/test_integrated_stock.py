@@ -85,3 +85,28 @@ def test_mongo_unavailable_or_missing_falls_back_to_mariadb(database, monkeypatc
 
     monkeypatch.setattr(mongo_inventory_repository, "read_product", unavailable)
     assert product_stock(database, 1, None, 10)["total_quantity"] == 16
+
+def test_mongo_warehouse_preserves_page_response(database, monkeypatch):
+    args = ("ST-A", "out", 10, "", 20, 0)
+    expected = warehouse_stock(database, *args)
+    rows = [{key: value for key, value in row.items() if key != "status"} for row in expected["items"]]
+    monkeypatch.setenv("INVENTORY_READ_MODEL_ENABLED", "true")
+    monkeypatch.setattr(mongo_inventory_repository, "_read_database", lambda: object())
+    monkeypatch.setattr(mongo_inventory_repository, "read_warehouse", lambda *_: (expected["total"], rows))
+
+    assert warehouse_stock(None, *args) == expected
+
+
+def test_mongo_warehouse_falls_back_to_mariadb_when_unavailable(database, monkeypatch):
+    args = ("ST-A", "out", 10, "", 20, 0)
+    expected = warehouse_stock(database, *args)
+    monkeypatch.setenv("INVENTORY_READ_MODEL_ENABLED", "true")
+    monkeypatch.setattr(mongo_inventory_repository, "_read_database", lambda: object())
+
+    def unavailable(*_):
+        raise ServerSelectionTimeoutError()
+
+    monkeypatch.setattr(mongo_inventory_repository, "read_warehouse", unavailable)
+    result = warehouse_stock(database, *args)
+    assert result["total"] == expected["total"]
+    assert [row["product_id"] for row in result["items"]] == [row["product_id"] for row in expected["items"]]

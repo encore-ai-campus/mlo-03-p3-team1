@@ -18,7 +18,7 @@ from common.database.connection import get_engine
 
 from .repositories import integrated_stock_repository as repository
 from .repositories.mongo_inventory_repository import (
-    PRODUCT_COLLECTION, STATE_COLLECTION, STATE_ID, connect_read_model,
+    PRODUCT_COLLECTION, STATE_COLLECTION, STATE_ID, WAREHOUSE_COLLECTION, WAREHOUSE_DATABASE, connect_read_model,
 )
 from .services.integrated_stock_service import stock_document
 
@@ -64,7 +64,7 @@ def check_lock(conn, lock_name):
         raise RuntimeError("The inventory projection worker lost its MariaDB lock")
 
 
-def refresh_products(conn, collection, product_ids, generation, epoch, lock_name):
+def refresh_products(conn, collection, warehouse_collection, product_ids, generation, epoch, lock_name):
     with conn.begin():
         check_lock(conn, lock_name)
         as_of = datetime.now(timezone.utc)
@@ -73,6 +73,7 @@ def refresh_products(conn, collection, product_ids, generation, epoch, lock_name
             grouped[row["product_id"]].append(row)
 
     requests = []
+    warehouse_requests = []
     for product_id in product_ids:
         rows = grouped[product_id]
         snapshot = stock_document(rows, as_of) if rows else {"deleted": True}
@@ -80,7 +81,10 @@ def refresh_products(conn, collection, product_ids, generation, epoch, lock_name
         # A worker whose DB session failed must not overwrite a newer worker's snapshot.
         selector = {"_id": product_id, "writer_epoch": {"$lte": epoch}}
         requests.append(ReplaceOne(selector, document, upsert=True))
+        brand_name = rows[0].get("brand_name") if rows else None
+        warehouse_requests.append(ReplaceOne(selector, {**document, "brand_name": brand_name}, upsert=True))
     collection.bulk_write(requests, ordered=False)
+    warehouse_collection.bulk_write(warehouse_requests, ordered=False)
 
 
 def publish_state(conn, states, epoch, lock_name, **fields):
@@ -92,14 +96,14 @@ def publish_state(conn, states, epoch, lock_name, **fields):
         raise RuntimeError("The inventory projection worker was replaced")
 
 
-def build_projection(conn, collection, generation, epoch, lock_name, stop):
+def build_projection(conn, collection, warehouse_collection, generation, epoch, lock_name, stop):
     after = 0
     while not stop.is_set():
         with conn.begin():
             product_ids = repository.next_product_ids(conn, after, BATCH_SIZE)
         if not product_ids:
             return True
-        refresh_products(conn, collection, product_ids, generation, epoch, lock_name)
+        refresh_products(conn, collection, warehouse_collection, product_ids, generation, epoch, lock_name)
         after = product_ids[-1]
     return False
 
@@ -107,6 +111,8 @@ def build_projection(conn, collection, generation, epoch, lock_name, stop):
 def project(conn, mongo_db, consumer, lock_name, stop, rebuild=False):
     states = mongo_db[STATE_COLLECTION]
     collection = mongo_db[PRODUCT_COLLECTION]
+    warehouse_collection = mongo_db.client[WAREHOUSE_DATABASE][WAREHOUSE_COLLECTION]
+    warehouse_collection.create_index([("locations.warehouse_id", 1), ("generation", 1)])
     state = states.find_one_and_update({"_id": STATE_ID}, {
         "$inc": {"writer_epoch": 1},
         "$set": {"ready": False},
@@ -119,7 +125,7 @@ def project(conn, mongo_db, consumer, lock_name, stop, rebuild=False):
         partitions = [TopicPartition(TOPIC, number) for number in sorted(partition_ids)]
         beginning = consumer.beginning_offsets(partitions)
         end = consumer.end_offsets(partitions)
-        offsets = resume_offsets(state, beginning, end, rebuild)
+        offsets = resume_offsets(state, beginning, end, rebuild or not state.get("warehouse_projection"))
         generation = state.get("generation", 0)
         if offsets is None:
             generation += 1
@@ -128,7 +134,7 @@ def project(conn, mongo_db, consumer, lock_name, stop, rebuild=False):
             publish_state(conn, states, epoch, lock_name, generation=generation, baseline_complete=False,
                           offsets=encode_offsets(offsets), ready=False)
             logger.info("Building inventory projection generation %s", generation)
-            if not build_projection(conn, collection, generation, epoch, lock_name, stop):
+            if not build_projection(conn, collection, warehouse_collection, generation, epoch, lock_name, stop):
                 return
         consumer.assign(partitions)
         for partition, offset in offsets.items():
@@ -138,7 +144,7 @@ def project(conn, mongo_db, consumer, lock_name, stop, rebuild=False):
             records = consumer.poll(timeout_ms=1000, max_records=BATCH_SIZE)
             product_ids = changed_products(record for batch in records.values() for record in batch)
             if product_ids:
-                refresh_products(conn, collection, product_ids, generation, epoch, lock_name)
+                refresh_products(conn, collection, warehouse_collection, product_ids, generation, epoch, lock_name)
             if consumer.partitions_for_topic(TOPIC) != partition_ids:
                 raise RuntimeError(f"The partitions of {TOPIC} changed")
             offsets = {partition: consumer.position(partition) for partition in partitions}
@@ -146,7 +152,7 @@ def project(conn, mongo_db, consumer, lock_name, stop, rebuild=False):
             lag = sum(max(0, end[partition] - offsets[partition]) for partition in partitions)
             # The checkpoint advances only after all the documents in the Kafka batch were written.
             publish_state(conn, states, epoch, lock_name, generation=generation, baseline_complete=True,
-                          offsets=encode_offsets(offsets), lag_records=lag, ready=lag == 0)
+                          offsets=encode_offsets(offsets), lag_records=lag, ready=lag == 0, warehouse_projection=True)
     finally:
         states.update_one({"_id": STATE_ID, "writer_epoch": epoch}, {"$set": {"ready": False}})
 

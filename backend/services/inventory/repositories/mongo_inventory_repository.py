@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
@@ -6,6 +7,8 @@ from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
 PRODUCT_COLLECTION = "inventory_product_read_model"
+WAREHOUSE_DATABASE = "umnidb"
+WAREHOUSE_COLLECTION = "inventory_warehouse_read_model"
 STATE_COLLECTION = "inventory_read_model_state"
 STATE_ID = "product_stock"
 MAX_HEARTBEAT_AGE = timedelta(seconds=15)
@@ -47,5 +50,50 @@ def projected_product(product_id):
         return None
     try:
         return read_product(_read_database(), product_id)
+    except (PyMongoError, ValueError):
+        return None
+
+def read_warehouse(database, warehouse_id, status, threshold, query, limit, offset):
+    minimum = datetime.now(timezone.utc) - MAX_HEARTBEAT_AGE
+    state = database[STATE_COLLECTION].find_one({
+        "_id": STATE_ID, "ready": True, "warehouse_projection": True,
+        "heartbeat_at": {"$gte": minimum},
+    })
+    if state is None:
+        return None
+    matches = {"locations.warehouse_id": warehouse_id, "generation": state["generation"],
+               "deleted": {"$ne": True}}
+    if query:
+        literal = {"$regex": re.escape(query), "$options": "i"}
+        matches["$or"] = [{"product_name": literal}, {"brand_name": literal}]
+        if query.isascii() and query.isdecimal() and int(query) < 2**63:
+            matches["$or"].append({"_id": int(query)})
+    location = {"locations.warehouse_id": warehouse_id}
+    if status == "out":
+        location["locations.quantity"] = 0
+    elif status == "low":
+        location["locations.quantity"] = {"$gte": 1, "$lte": threshold}
+    pipeline = [
+        {"$match": matches},
+        {"$unwind": "$locations"},
+        {"$match": location},
+        {"$facet": {
+            "count": [{"$count": "total"}],
+            "items": [{"$sort": {"_id": 1}}, {"$skip": offset}, {"$limit": limit},
+                      {"$project": {"_id": 0, "product_id": "$_id", "product_name": 1,
+                                    "brand_name": 1, "quantity": "$locations.quantity", "as_of": 1}}],
+        }},
+    ]
+    with database.client[WAREHOUSE_DATABASE][WAREHOUSE_COLLECTION].aggregate(pipeline) as results:
+        page = next(results)
+    return (page["count"][0]["total"] if page["count"] else 0), page["items"]
+
+
+def projected_warehouse(warehouse_id, status, threshold, query, limit, offset):
+    enabled = os.getenv("INVENTORY_READ_MODEL_ENABLED", "").strip().lower() in {"true", "1"}
+    if not enabled:
+        return None
+    try:
+        return read_warehouse(_read_database(), warehouse_id, status, threshold, query, limit, offset)
     except (PyMongoError, ValueError):
         return None
