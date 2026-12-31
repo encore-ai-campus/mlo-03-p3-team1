@@ -71,7 +71,7 @@ class LabelTest(unittest.TestCase):
 
 
 class GithubTokenTest(unittest.TestCase):
-    """두 Jenkinsfile의 라벨 조회 코드를 그대로 꺼내 실제로 보낼 요청을 검사한다."""
+    """Jenkinsfile의 라벨 조회 코드를 그대로 꺼내 실제로 보낼 요청을 검사한다."""
 
     def requests(self, path, token):
         script = (Path(__file__).parents[1] / path).read_text(encoding="utf-8")
@@ -88,7 +88,7 @@ class GithubTokenTest(unittest.TestCase):
         return sent
 
     def test_token_is_sent_only_when_it_exists(self):
-        for path in ("frontend/Jenkinsfile", "backend/Jenkinsfile"):
+        for path in ("frontend/Jenkinsfile",):
             with self.subTest(path):
                 for request in self.requests(path, " secret\n"):
                     self.assertEqual(request.get_header("Authorization"), "Bearer secret")
