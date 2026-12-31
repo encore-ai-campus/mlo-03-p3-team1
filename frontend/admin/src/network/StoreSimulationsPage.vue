@@ -118,7 +118,7 @@ function setAllStatus(running) {
     <section class="sheet" aria-labelledby="all-stores-title">
       <div class="heading">
         <h2 id="all-stores-title">전체 매장</h2>
-        <span v-if="stores.length">실행 {{ runningCount.toLocaleString('ko-KR') }}곳 · 중지 {{ (stores.length - runningCount).toLocaleString('ko-KR') }}곳</span>
+        <span v-if="stores.length">총 {{ stores.length.toLocaleString('ko-KR') }}곳 · 실행 {{ runningCount.toLocaleString('ko-KR') }}곳 · 중지 {{ (stores.length - runningCount).toLocaleString('ko-KR') }}곳</span>
       </div>
       <div class="actions">
         <button type="button" :disabled="pending || loading || !stores.length || runningCount === stores.length" @click="setAllStatus(true)">전체 시작</button>
@@ -149,7 +149,7 @@ function setAllStatus(running) {
         </ul>
         <nav v-if="pages > 1" class="pager" aria-label="매장 목록 페이지">
           <button type="button" :disabled="page === 1" @click="page--">이전</button>
-          <span>{{ page }} / {{ pages }}</span>
+          <span>검색 {{ filtered.length.toLocaleString('ko-KR') }}곳 · {{ page }} / {{ pages }}</span>
           <button type="button" :disabled="page === pages" @click="page++">다음</button>
         </nav>
       </section>
