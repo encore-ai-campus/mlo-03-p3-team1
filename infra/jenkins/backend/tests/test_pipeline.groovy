@@ -137,7 +137,7 @@ result = simulate(job: 'inventory', labels: both, haproxy: 'none none', lotRollo
 assert result.failure == 'LOT revision mismatch' && result.steps == ['deploy', 'deploy']
 
 // 사용자·상품도 같은 방식으로 처리하고, 다른 서비스 라벨만 있으면 배포하지 않는다.
-[['user', '8002'], ['product', '8003']].each { job, port ->
+[['search', '8001'], ['user', '8002'], ['product', '8003']].each { job, port ->
     def labels = "#1|${job} 🔵 blue 🟢 green\n".toString()
     result = simulate(job: job, labels: labels, haproxy: 'none none')
     assert result.failure == null

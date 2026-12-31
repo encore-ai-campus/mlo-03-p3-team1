@@ -26,6 +26,8 @@
 def SERVICES = [
     backend  : [label: 'backend', root: 'omni_backend', port: '8000', module: 'app.main:app',
                 haproxy: 'fastapi-server', blue: 'Fastapi-01', green: 'Fastapi-02', autoStandby: false],
+    search   : [label: 'search', root: 'omni_search', port: '8001', module: 'services.search.main:app',
+                haproxy: 'search-server', blue: 'Search-Primary', green: 'Search-Backup', autoStandby: true],
     user     : [label: 'user', root: 'omni_user', port: '8002', module: 'services.user.main:app',
                 haproxy: 'user-server', blue: 'User-01', green: 'User-02', autoStandby: true],
     product  : [label: 'product', root: 'omni_product', port: '8003', module: 'services.product.main:app',
