@@ -1,0 +1,32 @@
+{
+  "name": "event_shop_order_source",
+  "config": {
+    "connector.class": "io.debezium.connector.mariadb.MariaDbConnector",
+    "tasks.max": "1",
+    "database.hostname": "<mariadb_host>",
+    "database.port": "3306",
+    "database.user": "<cdc_user>",
+    "database.password": "<cdc_password>",
+    "database.server.id": "<unique_server_id_order_event>",
+    "topic.prefix": "order_event",
+    "database.include.list": "umni",
+    "table.include.list": "umni.shop_outbox",
+    "snapshot.mode": "initial",
+    "snapshot.locking.mode": "none",
+    "include.schema.changes": "false",
+    "tombstones.on.delete": "false",
+    "schema.history.internal.kafka.bootstrap.servers": "192.168.0.131:9092",
+    "schema.history.internal.kafka.topic": "schema-history.order_event",
+    "schema.history.internal.store.only.captured.tables.ddl": "true",
+    "heartbeat.interval.ms": "60000",
+    "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+    "value.converter": "org.apache.kafka.connect.storage.StringConverter",
+    "transforms": "outbox",
+    "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
+    "transforms.outbox.route.topic.replacement": "event_shop_${routedByValue}",
+    "transforms.outbox.predicate": "isOutbox",
+    "predicates": "isOutbox",
+    "predicates.isOutbox.type": "org.apache.kafka.connect.transforms.predicates.TopicNameMatches",
+    "predicates.isOutbox.pattern": "order_event\\.umni\\.shop_outbox"
+  }
+}

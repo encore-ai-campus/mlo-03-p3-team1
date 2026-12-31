@@ -1,0 +1,50 @@
+# 주문 이벤트 Kafka 구성
+
+주문이 접수되면 `ORDER_PLACED` 이벤트를 Kafka로 보낸다. 이 폴더의 JSON은 예시이며, 운영에는 승인을 받은 뒤 등록한다. **아직 운영에 등록하지 않았다.**
+
+```text
+주문 저장 + shop_outbox 저장 (한 트랜잭션) → event_shop_order_source → event_shop_order
+```
+
+- **소비자:** 아직 없다. 물류 소비자가 이 이벤트로 출고 작업을 만드는 것은 2단계에서 진행한다. 토픽의 메시지는 7일 뒤 사라지고 원본은 `shop_outbox`에 남는다.
+- **`event_logistics_shipment`와의 차이:** 그 토픽의 `ORDER_CREATED`는 출고 작업이 만들어졌다는 이벤트다. 이 토픽은 고객의 주문이 접수됐다는 이벤트이며 출고 작업 스위치와 관계없이 발행된다.
+- **Outbox를 따로 둔 이유:** 출고용 커넥터는 `logistics_outbox`의 모든 행을 `event_logistics_*`로 보낸다. 주문은 `shop` 영역이라 테이블과 커넥터를 나눴다.
+- **개인정보:** 이름·주소·연락처는 넣지 않는다. `user_id`는 들어 있고 회원이 탈퇴해도 남는다.
+
+본문은 [설계 문서](../../../docs/superpowers/specs/2026-12-31-order-event-outbox-design.md#4-이벤트)를 참고한다.
+
+## 등록 순서
+
+각 단계는 승인을 받고 진행한다. REST 접속과 자격 증명 참조는 [운영 문서](../README.md#ssh-점검과-자격-증명)를 따른다.
+
+1. 운영 DB에 `backend/sql/modules/shop_outbox.sql`을 적용한다. **백엔드를 먼저 배포하면 모든 주문이 실패한다.**
+2. 토픽을 만들고 `--describe`로 확인한다. 자동 생성이 꺼진 브로커에서는 내부 토픽도 직접 만든다.
+
+   | 토픽 | 파티션 | 복제 | 보관 |
+   | --- | --- | --- | --- |
+   | `event_shop_order` | 3 | 1 | 7일 (`retention.ms=604800000`) |
+   | `__debezium-heartbeat.order_event` | 1 | 1 | 브로커 기본값 |
+
+3. 모든 커넥터의 상태를 백업하고, `<unique_server_id_order_event>`에 MariaDB와 다른 Source가 쓰지 않는 번호를 넣는다. 출고 이벤트 Source는 `184055`를 쓴다.
+4. `PUT /connector-plugins/<클래스>/config/validate`로 검사한 뒤 등록한다. 새 커넥터와 기존 커넥터가 모두 `RUNNING`인지 확인한다.
+5. 주문(8004)과 통합 앱(8000)을 배포한다.
+6. 시험 주문을 하고 `shop_outbox`의 `payload`와 토픽의 메시지가 같은지 비교한다. 배포 완료 시각(UTC)을 넣은 아래 조회는 0건이어야 한다.
+
+```sql
+SELECT o.order_id FROM orders o
+LEFT JOIN shop_outbox e
+  ON e.aggregatetype='order' AND e.aggregateid=CAST(o.order_id AS CHAR) AND e.type='ORDER_PLACED'
+WHERE o.created_at >= :deployed_at AND e.id IS NULL;
+```
+
+## 문제가 생겼을 때
+
+| 상황 | 동작과 조치 |
+| --- | --- |
+| Kafka나 Connect가 멈춤 | 주문은 정상 처리되고 이벤트는 테이블에 쌓인다. 복구하면 이어서 발행한다 |
+| binlog 보관 기간(10일)보다 오래 멈춤 | 이어서 읽지 못한다. 스냅샷으로 다시 보내며 같은 이벤트가 다시 올 수 있다 |
+| 같은 이벤트가 다시 옴 | 재시작할 때 생길 수 있다. 소비자는 `event_id`로 중복을 거른다 |
+| 이벤트 저장이 실패함 | 주문 전체가 취소된다. 테이블이 있는지 먼저 확인한다 |
+| Outbox의 오래된 행을 지움 | 새 메시지는 만들어지지 않는다. 탈퇴 회원의 주문 기록으로도 쓰므로 지우기 전에 보관 정책을 확인한다 |
+
+되돌릴 때는 백엔드를 이전 버전으로 배포한다. 커넥터만 멈추거나 삭제해도 주문에는 영향이 없다. 테이블과 토픽은 바로 삭제하지 않는다.
