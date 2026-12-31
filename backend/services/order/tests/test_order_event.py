@@ -155,3 +155,51 @@ def test_event_has_no_address(order_db, place):
     place(**DIRECT)
     [row] = outbox(order_db)
     assert not any(value in row["payload"] for value in ("홍길동", "12345", "서울"))
+
+
+@pytest.fixture
+def shipment_on(order_db, place, monkeypatch):
+    """운영처럼 출고 작업 스위치를 켠 상태. 출고 작업은 실제 코드로 만든다."""
+    with order_db.begin() as c:
+        for sql in (
+            """CREATE TABLE shipments (shipment_id INTEGER PRIMARY KEY, order_id UNIQUE, warehouse_id, status,
+                   status_changed_at, item_count, total_quantity, promised_ship_at, claimed_by, claimed_until, created_at)""",
+            "CREATE TABLE shipment_items (shipment_id, line_no, product_id, lot_id, quantity)",
+            """CREATE TABLE logistics_outbox (id PRIMARY KEY, aggregatetype, aggregateid, type, payload, created_at,
+                   UNIQUE (aggregateid, type))""",
+            "CREATE TABLE logistics_settings (setting_key PRIMARY KEY, setting_value, updated_at, updated_by)",
+            "CREATE TABLE stock_movements (movement_id INTEGER PRIMARY KEY, warehouse_id, product_id, quantity, reason, order_id)",
+            "CREATE TABLE stock_lot_movements (movement_id, product_id, lot_id, quantity)",
+        ):
+            c.execute(text(sql))
+    monkeypatch.setattr(settings, "flow_enabled", lambda connection: True)
+    monkeypatch.delenv("ORDER_LOT_TRACKING_ENABLED", raising=False)
+
+
+SAVED = ("orders", "order_items", "order_payments", "shipments", "shipment_items", "logistics_outbox", "shop_outbox")
+
+
+def test_order_with_shipment_records_one_event_in_each_outbox(order_db, place, shipment_on):
+    place(**DIRECT)
+    assert {table: count(order_db, table) for table in SAVED} == dict.fromkeys(SAVED, 1)
+    with order_db.connect() as c:
+        created = json.loads(c.execute(text("SELECT payload FROM logistics_outbox")).scalar())
+    placed = json.loads(outbox(order_db)[0]["payload"])
+    assert (created["event_type"], placed["event_type"]) == ("ORDER_CREATED", "ORDER_PLACED")
+    assert (created["order_id"], created["warehouse_id"]) == (placed["order_id"], placed["warehouse_id"])
+
+
+@pytest.mark.parametrize("broken", ["shop_outbox", "logistics_outbox"])
+def test_either_outbox_failure_cancels_order_and_shipment(order_db, place, shipment_on, broken):
+    with order_db.begin() as c:
+        c.execute(text(f"DROP TABLE {broken}"))
+    with pytest.raises(OperationalError):
+        place(**DIRECT)
+    assert all(count(order_db, table) == 0 for table in SAVED if table != broken)
+
+
+def test_lot_mismatch_cancels_order_and_both_events(order_db, place, shipment_on, monkeypatch):
+    monkeypatch.setenv("ORDER_LOT_TRACKING_ENABLED", "true")  # LOT 추적을 켰는데 배정 이력이 없는 주문
+    with pytest.raises(ConflictException):
+        place(**DIRECT)
+    assert all(count(order_db, table) == 0 for table in SAVED)
