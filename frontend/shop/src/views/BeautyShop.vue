@@ -1,6 +1,9 @@
 <script setup>
 import BuyChoice from '../components/BuyChoice.vue'
 import CategoryTrail from '../components/CategoryTrail.vue'
+import ShopCategoryMenu from '../components/ShopCategoryMenu.vue'
+import ShopFooter from '../components/ShopFooter.vue'
+import ProductPagination from '../components/ProductPagination.vue'
 import RelatedProducts from '../components/RelatedProducts.vue'
 import ProductReviews from '../components/ProductReviews.vue'
 import ProductQuestions from '../components/ProductQuestions.vue'
@@ -158,7 +161,6 @@ watch(storesReady, ready => {
   }
 }, {immediate:true})
 if (!storesReady.value) loadStores().catch(() => toast('매장 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'))
-const menuOpen=ref(false)
 const topVisible=ref(false)
 const purchaseScrolling = ref(false)
 let purchaseScrollTimer
@@ -266,6 +268,39 @@ function hasTool(p){
 }
 const slide = ref(0),
   hero = computed(() => campaigns[slide.value])
+const showHomeBanner = computed(() => !panel.value && view.value === 'home')
+const desktopCategories = ref(false)
+const homeCategoryRail = computed(() => showHomeBanner.value && desktopCategories.value)
+const menuOpen = ref(null)
+const categoryMenuVisible = computed(() => menuOpen.value ?? homeCategoryRail.value)
+const categoryToggle = ref(null)
+const categoryDock = ref(null)
+let categoryLayout
+function syncCategoryLayout(event) {
+  desktopCategories.value = event.matches
+  menuOpen.value = null
+}
+onMounted(() => {
+  categoryLayout = window.matchMedia('(min-width: 1024px)')
+  syncCategoryLayout(categoryLayout)
+  categoryLayout.addEventListener('change', syncCategoryLayout)
+})
+onUnmounted(() => categoryLayout?.removeEventListener('change', syncCategoryLayout))
+
+function closeCategoryMenu() {
+  if (!categoryMenuVisible.value) return
+  menuOpen.value = false
+  categoryToggle.value?.focus()
+}
+async function focusFirstCategory() {
+  menuOpen.value = true
+  await nextTick()
+  categoryDock.value?.querySelector('.categoryName')?.focus()
+}
+function browseCategory(name, index, child) {
+  menuOpen.value = false
+  browse(name, index, child)
+}
 const recentKey=computed(()=>user.value?'omni:recent:member:'+user.value.user_id:'omni:products:recent')
 const recent=ref([])
 function readRecent(){
@@ -341,7 +376,11 @@ function comparePopularity(a, b) {
   return (b.source_review_count ?? 0) - (a.source_review_count ?? 0) || a.id - b.id
 }
 const limit=ref(40)
-watch([view,term,group,sub,sort,()=>route.fullPath],()=>limit.value=40)
+watch(() => route.fullPath, () => { limit.value = 40 })
+const productPageSize = 20
+const listPage = ref(1)
+const listHeading = ref(null)
+watch([() => route.fullPath, sort, selectedBrands, tool], () => { listPage.value = 1 })
 const searchSort = {'인기순':'source_reviews','낮은 가격순':'low','높은 가격순':'high','할인율순':'sale','신상품순':'new'}
 const searchFocused = ref(false)
 const {results: searchSuggestions, pending: suggestionsPending, failed: suggestionsFailed} =
@@ -349,7 +388,7 @@ const {results: searchSuggestions, pending: suggestionsPending, failed: suggesti
     query.value.trim() !== term.value.trim() ? {q: query.value.trim(), sort: 'source_reviews', page_size: 5} : null,
   250, items => items.map(item => ({id: item.id, brand: item.brand, name: item.name})))
 const {results: productResults, total: productTotal, pending: productPending, failed: productFailed,
-  hasMore: moreProducts, loadMore: loadMoreProducts, retry: retryProducts} =
+  currentPage: searchPage, goToPage: goToSearchPage, retry: retryProducts} =
   useSearch('search/storefront/products', () => term.value.trim() ? {
     q: term.value.trim(), sort: searchSort[sort.value] || 'rank',
     ...(group.value >= 0 ? { category_id: categories[group.value].id } : {}),
@@ -358,7 +397,7 @@ const {results: productResults, total: productTotal, pending: productPending, fa
     trackBehavior('SEARCH_PERFORMED', { search_request_id: crypto.randomUUID(),
       entry_source: 'search', query_length: Math.min(150, params.q.length), result_count: total, page,
       search_action: action, ...(params.category_id ? { category_id: params.category_id } : {}) })
-  }, {source_reviews:'rank'})
+  }, {source_reviews:'rank'}, {pageSize: productPageSize})
 const bannerProducts = computed(() => selectBannerProducts(products, activeBanner.value?.id, stocks.value))
 const filtered = computed(() => (activeBanner.value && !panel.value ? bannerProducts.value : term.value.trim() ? productResults.value : products).filter(
     (p) =>
@@ -378,6 +417,29 @@ const listing=computed(()=>{
   if (sort.value === '할인율순') list.sort((a, b) => b.sale - a.sale)
   return list
 })
+const listCount = computed(() => term.value.trim() ? productTotal.value : listing.value.length)
+const pageCount = computed(() => Math.ceil(listCount.value / productPageSize))
+const currentListPage = computed(() => term.value.trim() ? searchPage.value : listPage.value)
+const displayedProducts = computed(() => {
+  if (view.value === 'home') return picks.value
+  if (term.value.trim()) return listing.value
+  const start = (listPage.value - 1) * productPageSize
+  return listing.value.slice(start, start + productPageSize)
+})
+watch([pageCount, productPending], ([count, pending]) => {
+  if (term.value.trim()) {
+    if (!pending && !productFailed.value && count && searchPage.value > count) goToSearchPage(count)
+  } else {
+    listPage.value = Math.min(listPage.value, count || 1)
+  }
+})
+function selectListPage(page) {
+  if (page === currentListPage.value || productPending.value) return
+  if (term.value.trim()) goToSearchPage(page)
+  else listPage.value = page
+  listHeading.value?.focus({ preventScroll: true })
+  listHeading.value?.scrollIntoView({ block: 'start' })
+}
 const basket = computed(() => products.filter((p) => quantities.value[p.id]))
 const count = computed(() => Object.values(cart.value).reduce((a, b) => a + b, 0))
 const total = computed(() => basket.value.reduce((n, p) => n + p.price * quantities.value[p.id], 0))
@@ -581,7 +643,7 @@ watch(()=>route.fullPath,async()=>{
     router.replace({path:'/',query:pausedMenus.has(params.list)?{list:'전체 상품'}:{}})
     return
   }
-  menuOpen.value=false
+  menuOpen.value = null
   tool.value=''
   selectedBrands.value=[]
   expandedBrands.value=false
@@ -838,8 +900,8 @@ watch(stockView,view=>{
 <template>
   <span class="cartAnnouncement" role="status">{{productFeedback?.text}}</span>
   <div class="shop">
-    <header @mouseleave="menuOpen=false" @keydown.esc="menuOpen=false" @focusout="e=>{if(!e.currentTarget.contains(e.relatedTarget))menuOpen=false}">
-      <div class="wrap acNav" @mouseenter="menuOpen=false">
+    <header @focusout="e => { if (!homeCategoryRail && !e.currentTarget.contains(e.relatedTarget)) menuOpen = false }">
+      <div class="wrap acNav">
         <button v-if="!user" @click="go('회원가입')">회원가입</button>
         <button v-if="!user" @click="go('로그인')">로그인</button>
         <button v-else :disabled="busy" @click="action('logout',{},'home')">로그아웃</button>
@@ -854,7 +916,7 @@ watch(stockView,view=>{
           </div>
         </div>
       </div>
-      <div class="wrap top" @mouseenter="menuOpen=false">
+      <div class="wrap top">
         <button class="wordmark" aria-label="엄니도영 홈" @click="browse()">
           <svg viewBox="0 0 44 44" width="40" height="40" aria-hidden="true">
             <path fill="#008566" fill-rule="evenodd" d="M30 4C16-2 2 12 2 28c0 10 7 15 15 15 12 0 22-13 22-26l-7 3C30 31 23 38 17 37 6 35 15 6 27 9Z"/>
@@ -899,11 +961,14 @@ watch(stockView,view=>{
           </button>
         </div>
       </div>
-      <nav class="wrap" @mouseover="e=>{if(!e.target.closest('.all'))menuOpen=false}" @focusin="e=>{if(!e.target.closest('.all'))menuOpen=false}">
-        <button class="all" :class="{active:menuOpen}" :aria-expanded="menuOpen" @click="menuOpen=!menuOpen">
+      <nav class="wrap">
+        <button ref="categoryToggle" type="button" class="all" :class="{active:categoryMenuVisible}"
+          :aria-expanded="categoryMenuVisible" aria-controls="shop-categories"
+          @click="menuOpen = !categoryMenuVisible" @keydown.down.prevent="focusFirstCategory"
+          @keydown.esc="closeCategoryMenu">
           <Icon name="menu" />카테고리
         </button>
-        <button @mouseenter="menuOpen=false" @focus="menuOpen=false" :class="{active:!panel && view==='home'}" @click="browse()">홈</button>
+        <button :class="{active:showHomeBanner}" @click="browse()">홈</button>
         <button
           v-for="name in listMenus"
           :class="{ active: view === name }"
@@ -917,51 +982,45 @@ watch(stockView,view=>{
         <button class="recent" @click="show('최근 본 상품')">최근 본 상품 <Icon name="next"/></button>
 
       </nav>
-      <div v-if="menuOpen" class="wrap mega siteMega" @click="menuOpen=false">
-        <section v-for="(c, i) in categories" :key="c.name">
-          <button @click="browse(c.name, i)">{{ c.name }} <Icon name="next" /></button>
-          <button v-for="child in c.subs" :key="child" @click="browse(c.name, i, child)">
-            {{ child }}
-          </button>
-        </section>
+      <div v-show="categoryMenuVisible" id="shop-categories" ref="categoryDock" class="wrap categoryDock"
+        @keydown.esc="closeCategoryMenu">
+        <ShopCategoryMenu v-if="categoryMenuVisible" :rail="homeCategoryRail" @browse="browseCategory" />
       </div>
     </header>
-    <div class="wrap body">
-<template v-if="!panel">
-      <template v-if="view === 'home'">
-        <div class="playground">
-          <div class="carousel"><Transition :name="backwards?'back':'forward'">
-          <a class="hero" :key="slide" :class="hero[0]" :href="'/?banner='+encodeURIComponent(hero[5])"
-            :aria-label="hero[3]+' 기획전 보러가기'" @click.prevent="openBanner(hero[5])">
+    <div v-if="showHomeBanner" class="carousel">
+      <Transition :name="backwards?'back':'forward'">
+        <a class="hero" :key="slide" :class="hero[0]" :href="'/?banner='+encodeURIComponent(hero[5])"
+          :aria-label="hero[3]+' 기획전 보러가기'" @click.prevent="openBanner(hero[5])">
+          <div class="wrap heroContent">
             <div class="heroText">
               <div class="kicker">{{ hero[1] }}</div>
-              <h1>
-                <i>{{ hero[2] }}</i
-                ><br />{{ hero[3] }}
-              </h1>
+              <h1>{{ hero[2] }}<br />{{ hero[3] }}</h1>
               <p>{{ hero[4] }}</p>
               <span class="heroAction">지금 보러가기 <Icon name="arrow" /></span>
             </div>
-            </a></Transition>
-            <div class="pager">
-              <button :aria-label="paused?'자동 재생':'일시정지'" @click="paused=!paused">{{paused?'▶':'Ⅱ'}}</button>
-              <button aria-label="이전 기획전" @click="moveSlide(-1)">
-                <Icon name="prev" />
-              </button>
-              <span>0{{ slide + 1 }}</span
-              ><em>/</em>0{{campaigns.length}}
-              <button aria-label="다음 기획전" @click="moveSlide(1)">
-                <Icon name="next" />
-              </button>
-            </div>
           </div>
+        </a>
+      </Transition>
+      <div class="wrap heroControls">
+        <div class="pager">
+          <button :aria-label="paused?'자동 재생':'일시정지'" @click="paused=!paused">{{paused?'▶':'Ⅱ'}}</button>
+          <button aria-label="이전 기획전" @click="moveSlide(-1)">
+            <Icon name="prev" />
+          </button>
+          <span>0{{ slide + 1 }}</span><em>/</em>0{{campaigns.length}}
+          <button aria-label="다음 기획전" @click="moveSlide(1)">
+            <Icon name="next" />
+          </button>
         </div>
-      </template>
-      <div v-else class="crumb"><button @click="browse()">홈</button> / <CategoryTrail v-if="group>=0" :group="group" :sub="sub" @browse="browse" /><template v-else>{{ view }}</template></div>
+      </div>
+    </div>
+    <div class="wrap body">
+<template v-if="!panel">
+      <div v-if="view !== 'home'" class="crumb"><button @click="browse()">홈</button> / <CategoryTrail v-if="group>=0" :group="group" :sub="sub" @browse="browse" /><template v-else>{{ view }}</template></div>
       <div class="title">
         <h2 v-if="view === 'home'" class="hotTitle">지금 인기 있는 상품</h2>
-        <h2 v-else>
-          {{ sub||view }}<small v-if="view !== 'home'">{{ (term ? productTotal : listing.length).toLocaleString('ko-KR') }}</small>
+        <h2 v-else ref="listHeading" class="productListHeading" tabindex="-1">
+          {{ sub||view }}<small>{{ listCount.toLocaleString('ko-KR') }}</small>
         </h2>
         <div class="moods" v-if="view === 'home'">
           <button
@@ -985,7 +1044,7 @@ watch(stockView,view=>{
         </select>
       </div>
       <div v-if="chosenSub" class="categoryGrid">
-        <button v-for="v in ['',...tools]" :key="v" :aria-pressed="tool===v" @click="tool=v;selectedBrands=[];limit=40">{{v||'전체'}}</button>
+        <button v-for="v in ['',...tools]" :key="v" :aria-pressed="tool===v" @click="tool=v;selectedBrands=[]">{{v||'전체'}}</button>
       </div>
       <div v-else-if="group >= 0" class="categoryGrid">
         <button
@@ -1001,21 +1060,21 @@ watch(stockView,view=>{
         <div class="brandHeading"><b>브랜드</b><span>총 {{availableBrands.length}}개</span></div>
         <div class="brandChoices" :class="{expanded:expandedBrands}">
           <label v-for="brand in availableBrands" :key="brand">
-            <input type="checkbox" :value="brand" v-model="selectedBrands" @change="limit=40">
+            <input type="checkbox" :value="brand" v-model="selectedBrands">
             <span :title="brand">{{brand}}</span>
           </label>
         </div>
         <div class="brandActions">
           <button v-if="availableBrands.length>6" @click="expandedBrands=!expandedBrands" :aria-expanded="expandedBrands">{{expandedBrands?'접기':'더보기'}} ⌄</button>
-          <button v-if="selectedBrands.length" @click="selectedBrands=[];limit=40">선택 초기화</button>
+          <button v-if="selectedBrands.length" @click="selectedBrands=[]">선택 초기화</button>
         </div>
       </section>
-      <div class="grid">
-        <article v-for="(p, i) in view === 'home' ? picks : term ? listing : listing.slice(0,limit)" :key="p.id">
+      <div class="grid" :aria-busy="productPending || undefined">
+        <article v-for="(p, i) in displayedProducts" :key="p.id">
           <button class="card" @click="show('상품 상세', p)">
             <div class="photo">
               <div class="pack" :style="p.photo"></div>
-              <b v-if="view === 'home' || view === '랭킹'">{{ String(i + 1).padStart(2, '0') }}</b>
+              <b v-if="view === 'home' || view === '랭킹'">{{ String((currentListPage - 1) * productPageSize + i + 1).padStart(2, '0') }}</b>
             </div>
             <div class="cartFeedbackArea">
             <strong>{{ p.brand }}</strong>
@@ -1041,14 +1100,14 @@ watch(stockView,view=>{
           </button><BuyChoice :sold-out="!stockLimit(p)" @cart="add(p,1,true)" @buy="buy(p)" /></div>
         </article>
       </div>
-      <button v-if="term && moreProducts && !productPending && !productFailed" class="acBtn more" @click="loadMoreProducts">상품 더 보기 · {{listing.length}} / {{productTotal}}</button>
-      <button v-else-if="!term && view!=='home' && limit<listing.length" class="acBtn more" @click="limit+=40">상품 더 보기 · {{limit}} / {{listing.length}}</button>
       <p v-if="productPending" role="status">상품을 검색하고 있어요.</p>
       <p v-else-if="productFailed" role="alert">상품 검색에 실패했어요. <button class="acBtn" @click="retryProducts">다시 시도</button></p>
-      <div class="empty" v-else-if="!listing.length">
+      <div class="empty" v-else-if="!displayedProducts.length">
         {{ view === '찜한 상품' ? '아직 찜한 상품이 없어요.' : '조건에 맞는 상품이 없어요.'
         }}<button class="primary" @click="browse('전체 상품')">전체 상품 보기</button>
       </div>
+      <ProductPagination v-if="view !== 'home' && pageCount > 0"
+        :page="currentListPage" :page-count="pageCount" :busy="productPending" @select="selectListPage" />
 </template>
 <section v-else class="sheet wide" :class="{productPage:panel==='상품 상세'}">
 <div class="crumb"><button @click="browse()">홈</button> / <CategoryTrail v-if="panel==='상품 상세'" :group="current.group" :sub="current.sub" @browse="browse" /><template v-else>{{panel}}</template></div>
@@ -1410,8 +1469,9 @@ watch(stockView,view=>{
         <p v-if="notice" role="status">{{ notice }}</p>
 </section>
       <button class="toTop" v-if="topVisible" @click="toTop" aria-label="맨 위로">▲ TOP</button>
-      <footer>엄니도영</footer>
+      <footer v-if="!showHomeBanner">엄니도영</footer>
     </div>
+    <ShopFooter v-if="showHomeBanner" />
 <div v-if="notice && !panel" role="status">{{notice}}</div>
   </div>
 </template>

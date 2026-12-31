@@ -34,8 +34,8 @@ function makeMarkerIcon(kind) {
     html: isUser
       ? '<span class="storeMapUserPin"><span class="storeMapPin storeMapPin--user"></span><span class="storeMapUserLabel">내 위치</span></span>'
       : '<span class="storeMapPin storeMapPin--store"></span>',
-    iconSize: isUser ? [90, 54] : [26, 34],
-    iconAnchor: isUser ? [45, 34] : [13, 32],
+    iconSize: isUser ? [90, 54] : [24, 29],
+    iconAnchor: isUser ? [45, 34] : [12, 29],
     popupAnchor: isUser ? [0, -36] : [0, -29],
   })
 }
@@ -43,8 +43,14 @@ function makeMarkerIcon(kind) {
 function focusMarker() {
   const marker = props.focusTarget === 'user' ? userMarker : storeMarker
   if (!map || !marker) return
-  map.setView(marker.getLatLng(), Math.max(map.getZoom(), 16), {animate: true})
+  map.invalidateSize({ pan: false })
+  map.setView(marker.getLatLng(), Math.max(map.getZoom(), 16), { animate: false })
+  // 위치 확인으로 연 팝업은 선택한 핀의 중심을 움직이지 않는다.
+  const popup = marker.getPopup()
+  const autoPan = popup.options.autoPan
+  popup.options.autoPan = false
   marker.openPopup()
+  popup.options.autoPan = autoPan
 }
 
 function updateMarkers() {
@@ -70,9 +76,9 @@ function updateMarkers() {
   }
 
   if (bounds.length > 1) {
-    map.fitBounds(bounds, { padding: [48, 48], maxZoom: 15 })
+    map.fitBounds(bounds, { padding: [48, 48], maxZoom: 15, animate: false })
   } else if (bounds.length === 1) {
-    map.setView(bounds[0], 16)
+    map.setView(bounds[0], 16, { animate: false })
   }
 }
 
@@ -89,9 +95,12 @@ onMounted(async () => {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map)
-  updateMarkers()
-  if (props.focusRequest) focusMarker()
-  requestAnimationFrame(() => map?.invalidateSize())
+  requestAnimationFrame(() => {
+    if (!map) return
+    map.invalidateSize({ pan: false })
+    updateMarkers()
+    if (props.focusRequest) focusMarker()
+  })
 })
 
 watch(() => [props.store, props.userLocation], updateMarkers, { deep: true })
