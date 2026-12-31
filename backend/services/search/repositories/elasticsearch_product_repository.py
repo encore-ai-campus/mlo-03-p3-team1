@@ -4,9 +4,10 @@ import re
 from decimal import Decimal, ROUND_HALF_UP
 
 from common.core.exceptions import AppException, InvalidRequestException
+from common.search import split_keywords
 
 from ..elasticsearch import es_request
-from ..product_search import search_query
+from ..product_search import fuzzy_search_query, search_query
 
 
 class SearchUnavailable(AppException):
@@ -28,6 +29,25 @@ SORTS = {
     "id": [{"product_id": "asc"}],
 }
 
+def name_priority_sort(query):
+    return {"_script": {
+        "type": "number",
+        "order": "asc",
+        "script": {
+            "lang": "painless",
+            "source": """
+                String name = doc['search_name'].value;
+                String brand = doc['brand_name'].value.replace(" ", "");
+                name = name.substring(brand.length());
+                for (String term : params.terms) {
+                    if (!name.contains(term)) return 1;
+                }
+                return 0;
+            """,
+            "params": {"terms": split_keywords(query)},
+        },
+    }}
+
 
 def query_body(query, include_categories, pagination, sort, category_id, brand):
     if pagination.offset + pagination.page_size > 10000:
@@ -37,12 +57,31 @@ def query_body(query, include_categories, pagination, sort, category_id, brand):
     body.update({"from": pagination.offset, "size": pagination.page_size,
                  "track_total_hits": True, "timeout": "5s", "_source": SOURCE_FIELDS,
                  "sort": SORTS[sort]})
+    if sort == "rank":
+        body["sort"] = [name_priority_sort(query), *SORTS["rank"]]
     filters = body.get("query", {}).get("bool", {}).get("filter")
     if filters is not None:
         if category_id is not None:
             filters.append({"term": {"category_ids": category_id}})
         if brand is not None:
             filters.append({"term": {"brand_name": brand.lower()}})
+    return body
+
+
+def fuzzy_query_body(query, include_categories, pagination, sort, category_id, brand):
+    fuzzy = fuzzy_search_query(query, include_categories)
+    if fuzzy is None:
+        return None
+    body = query_body(query, include_categories, pagination, sort, category_id, brand)
+    filters = []
+    if category_id is not None:
+        filters.append({"term": {"category_ids": category_id}})
+    if brand is not None:
+        filters.append({"term": {"brand_name": brand.lower()}})
+    fuzzy["bool"]["filter"] = filters
+    body["query"] = fuzzy
+    if sort == "rank":
+        body["sort"] = [{"_score": "desc"}, *SORTS["rank"]]
     return body
 
 
@@ -82,12 +121,23 @@ def search_products(query, include_categories, pagination, sort, category_id, br
         index = os.getenv("ELASTICSEARCH_PRODUCT_INDEX", "")
         if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,254}", index):
             raise ValueError("Invalid product index")
-        response = es_request()("POST", f"/{index}/_search?allow_partial_search_results=false", body)
+        send = es_request()
+        path = f"/{index}/_search?allow_partial_search_results=false"
+        response = send("POST", path, body)
         if response.get("timed_out") is not False or response["_shards"]["failed"] != 0:
             raise ValueError("Partial search response")
         total = response["hits"]["total"]
         if total["relation"] != "eq" or type(total["value"]) is not int or total["value"] < 0:
             raise ValueError("Inexact total")
+        if total["value"] == 0:
+            fallback = fuzzy_query_body(query, include_categories, pagination, sort, category_id, brand)
+            if fallback is not None:
+                response = send("POST", path, fallback)
+                if response.get("timed_out") is not False or response["_shards"]["failed"] != 0:
+                    raise ValueError("Partial search response")
+                total = response["hits"]["total"]
+                if total["relation"] != "eq" or type(total["value"]) is not int or total["value"] < 0:
+                    raise ValueError("Inexact total")
         hits = response["hits"]["hits"]
         if len(hits) > pagination.page_size:
             raise ValueError("Oversized page")

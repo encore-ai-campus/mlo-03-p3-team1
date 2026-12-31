@@ -50,6 +50,20 @@ def test_product_search_includes_flags_and_categories_only_when_requested(client
     assert product_ids(client, "로션", sort="sale") == [3]
 
 
+def test_rank_prioritizes_product_name_before_display_rank_and_pagination(client, catalog_engine, monkeypatch):
+    monkeypatch.setenv("PRODUCT_SEARCH_BACKEND", "mariadb")
+    with catalog_engine.begin() as conn:
+        conn.execute(text("UPDATE product_category_links SET display_rank = 10 WHERE product_id = 1"))
+        conn.execute(text("INSERT INTO product_category_links VALUES (2, 103, 1)"))
+
+    route = "/api/v1/user/search/storefront/products"
+    first = client.get(route, params={"q": "크림", "page_size": 1}).json()["data"]
+    second = client.get(route, params={"q": "크림", "page_size": 1, "page": 2}).json()["data"]
+    assert first["total"] == second["total"] == 2
+    assert [first["items"][0]["id"], second["items"][0]["id"]] == [1, 2]
+    assert product_ids(client, "크림", sort="id") == [1, 2]
+
+
 def test_product_search_returns_current_product_info(client, catalog_engine):
     data = client.get("/api/v1/user/search/products", params={"q": "라운드랩"}).json()["data"]
     assert data["total"] == 1

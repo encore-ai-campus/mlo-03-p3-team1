@@ -12,11 +12,17 @@ main:has(.shop){max-width:none;padding:0}
 .shop .top{padding:26px 0 18px;gap:5%}
 .shop .wordmark{font:1000 46px/.95 Arial,sans-serif;letter-spacing:-.076em;position:relative;color:#101515;transform:scaleX(1.07);transform-origin:left}
 .shop .wordmark i{width:10px;height:10px;border-radius:100%;background:#00af83;align-self:flex-end;margin:0 0 5px -2px}
-.shop .search{border:2px solid #00a678;border-radius:32px;width:43%;max-width:510px;padding:0 19px 0 23px;min-height:49px;margin-left:4%}
+.shop .search{border:2px solid #00a678;border-radius:32px;width:43%;max-width:510px;padding:0 19px 0 23px;min-height:49px;margin-left:4%;position:relative}
 .shop .search input{flex:1;outline:none;font-size:15px}
 .shop .search:focus-within{box-shadow:0 0 0 3px #d9f6ed}
 .shop .search input::placeholder{color:#868e90}
 .shop .search button{color:#008f6c}
+.shop .searchSuggestions{position:absolute;top:calc(100% + 7px);left:0;right:0;z-index:5;background:#fff;border:1px solid #dbe4e1;border-radius:12px;box-shadow:0 12px 26px #002d251c;max-height:320px;overflow:auto;padding:6px}
+.shop .searchSuggestions button{display:flex;width:100%;justify-content:space-between;align-items:flex-start;gap:12px;text-align:left;padding:9px 11px;border-radius:7px;color:#171a1d}
+.shop .searchSuggestions button:hover,.shop .searchSuggestions button:focus-visible{background:#edf8f3}
+.shop .searchSuggestions strong{font-size:14px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shop .searchSuggestions span{color:#68736e;font-size:12px;flex:none}
+.shop .searchSuggestions p{margin:4px 9px;padding:5px 0;font-size:13px;color:#68736e}
 .shop .tools{gap:24px}
 .shop .tools button{position:relative;white-space:nowrap}
 .shop .tools svg{width:26px;height:26px}
