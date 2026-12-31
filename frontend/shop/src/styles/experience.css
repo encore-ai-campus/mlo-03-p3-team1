@@ -31,9 +31,7 @@
 .shop .trail,.shop .trailLevel{display:inline-flex;gap:12px;align-items:center}
 .shop .trailLevel{position:relative}
 .shop .trailMenu{top:100%;left:0;max-height:45vh;overflow:auto}
-.shop .trailMenu button:hover,.shop .siteMega section button:not(:first-child):hover{color:#ff781f;font-weight:750}
-.shop .siteMega{top:100%;max-height:70vh;overflow:auto;z-index:10;margin:auto;border-radius:0 0 18px 18px}
-.shop .siteMega section button{display:block;text-align:left;padding:4px 0}
+.shop .trailMenu button:hover{color:#ff781f;font-weight:750}
 .shop .brandSelect{border-block:1px solid #e4e8e6;padding:14px 0;margin:18px 0 28px}
 .shop .brandChoices{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:38px;gap:6px;max-height:126px;overflow:auto;margin-top:10px}
 .shop .brandChoices.expanded{max-height:none}
@@ -54,7 +52,6 @@
 .shop .railName{line-height:1.45;height:2.9em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 @media(max-width:760px){
 .shop .areaTabs,.shop .brandChoices{grid-template-columns:repeat(2,minmax(0,1fr))}
-.shop .siteMega{grid-template-columns:repeat(2,1fr);gap:20px;padding:18px}
 .shop .pairBuy .quick svg{display:none}
 .shop .buyMenu{min-width:140px}
 .shop .trailMenu{left:auto;right:0;min-width:120px}
@@ -68,10 +65,7 @@
 .shop .orderTable td.orderDetails{display:block;width:100%;padding:8px}
 }
 
-.shop .siteMega{gap:14px 22px;padding:16px 22px;max-height:min(58vh,470px)}
-.shop .siteMega section button{margin:0;padding:3px 0;line-height:1.2}
-.shop .siteMega section button:first-child{margin-bottom:4px;font-size:15px}
-.shop .siteMega,.shop .trailMenu,.shop .buyMenu{border-radius:0}
+.shop .trailMenu,.shop .buyMenu{border-radius:0}
 .shop .buyMenu,.shop .trailMenu{padding:3px}
 .shop .buyMenu button,.shop .trailMenu button{padding:7px 10px}
 .shop .categoryGrid{margin-bottom:26px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;border-top:1px solid #d9dddb;border-left:1px solid #d9dddb}

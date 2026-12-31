@@ -165,3 +165,46 @@ test('구버전 검색이 인기순을 거부하면 첫 페이지와 더 보기�
   assert.deepEqual(requestedPages, [['source_reviews', 1], ['rank', 1], ['rank', 2]])
   assert.deepEqual(search.results.value, [1, 2])
 })
+
+test('번호로 이동한 검색 결과는 요청한 20개 페이지로 바뀌고 실패한 페이지를 다시 요청한다', async t => {
+  const requests = []
+  const criteria = ref({q:'선크림', sort:'source_reviews'})
+  t.mock.method(globalThis, 'fetch', async url => {
+    const params = new URL(url, 'https://shop.test').searchParams
+    const page = Number(params.get('page') ?? 1)
+    const sort = params.get('sort')
+    requests.push([params.get('q'), sort, page, params.get('page_size')])
+    if (sort === 'source_reviews') return new Response(null, {status:422})
+    if (page === 11 && requests.filter(request => request[2] === 11).length === 1) {
+      return new Response(null, {status:503})
+    }
+    return Response.json({data:{items:[page * 20 - 19], total:251}})
+  })
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const search = scope.run(() => useSearch('search/storefront/products', criteria,
+    0, undefined, undefined, {source_reviews:'rank'}, {pageSize:20}))
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+
+  await settle()
+  await search.goToPage(11)
+  assert.equal(search.currentPage.value, 11)
+  assert.equal(search.total.value, 251)
+  assert.equal(search.failed.value, true)
+  await search.retry()
+  assert.deepEqual(search.results.value, [201])
+  await search.goToPage(2)
+  assert.deepEqual(search.results.value, [21])
+  criteria.value = {q:'토너', sort:'rank'}
+  await settle()
+  assert.equal(search.currentPage.value, 1)
+  assert.deepEqual(search.results.value, [1])
+  assert.deepEqual(requests, [
+    ['선크림', 'source_reviews', 1, '20'],
+    ['선크림', 'rank', 1, '20'],
+    ['선크림', 'rank', 11, '20'],
+    ['선크림', 'rank', 11, '20'],
+    ['선크림', 'rank', 2, '20'],
+    ['토너', 'rank', 1, '20'],
+  ])
+})
