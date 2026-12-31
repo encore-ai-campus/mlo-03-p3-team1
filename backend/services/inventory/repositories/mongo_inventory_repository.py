@@ -97,3 +97,25 @@ def projected_warehouse(warehouse_id, status, threshold, query, limit, offset):
         return read_warehouse(_read_database(), warehouse_id, status, threshold, query, limit, offset)
     except (PyMongoError, ValueError):
         return None
+
+
+def projected_warehouse_totals():
+    if os.getenv("INVENTORY_READ_MODEL_ENABLED", "").strip().lower() not in {"true", "1"}:
+        return None
+    try:
+        database = _read_database()
+        minimum = datetime.now(timezone.utc) - MAX_HEARTBEAT_AGE
+        state = database[STATE_COLLECTION].find_one({
+            "_id": STATE_ID, "ready": True, "warehouse_projection": True,
+            "heartbeat_at": {"$gte": minimum},
+        })
+        if state is None:
+            return None
+        with database.client[WAREHOUSE_DATABASE][WAREHOUSE_COLLECTION].aggregate([
+            {"$match": {"generation": state["generation"], "deleted": {"$ne": True}}},
+            {"$unwind": "$locations"},
+            {"$group": {"_id": "$locations.warehouse_id", "stock": {"$sum": "$locations.quantity"}}},
+        ]) as totals:
+            return {row["_id"]: int(row["stock"]) for row in totals}
+    except (PyMongoError, ValueError):
+        return None

@@ -41,6 +41,13 @@ def simulate(Map input) {
     vars.timeout = { Map args, Closure body -> body() }
     vars.readFile = { arg -> arg instanceof Map ? input.labels : 'SWITCH_SCRIPT' }
     vars.sh = { arg ->
+        if (arg instanceof Map && arg.script.contains('git diff --name-only')) {
+            return input.lotRollout ? 'infra/shipment_worker/setup_shipment_lots.sh\n' : ''
+        }
+        if (arg instanceof String && arg.contains('wait_for_lot_revision.py')) {
+            if (input.staleLotRevision) { throw new IllegalStateException('LOT revision mismatch') }
+            return null
+        }
         if (host && host == input.lostAfterDeploy && trace.any { it.startsWith('deploy') }) { throw new IllegalStateException('SSH 접속 불가') }
         if (host && host == input.unreachable) { throw new IllegalStateException('SSH 접속 불가') }
         if (!(arg instanceof Map)) { return null }
@@ -58,6 +65,8 @@ def simulate(Map input) {
             def call = (commands[-1] =~ /--service '(\w+)' --backend '([\w-]+)' --port '(\d+)' --action '([\w-]+)'(?: --target '([\d.]+)')?/)[0]
             step([call[4], call[5]].findAll().join(' '), args)
             trace[-1] += " ${call[1]} ${call[2]} ${call[3]}"
+        } else if (server.configName == 'mlo-01-connector') {
+            step('install-lot', args)
         } else if (transfer.execCommand.contains('.deploy_result')) {
             checks << server.configName - 'mlo-01-fastapi-'
             if (input.unverified) { build.currentResult = args.failOnError ? 'FAILURE' : 'UNSTABLE' }
@@ -119,6 +128,13 @@ assert result.failure == null && result.steps == ['deploy']
 result = simulate(job: 'inventory', labels: both, haproxy: 'none none')
 assert result.failure == null
 assert result.trace == ["deploy blue omni_inventory/incoming/${release}", "deploy green omni_inventory/incoming/${release}"]*.toString()
+
+// LOT 전환 변경이 포함되면 양쪽 배포와 버전 확인 후에만 Connector 설치를 실행한다.
+result = simulate(job: 'inventory', labels: both, haproxy: 'none none', lotRollout: true)
+assert result.failure == null && result.steps == ['deploy', 'deploy', 'install-lot']
+assert result.commands[-1].contains("setup_shipment_lots.sh backend_release.tar.gz ${'a' * 40}")
+result = simulate(job: 'inventory', labels: both, haproxy: 'none none', lotRollout: true, staleLotRevision: true)
+assert result.failure == 'LOT revision mismatch' && result.steps == ['deploy', 'deploy']
 
 // 사용자·상품도 같은 방식으로 처리하고, 다른 서비스 라벨만 있으면 배포하지 않는다.
 [['user', '8002'], ['product', '8003']].each { job, port ->
