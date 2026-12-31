@@ -1,7 +1,7 @@
 # 배포 전후 확인 절차
 
 `main`에 머지한 PR을 Jenkins로 운영에 배포할 때 백엔드와 프론트엔드가 함께 따르는 절차입니다.
-라벨 조합과 핵심 규칙은 [AGENTS.md](../../AGENTS.md)의 `Deployment Rules`, 작업별 동작은 [백엔드](backend/README.md)와 [프론트엔드](frontend/README.md) 문서를 기준으로 합니다.
+처음이면 짧게 정리한 [배포 가이드](../../docs/deploy_guide.md)를 먼저 봅니다. 라벨 조합과 핵심 규칙은 [AGENTS.md](../../AGENTS.md)의 `Deployment Rules`, 작업별 동작은 [백엔드](backend/README.md)와 [프론트엔드](frontend/README.md) 문서를 기준으로 합니다.
 
 서버 버전과 비교한 미배포 PR은 [`mlo-01/deploy`](deploy/README.md)의 빌드 설명과 로그에서도 볼 수 있습니다. 백엔드는 이 작업이 배포하고, 프론트엔드는 `mlo-01/frontend`가 직접 배포합니다.
 
