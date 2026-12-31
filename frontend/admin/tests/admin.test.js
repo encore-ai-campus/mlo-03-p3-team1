@@ -706,3 +706,20 @@ test('시뮬레이션이 없는 거점에는 물류센터 운영관리 주소를
     assert.equal(warehouseUrl({ id: 'DC-01', type }), null, type)
   }
 })
+
+test('오프라인 매장 목록은 주소·규모·실행 상태를 함께 필터링하고 고객 수로 정렬한다', async () => {
+  const { filterAndSortStores, storeRegionOptions } = await import('../src/network/store_simulation_list.js')
+  const stores = [
+    { warehouse_id: 'ST-3', name: '을지로점', address: '서울특별시 중구 을지로 2', size: 'large', running: true, visitor_count: 12 },
+    { warehouse_id: 'ST-1', name: '강남점', address: ' 서울특별시 강남구 테헤란로 1', size: 'large', running: true, visitor_count: 16 },
+    { warehouse_id: 'ST-2', name: '수원점', address: '경기도 수원시 장안로 1', size: 'medium', running: false, visitor_count: 7 },
+    { warehouse_id: 'ST-4', name: '테스트점', address: null, size: 'small', running: false, visitor_count: 0 },
+  ]
+  const ids = rows => rows.map(row => row.warehouse_id)
+  assert.deepEqual(new Map(storeRegionOptions(stores)), new Map([['경기도', 1], ['서울특별시', 2], ['주소 미등록', 1]]))
+  assert.deepEqual(ids(filterAndSortStores(stores, { region: '서울특별시', size: 'large', state: 'running', sort: 'visitors-desc' })), ['ST-1', 'ST-3'])
+  assert.deepEqual(ids(filterAndSortStores(stores, { query: '서울 을지로', region: '서울특별시' })), ['ST-3'])
+  assert.deepEqual(ids(filterAndSortStores(stores, { state: 'stopped', sort: 'size-asc' })), ['ST-4', 'ST-2'])
+  assert.deepEqual(ids(filterAndSortStores(stores, { query: 'ST-2', region: '서울특별시' })), [])
+  assert.deepEqual(ids(stores), ['ST-3', 'ST-1', 'ST-2', 'ST-4'])
+})

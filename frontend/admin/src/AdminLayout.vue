@@ -54,6 +54,7 @@ async function leave() {
             {{ label }}
           </RouterLink>
           <a :href="warehouseUrl()" target="_blank" rel="noopener" title="새 탭에서 열립니다.">가상 물류센터 ↗</a>
+          <RouterLink :to="{ name: 'store-simulations' }">오프라인 매장</RouterLink>
         </nav>
         <span class="demo">시뮬레이션</span>
         <div v-if="admin" class="account">

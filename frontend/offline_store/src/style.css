@@ -457,6 +457,7 @@ p {
     max-height: calc(100dvh - 124px);
   }
 }
+#sceneSummary {position:absolute;top:calc(var(--edge) + 63px);left:var(--edge);margin:0;padding:8px 12px;font-size:13px;pointer-events:none}
 #simulation {
   position:absolute;
   top:calc(var(--edge)*.8 + 69px);

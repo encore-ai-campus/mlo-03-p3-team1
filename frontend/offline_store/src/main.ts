@@ -2,6 +2,7 @@ import { Shopping } from './shopping'
 import { operations } from './operations'
 import { createWorld } from './world'
 import { displays, nearestDisplay, type Display } from './layout'
+import { defaultStoreScene, loadStoreScene, sceneDimensions, storeSizes } from './store_scene'
 
 const id = (key: string) => document.getElementById(key)!
 const canvas = document.querySelector('canvas')!
@@ -10,9 +11,57 @@ const dialog = document.querySelector('dialog')!
 const loading = id('loading')
 
 async function start() {
-  const shop = new Shopping(displays)
-  const world = await createWorld(canvas,shop)
+  const storeCode = new URLSearchParams(location.search).get('warehouse_id')
+  let scene = defaultStoreScene
+  let unavailable = false
+  if (storeCode) {
+    try {
+      scene = await loadStoreScene(storeCode)
+    } catch {
+      unavailable = true
+      scene = { ...defaultStoreScene, running: false }
+    }
+    showScene()
+  }
+  const shop = new Shopping(displays, Math.random, storeCode ? scene.visitor_count : undefined)
+  const world = await createWorld(canvas, shop, [], storeSizes[scene.size].scale)
   const live=operations(shop,inspect)
+
+  function showScene() {
+    const summary = id('sceneSummary')
+    summary.textContent = storeSizes[scene.size].label + ' · ' + sceneDimensions(scene.size)
+      + ' · 가상 방문 고객 ' + scene.visitor_count + '명'
+      + (scene.running ? '' : ' · 시뮬레이션 중지')
+      + (unavailable ? ' · 기본 설정' : '')
+    summary.hidden = false
+  }
+
+  if (storeCode) {
+    const code = storeCode
+    let refreshing = false
+    async function refreshScene() {
+      if (document.hidden || refreshing) return
+      refreshing = true
+      try {
+        const next = await loadStoreScene(code)
+        if (next.size !== scene.size) {
+          location.reload()
+          return
+        }
+        if (next.visitor_count === scene.visitor_count && next.running === scene.running && !unavailable) return
+        unavailable = false
+        scene = next
+        shop.setCustomerCount(scene.visitor_count)
+        showScene()
+      } catch {
+        // Keep the last confirmed settings while a request fails.
+      } finally {
+        refreshing = false
+      }
+    }
+    window.setInterval(refreshScene, 10_000)
+    document.addEventListener('visibilitychange', refreshScene)
+  }
   const keys = new Set<string>()
   let selected: Display | undefined
   let near: Display | undefined
@@ -241,7 +290,7 @@ async function start() {
       }
     }
     id('interact').hidden = !near || !panel.hidden || dialog.open
-    world.render(t,live.tick(dialog.open ? 0 : dt))
+    world.render(t, live.tick(dialog.open || !scene.running ? 0 : dt))
     requestAnimationFrame(frame)
   }
   frame(last)

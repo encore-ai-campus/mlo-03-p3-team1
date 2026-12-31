@@ -17,6 +17,10 @@ const router = createRouter({
           component: () => import('../network/NetworkPage.vue'),
         },
         {
+          path: 'store-simulations', name: 'store-simulations',
+          component: () => import('../network/StoreSimulationsPage.vue'),
+        },
+        {
           // 주문 단계 수동 변경.
           path: 'orders', name: 'orders',
           component: () => import('../orders/OrdersPage.vue'),

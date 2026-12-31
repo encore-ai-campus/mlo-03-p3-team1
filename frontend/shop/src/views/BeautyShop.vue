@@ -1336,6 +1336,7 @@ watch(stockView,view=>{
             <h3 id="store-location-title">내 위치와 매장 위치</h3>
             <p v-if="userLocation" role="status">{{ resolvingLocationAddress ? '동 단위 위치를 확인하고 있어요.' : userLocationAddress || '동 단위 주소를 확인하지 못했어요.' }}<small v-if="userLocation.accuracy"> · GPS 오차 반경 약 {{ Math.round(userLocation.accuracy) }}m</small></p>
             <p v-if="inventoryStore">{{ inventoryStore.displayName }} · {{ inventoryStore.address }}</p>
+            <a v-if="inventoryStore" class="acBtn" :href="'/assets/offline_store.html?warehouse_id=' + encodeURIComponent(inventoryStore.code)">3D 매장 열기</a>
             <StoreLocationMap :store="inventoryStore" :user-location="userLocation" :user-location-address="userLocationAddress" :focus-request="mapFocusRequest" :focus-target="mapFocusTarget" />
           </section>
           <section v-if="byStore || stockItems.some(p => p.id === current.id)" class="nearbyStock" aria-labelledby="nearby-stores">

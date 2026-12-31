@@ -8,6 +8,7 @@ import { loadPosters, shadow } from './art'
 import { buildStore } from './store'
 import { depth, entrance, obstacles, viewingSpot, width, type Display } from './layout'
 import { move } from './motion'
+import type { Visitor } from './visitors'
 
 const modelUrls = import.meta.glob<string>('../.kit/models/*/*.glb', { eager: true, query: '?url', import: 'default' })
 
@@ -17,7 +18,7 @@ function modelUrl(category: string, id: string) {
   return url
 }
 
-function lights(scene: T.Scene, renderer: T.WebGLRenderer) {
+function lights(scene: T.Scene, renderer: T.WebGLRenderer, extent: number) {
   const pmrem = new T.PMREMGenerator(renderer)
   const room = new RoomEnvironment()
   scene.environment = pmrem.fromScene(room, 0.04).texture
@@ -28,7 +29,7 @@ function lights(scene: T.Scene, renderer: T.WebGLRenderer) {
   sun.position.set(-6.6, 15, 7.2)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
-  Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 40 })
+  Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 1, far: 40 })
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.bias = -0.00035
   sun.shadow.normalBias = 0.012
@@ -39,21 +40,28 @@ function lights(scene: T.Scene, renderer: T.WebGLRenderer) {
   renderer.shadowMap.needsUpdate = true
 }
 
-export async function createWorld(canvas: HTMLCanvasElement, shopping:Shopping) {
+export async function createWorld(canvas: HTMLCanvasElement, shopping: Shopping | null, visitors: Visitor[], scale: number) {
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true })
   const scene = new T.Scene()
   await Promise.all([loadKit(undefined, modelUrl), loadPosters()])
-  lights(scene, renderer)
-  const { walls, fixtures } = buildStore(scene)
-  const crowd = createCrowd(scene,shopping.customers)
+  lights(scene, renderer, 11 * Math.max(1, scale))
+  // Keep navigation and ray targets in the original floor coordinates.
+  const floor = new T.Group()
+  floor.scale.set(scale, 1, scale)
+  scene.add(floor)
+  const toFloor = new T.Matrix4().makeScale(1 / scale, 1, 1 / scale)
+  const { walls, fixtures } = buildStore(floor)
+  const crowd = createCrowd(floor, shopping?.customers ?? visitors, scale)
   const actor = createActor()
   const player = actor.root
+  player.scale.x /= scale
+  player.scale.z /= scale
   player.traverse((part) => {
     part.castShadow = false
   })
   const position = player.position
-  const foot = shadow(scene, 0, 0, 0.87, 0.87, 0.35, true)
-  const base = shadow(scene, 0, 0, width, depth, 0.28)
+  const foot = shadow(floor, 0, 0, 0.87, 0.87, 0.35, true)
+  const base = shadow(floor, 0, 0, width, depth, 0.28)
   base.position.y = -0.57
   const ring = new T.Mesh(new T.RingGeometry(0.48, 0.53, 40), new T.MeshBasicMaterial({ color: 0xc9fb3b }))
   ring.rotation.x = -Math.PI / 2
@@ -63,7 +71,7 @@ export async function createWorld(canvas: HTMLCanvasElement, shopping:Shopping) 
   )
   arrow.rotation.z = Math.PI
   arrow.castShadow = false
-  scene.add(player, ring, arrow)
+  floor.add(player, ring, arrow)
   const overhead = new T.OrthographicCamera(-1, 1, 1, -1, 0.05, 90)
   const follow = new T.PerspectiveCamera(56, 1, 0.04, 70)
   const origin = new T.Vector3(0, 1.76, 0)
@@ -78,7 +86,7 @@ export async function createWorld(canvas: HTMLCanvasElement, shopping:Shopping) 
       depthWrite: false,
     }),
   )
-  scene.add(highlight)
+  floor.add(highlight)
   const targets = fixtures.map(({ display }) => {
     const box = new T.Box3()
     const h = display.kind === 'wall' ? 2.76 : display.kind === 'round' ? 1.35 : 2.06
@@ -145,7 +153,7 @@ export async function createWorld(canvas: HTMLCanvasElement, shopping:Shopping) 
     else zoom = clamp(zoom * Math.exp(amount), 0.65, 3.6)
   }
   function step(dt: number, right: number, down: number, fast: boolean) {
-    const speed = (fast ? 4.6 : 2.65) / Math.max(1, Math.hypot(right, down))
+    const speed = (fast ? 4.6 : 2.65) / (scale * Math.max(1, Math.hypot(right, down)))
     const dx = (Math.cos(yaw) * right + Math.sin(yaw) * down) * speed * dt
     const dz = (Math.cos(yaw) * down - Math.sin(yaw) * right) * speed * dt
     const oldX = position.x,
@@ -155,7 +163,7 @@ export async function createWorld(canvas: HTMLCanvasElement, shopping:Shopping) 
       const delta = Math.atan2(dx, dz) - player.rotation.y
       player.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * Math.min(1, dt * 16)
     }
-    actor.animate(dt, Math.hypot(position.x - oldX, position.z - oldZ) / Math.max(dt, 0.001))
+    actor.animate(dt, scale * Math.hypot(position.x - oldX, position.z - oldZ) / Math.max(dt, 0.001))
   }
 
   function pick(clientX: number, clientY: number) {
@@ -164,6 +172,7 @@ export async function createWorld(canvas: HTMLCanvasElement, shopping:Shopping) 
       new T.Vector2((clientX / canvas.clientWidth) * 2 - 1, 1 - (clientY / canvas.clientHeight) * 2),
       mode === 'follow' ? follow : overhead,
     )
+    ray.ray.applyMatrix4(toFloor)
     let nearest: Display | undefined
     let best = Infinity
     const hit = new T.Vector3()
@@ -195,9 +204,10 @@ export async function createWorld(canvas: HTMLCanvasElement, shopping:Shopping) 
   const shoulder = new T.Vector3()
   let stockVersion=-1
   function render(t: number,shopDt:number) {
-    if(stockVersion!==shopping.version) {
+    const version = shopping?.version ?? 0
+    if(stockVersion!==version) {
       for (const fixture of fixtures) fixture.refresh()
-      stockVersion=shopping.version
+      stockVersion=version
     }
     const walk = mode === 'follow'
     const exterior = mode === 'outside'
@@ -215,9 +225,9 @@ export async function createWorld(canvas: HTMLCanvasElement, shopping:Shopping) 
       player.visible = safe > 2.05
       camera.position.copy(focus).addScaledVector(direction, safe)
     } else {
-      const w = Math.abs(Math.cos(yaw)) * 16.6 + Math.abs(Math.sin(yaw)) * 12.6
+      const w = (Math.abs(Math.cos(yaw)) * 16.6 + Math.abs(Math.sin(yaw)) * 12.6) * scale
       const h =
-        (Math.abs(Math.sin(yaw)) * 16.6 + Math.abs(Math.cos(yaw)) * 12.6) * Math.sin(pitch) +
+        (Math.abs(Math.sin(yaw)) * 16.6 + Math.abs(Math.cos(yaw)) * 12.6) * scale * Math.sin(pitch) +
         4.44 * Math.cos(pitch)
       const clearance = Math.min(0.4, (canvas.clientWidth <= 680 ? 225 : 178) / canvas.clientHeight)
       const fit = Math.max((w * 1.07) / aspect, h / (1 - clearance)) / zoom
@@ -237,7 +247,6 @@ export async function createWorld(canvas: HTMLCanvasElement, shopping:Shopping) 
       camera.position.copy(focus).addScaledVector(direction, 36)
       player.visible = true
     }
-    camera.lookAt(focus)
     walls.front.visible = exterior || (walk && camera.position.z < 5.94)
     walls.right.visible = exterior || (walk && camera.position.x < 7.94)
     walls.ceiling.visible = exterior || (walk && camera.position.y < 3.67)
@@ -250,7 +259,12 @@ export async function createWorld(canvas: HTMLCanvasElement, shopping:Shopping) 
     arrow.position.set(position.x, 1.93 + Math.sin(t * 0.003) * 0.06, position.z)
     arrow.rotation.y = t * 0.0015
     crowd.sync(shopDt,position)
-    crowd.frame(camera,mode==='overview')
+    crowd.frame(camera.position,mode==='overview')
+    camera.position.x *= scale
+    camera.position.z *= scale
+    focus.x *= scale
+    focus.z *= scale
+    camera.lookAt(focus)
     renderer.render(scene, camera)
   }
 

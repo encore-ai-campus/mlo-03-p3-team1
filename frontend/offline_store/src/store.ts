@@ -152,7 +152,7 @@ function checkout(root: T.Group) {
   shadow(root, counter.x, counter.z, counter.w, counter.d)
 }
 
-export function buildStore(scene: T.Scene) {
+export function buildStore(scene: T.Object3D) {
   const root = new T.Group()
   scene.add(root)
   const walls = building(root)
