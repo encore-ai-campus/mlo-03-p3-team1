@@ -229,7 +229,15 @@ GET /products_v1/_search
 
 별칭 `shop_products_v1`을 `source_review_count`가 있는 `omni-products-projection-3c099202a54f`로 옮겼다. 상품 11,320개가 MariaDB와 모두 일치했다. 이전 색인 `omni-products-projection-ece3e7c4204e`는 되돌리기용으로 남겨 두었다. 이 색인에는 전환 이후의 상품 변경이 반영되지 않는다.
 
-Logstash는 ES-01(`192.168.0.130`)에서 `test` 계정이 `~/logstash/omni-cdc.Wh2djk/run-logstash.sh`로 직접 실행한다. systemd에 등록하지 않았으므로 **서버를 재부팅하면 직접 시작해야 한다.** 필드를 추가할 때는 Logstash를 멈추고, 소비 지연이 0인지 확인한 뒤 별칭과 Logstash 설정을 함께 바꾼다. 예전 설정으로 실행하면 상품이 수정될 때 새 필드가 빠진 문서로 덮어써 검색이 503이 된다.
+Logstash는 ES-01(`192.168.0.130`)에서 systemd 서비스 `omni_product_search_logstash`로 실행한다. 서버를 재부팅하거나 프로세스가 멈추면 자동으로 다시 시작한다. 서비스는 `test` 계정으로 `/home/test/logstash/omni-cdc.Wh2djk/run-logstash.sh`를 실행하며, 서비스 파일은 [`infra/logstash/omni_product_search_logstash.service`](../infra/logstash/omni_product_search_logstash.service)이다. 같은 스크립트를 직접 실행하면 중복되므로 `systemctl`로만 시작·중지한다. Debian 패키지가 설치한 `logstash.service`는 쓰지 않는다.
+
+```sh
+sudo systemctl status omni_product_search_logstash
+sudo systemctl restart omni_product_search_logstash
+tail -f /home/test/logstash/logs-cdc/logstash-plain.log
+```
+
+필드를 추가할 때는 Logstash를 멈추고, 소비 지연이 0인지 확인한 뒤 별칭과 Logstash 설정을 함께 바꾼다. 예전 설정으로 실행하면 상품이 수정될 때 새 필드가 빠진 문서로 덮어써 검색이 503이 된다.
 
 ### Logstash 전환
 

@@ -1,0 +1,21 @@
+[Unit]
+Description=OMNI product search CDC (Kafka to Elasticsearch)
+Wants=network-online.target
+After=network-online.target elasticsearch.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=test
+Group=test
+WorkingDirectory=/home/test
+Environment=HOME=/home/test LANG=en_US.UTF-8
+ExecStart=/home/test/logstash/omni-cdc.Wh2djk/run-logstash.sh
+Restart=always
+RestartSec=10
+TimeoutStopSec=60
+SuccessExitStatus=143
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target
