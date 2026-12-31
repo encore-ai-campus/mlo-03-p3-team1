@@ -45,7 +45,7 @@ def product_stock(conn, product_id):
 
 def product_stocks(conn, product_ids):
     query = text("""
-        SELECT p.product_id, p.product_name, w.warehouse_id, w.name, w.facility_type AS type,
+        SELECT p.product_id, p.product_name, p.brand_name, w.warehouse_id, w.name, w.facility_type AS type,
                w.latitude AS lat, w.longitude AS lon, s.quantity
         FROM products p
         LEFT JOIN (

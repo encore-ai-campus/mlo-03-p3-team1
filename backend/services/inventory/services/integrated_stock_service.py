@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from common.core.exceptions import NotFoundException
 
 from ..repositories import integrated_stock_repository as repository
-from ..repositories.mongo_inventory_repository import projected_product
+from ..repositories.mongo_inventory_repository import projected_product, projected_warehouse
 
 
 def status_of(quantity, threshold):
@@ -14,13 +14,16 @@ def status_of(quantity, threshold):
 
 
 def warehouse_stock(database, warehouse_id, status, threshold, query, limit, offset):
-    with database.begin() as conn:
-        as_of = datetime.now(timezone.utc)
-        total, rows = repository.warehouse_stock(conn, warehouse_id, status, threshold, query, limit, offset)
-    items = []
-    for row in rows:
-        quantity = int(row["quantity"])
-        items.append({**row, "quantity": quantity, "status": status_of(quantity, threshold), "as_of": as_of})
+    projected = projected_warehouse(warehouse_id, status, threshold, query, limit, offset)
+    if projected is None:
+        with database.begin() as conn:
+            as_of = datetime.now(timezone.utc)
+            total, rows = repository.warehouse_stock(conn, warehouse_id, status, threshold, query, limit, offset)
+        rows = [{**row, "as_of": as_of} for row in rows]
+    else:
+        total, rows = projected
+    items = [{**row, "quantity": int(row["quantity"]),
+              "status": status_of(int(row["quantity"]), threshold)} for row in rows]
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
