@@ -20,10 +20,12 @@ import SignupForm from './SignupForm.vue'
 import Icon from '../components/ShopIcon.vue'
 import StoreLocationMap from '../components/StoreLocationMap.vue'
 import { useSearch } from '../services/search'
+import { useCatalogPage } from '../services/catalog_page'
+import { shopName } from '../services/shop_name'
 import { behaviorTracker } from '../services/behavior'
 import { findBanner, selectBannerProducts } from '../services/banner_catalog'
 import { cleanAddress, sameAddress, fetchRecentAddresses, deliveryRegion } from '../services/delivery'
-import { products, byId, stores, storeList as branches, storeRegions, storesReady, loadStores, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, ratingScore, reviewCount, shippingFee, benefitBadges, fetchStock, createStockTracker, productDisplay } from '../services/catalog'
+import { catalogComplete, products, byId, stores, storeList as branches, storeRegions, storesReady, loadStores, closestStores, campaigns, pausedMenus, categories, rememberProducts, buyLimit, ratingScore, reviewCount, shippingFee, benefitBadges, fetchStock, createStockTracker, productDisplay } from '../services/catalog'
 import { storeDisplayName, storeLocation, useStockRequest, locationErrorMessage, reverseGeocodeCoordinates } from '../services/store_stock'
 import '../styles/shop.css'
 import '../styles/play.css'
@@ -37,7 +39,8 @@ const entrySource = () => activeBanner.value ? 'banner' : term.value ? 'search' 
 const flushBehavior = () => { void behavior?.flush() }
 onMounted(() => window.addEventListener('pagehide', flushBehavior))
 onUnmounted(() => { window.removeEventListener('pagehide', flushBehavior); flushBehavior() })
-const validId = id => Number.isInteger(id) && Boolean(byId[id])
+// 현재 페이지 밖의 상품도 저장된 장바구니·찜·최근 본 상품에 있을 수 있다.
+const validId = id => Number.isSafeInteger(id) && id > 0 && (!catalogComplete.value || Boolean(byId[id]))
 const validItems = items => items && typeof items === 'object' && !Array.isArray(items) &&
   Object.entries(items).every(([id,n]) => validId(Number(id)) && String(Number(id)) === id && Number.isInteger(n) && n > 0 && n <= 20)
 function saved(key, fallback) {
@@ -66,8 +69,17 @@ function saved(key, fallback) {
 for(const key of ['cart','likes','orders','recent','store']){
   try { localStorage.removeItem('omni:'+key) } catch {}
 }
+const guestCart = saved('cart', {})
+const guestLikes = saved('likes', [])
+watch(catalogComplete, ready => {
+  if (!ready) return
+  for (const id of Object.keys(guestCart.value)) {
+    if (!byId[id]) delete guestCart.value[id]
+  }
+  guestLikes.value = guestLikes.value.filter(validId)
+})
 const {user,account,busy,error,cart,likes,orders,action,refresh,waitForSave,sessionReady}=useMember(
-  saved('cart',{}),saved('likes',[]),go,toast)
+  guestCart,guestLikes,go,toast)
 function go(page){
   if(page==='home') browse()
   else show(page)
@@ -309,7 +321,7 @@ function readRecent(){
     return Array.isArray(ids)?ids.filter(validId).slice(0,12):[]
   }catch{return []}
 }
-const brands = [...new Set(products.map(p=>p.brand))]
+const brands = computed(() => [...new Set(products.map(p=>p.brand))])
 function brandShop(name){
   behavior?.setBanner(null)
   router.push({path:'/',query:{list:name,brand:name}})
@@ -380,6 +392,7 @@ watch(() => route.fullPath, () => { limit.value = 40 })
 const productPageSize = 20
 const listPage = ref(1)
 const listHeading = ref(null)
+const routeReady = ref(false)
 watch([() => route.fullPath, sort, selectedBrands, tool], () => { listPage.value = 1 })
 const searchSort = {'인기순':'source_reviews','낮은 가격순':'low','높은 가격순':'high','할인율순':'sale','신상품순':'new'}
 const searchFocused = ref(false)
@@ -387,8 +400,8 @@ const {results: searchSuggestions, pending: suggestionsPending, failed: suggesti
   useSearch('search/storefront/products', () => searchFocused.value && query.value.trim().length >= 2 &&
     query.value.trim() !== term.value.trim() ? {q: query.value.trim(), sort: 'source_reviews', page_size: 5} : null,
   250, items => items.map(item => ({id: item.id, brand: item.brand, name: item.name})))
-const {results: productResults, total: productTotal, pending: productPending, failed: productFailed,
-  currentPage: searchPage, goToPage: goToSearchPage, retry: retryProducts} =
+const {results: productResults, total: productTotal, pending: searchPending, failed: searchFailed,
+  currentPage: searchPage, goToPage: goToSearchPage, retry: retrySearch} =
   useSearch('search/storefront/products', () => term.value.trim() ? {
     q: term.value.trim(), sort: searchSort[sort.value] || 'rank',
     ...(group.value >= 0 ? { category_id: categories[group.value].id } : {}),
@@ -398,6 +411,26 @@ const {results: productResults, total: productTotal, pending: productPending, fa
       entry_source: 'search', query_length: Math.min(150, params.q.length), result_count: total, page,
       search_action: action, ...(params.category_id ? { category_id: params.category_id } : {}) })
   }, {pageSize: productPageSize})
+const pageRequest = computed(() => {
+  if (!routeReady.value || catalogComplete.value || panel.value || term.value.trim() || activeBanner.value) return null
+  const home = view.value === 'home'
+  return {
+    page: home ? 1 : listPage.value, pageSize: home ? 10 : productPageSize,
+    sort: searchSort[sort.value] || 'source_reviews', theme: home ? themes[mood.value] : '',
+    group: categories[group.value]?.id, sub: sub.value, tool: tool.value,
+    selected: route.query.brand ? [route.query.brand] : [...selectedBrands.value],
+  }
+})
+const cards = useCatalogPage(pageRequest, ids => {
+  for (const id of ids) delete stocks.value[id]
+  return refreshStock(ids)
+})
+const productPending = computed(() => pageRequest.value ? cards.pending.value : searchPending.value)
+const productFailed = computed(() => pageRequest.value ? cards.failed.value : searchFailed.value)
+function retryProducts() {
+  if (pageRequest.value) cards.retry()
+  else retrySearch()
+}
 const bannerProducts = computed(() => selectBannerProducts(products, activeBanner.value?.id, stocks.value))
 const filtered = computed(() => (activeBanner.value && !panel.value ? bannerProducts.value : term.value.trim() ? productResults.value : products).filter(
     (p) =>
@@ -406,7 +439,8 @@ const filtered = computed(() => (activeBanner.value && !panel.value ? bannerProd
       (!route.query.brand || p.brand === route.query.brand) &&
       (view.value !== '찜한 상품' || likes.value.includes(p.id)),
   ))
-const availableBrands=computed(()=>[...new Set(filtered.value.map(p=>p.brand))].sort((a,b)=>a.localeCompare(b,'ko')))
+const availableBrands=computed(()=>pageRequest.value ? cards.brands.value :
+  [...new Set(filtered.value.map(p=>p.brand))].sort((a,b)=>a.localeCompare(b,'ko')))
 const listing=computed(()=>{
   const list=filtered.value.filter(p=>!selectedBrands.value.length||selectedBrands.value.includes(p.brand))
   if (term.value.trim()) return list
@@ -417,18 +451,20 @@ const listing=computed(()=>{
   if (sort.value === '할인율순') list.sort((a, b) => b.sale - a.sale)
   return list
 })
-const listCount = computed(() => term.value.trim() ? productTotal.value : listing.value.length)
+const listCount = computed(() => pageRequest.value ? cards.total.value : term.value.trim() ? productTotal.value : listing.value.length)
 const pageCount = computed(() => Math.ceil(listCount.value / productPageSize))
 const currentListPage = computed(() => term.value.trim() ? searchPage.value : listPage.value)
 const displayedProducts = computed(() => {
+  if (pageRequest.value) return cards.items.value
   if (view.value === 'home') return picks.value
   if (term.value.trim()) return listing.value
   const start = (listPage.value - 1) * productPageSize
   return listing.value.slice(start, start + productPageSize)
 })
 watch([pageCount, productPending], ([count, pending]) => {
+  if (pending || productFailed.value) return
   if (term.value.trim()) {
-    if (!pending && !productFailed.value && count && searchPage.value > count) goToSearchPage(count)
+    if (count && searchPage.value > count) goToSearchPage(count)
   } else {
     listPage.value = Math.min(listPage.value, count || 1)
   }
@@ -623,11 +659,12 @@ const reviewNotice=ref('')
 let reviewNoticeTimer
 onUnmounted(()=>clearTimeout(reviewNoticeTimer))
 function show(page,p=current.value,value='',hash=''){
-  router.push({path:'/',query:{page,id:p.id,lookup:value||undefined,
+  router.push({path:'/',query:{page,id:p?.id,lookup:value||undefined,
     ...(page === '상품 상세' ? { entry: panel.value === '상품 상세' ? route.query.entry : entrySource(),
       banner: behavior?.banner() || undefined } : {}),
     mode:page==="매장 재고 찾기" && panel.value==="상품 상세"?"product":undefined},hash})
 }
+const categoryVisit = ref(null)
 watch(()=>route.fullPath,async()=>{
   reviewNotice.value=''
   clearTimeout(reviewNoticeTimer)
@@ -662,6 +699,7 @@ watch(()=>route.fullPath,async()=>{
   sub.value = child
   query.value = term.value = q
   sort.value = activeBanner.value ? '추천순' : name === '세일' ? '할인율순' : name === '신상품' ? '신상품순' : '인기순'
+  routeReady.value = true
   if (activeBanner.value && !panel.value) refreshStock(selectBannerProducts(products, activeBanner.value.id, {}, 120).map(p => p.id))
   if(panel.value==='상품 상세'){
     detailStats(current.value.id)
@@ -677,11 +715,14 @@ watch(()=>route.fullPath,async()=>{
   if (route.hash !== '#nearby-stores') window.scrollTo(0,0)
   const path = route.fullPath
   await nextTick()
-  if (route.fullPath === path && !panel.value && group.value >= 0) {
-    trackBehavior('CATEGORY_VIEWED', { entry_source: 'category', category_id: categories[group.value].id,
-      result_count: listing.value.length })
-  }
-},{immediate:true})
+  if (route.fullPath === path && !panel.value && group.value >= 0) categoryVisit.value = path
+},{immediate:true,flush:'sync'})
+watch([categoryVisit, productPending, productFailed], ([path, pending, failed]) => {
+  if (!path || path !== route.fullPath || pending || failed || group.value < 0) return
+  categoryVisit.value = null
+  trackBehavior('CATEGORY_VIEWED', {entry_source: 'category', category_id: categories[group.value].id,
+    result_count: listCount.value})
+})
 watch([nearbyHeading, () => route.hash], ([heading, hash]) => {
   if (heading && hash === '#nearby-stores') {
     heading.focus({preventScroll:true})
@@ -701,10 +742,9 @@ function search(q) {
   browse(q ? '“' + q + '” 검색 결과' : '전체 상품', -1, '', q)
 }
 function like(id) {
-  const p=byId[id]
-  const info=stats.value[id]||p
+  const info=stats.value[id] || byId[id] || {}
   const liked = likes.value.includes(id)
-  stats.value[id]={reviews:info.reviews,reviews_capped:info.reviews_capped,likes:Math.max(0,info.likes+(liked?-1:1))}
+  stats.value[id]={reviews:info.reviews,reviews_capped:info.reviews_capped,likes:Math.max(0,(info.likes ?? 0)+(liked?-1:1))}
   likes.value = liked ? likes.value.filter((x) => x !== id) : [...likes.value, id]
   if (!liked) showProductFeedback({id, text:'좋아요', liked:true})
   else if (productFeedback.value?.id === id && productFeedback.value.liked) productFeedback.value = null
@@ -1061,7 +1101,7 @@ watch(stockView,view=>{
         <div class="brandChoices" :class="{expanded:expandedBrands}">
           <label v-for="brand in availableBrands" :key="brand">
             <input type="checkbox" :value="brand" v-model="selectedBrands">
-            <span :title="brand">{{brand}}</span>
+            <span :title="shopName(brand)">{{shopName(brand)}}</span>
           </label>
         </div>
         <div class="brandActions">
@@ -1073,7 +1113,7 @@ watch(stockView,view=>{
         <article v-for="(p, i) in displayedProducts" :key="p.id">
           <button class="card" @click="show('상품 상세', p)">
             <div class="photo">
-              <div class="pack" :style="p.photo"></div>
+              <img v-if="p.imageSrc" class="pack" :src="p.imageSrc" alt="" loading="lazy" decoding="async" />
               <b v-if="view === 'home' || view === '랭킹'">{{ String((currentListPage - 1) * productPageSize + i + 1).padStart(2, '0') }}</b>
             </div>
             <div class="cartFeedbackArea">
@@ -1095,13 +1135,17 @@ watch(stockView,view=>{
           >
             <Icon name="heart" />
           </button>
-          <div class="pairBuy"><button class="quick" :aria-label="p.name + ' 담기'" :disabled="!stockLimit(p)" @click="add(p)">
+          <button v-if="pageRequest && !Number.isInteger(stocks[p.id])" class="quick"
+            :disabled="cards.checkingStock.value" @click="cards.checkStock">
+            {{ cards.checkingStock.value ? '재고 확인 중' : '재고 다시 확인' }}
+          </button>
+          <div v-else class="pairBuy"><button class="quick" :aria-label="p.name + ' 담기'" :disabled="!stockLimit(p)" @click="add(p)">
             <Icon name="bag" />담기
           </button><BuyChoice :sold-out="!stockLimit(p)" @cart="add(p,1,true)" @buy="buy(p)" /></div>
         </article>
       </div>
-      <p v-if="productPending" role="status">상품을 검색하고 있어요.</p>
-      <p v-else-if="productFailed" role="alert">상품 검색에 실패했어요. <button class="acBtn" @click="retryProducts">다시 시도</button></p>
+      <p v-if="productPending" role="status">상품을 불러오고 있어요.</p>
+      <p v-else-if="productFailed" role="alert">상품을 불러오지 못했어요. <button class="acBtn" @click="retryProducts">다시 시도</button></p>
       <div class="empty" v-else-if="!displayedProducts.length">
         {{ view === '찜한 상품' ? '아직 찜한 상품이 없어요.' : '조건에 맞는 상품이 없어요.'
         }}<button class="primary" @click="browse('전체 상품')">전체 상품 보기</button>
@@ -1127,7 +1171,7 @@ watch(stockView,view=>{
         <button class="acBtn more" v-if="panel==='브랜드관' && limit<brands.length" @click="limit+=40">브랜드 더 보기</button>
         <template v-if="panel==='최근 본 상품'">
           <p v-if="!recent.length" class="empty">아직 본 상품이 없어요.</p>
-          <button class="row store inventory" v-for="p in recent.map(i=>byId[i])" :key="p.id" @click="show('상품 상세',p)">
+          <button class="row store inventory" v-for="p in recent.map(i=>byId[i]).filter(Boolean)" :key="p.id" @click="show('상품 상세',p)">
             <span class="pack" :style="p.photo"></span><span>{{p.brand}} {{p.name}}</span><b>{{money(p.price)}}</b>
           </button>
         </template>

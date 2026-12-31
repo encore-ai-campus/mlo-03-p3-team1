@@ -171,5 +171,5 @@ API 기본값 `rank`는 상품이 등록된 진열 분류의 `MIN(display_rank)`
 
 ## 참고
 - 구현은 [상품 검색 서비스](../backend/services/search/services/search_service.py), [상품 조회 쿼리](../backend/services/search/repositories/catalog_search_repository.py), [주문 검색 쿼리](../backend/services/order/repositories/checkout_repository.py)에 있습니다.
-- 첫 화면에서 상품 전체를 받는 구조(카테고리 목록, 장바구니, 찜, 최근 본 상품 등)는 그대로입니다.
+- 홈과 전체 상품·카테고리는 `GET /api/v1/user/products`에 `page`와 `page_size`를 지정합니다. 검색은 위 검색 API를 사용하고 장바구니·찜·최근 본 상품 등은 진입 시 기존 전체 카탈로그를 사용합니다.
 - [상품 검색 테스트](../backend/services/search/tests/test_search.py)

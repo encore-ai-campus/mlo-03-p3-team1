@@ -1,7 +1,16 @@
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 from common.product_queries import product_select, product_row
 from common.stock.ledger import online_stock
+
+
+def linked_product_ids(connection, category_ids):
+    """상품 CDC에는 대표 분류만 있으므로 추가 진열 분류의 ID도 포함한다."""
+    statement = text("""
+        SELECT DISTINCT product_id FROM product_category_links
+        WHERE category_id IN :ids
+    """).bindparams(bindparam("ids", expanding=True))
+    return list(connection.scalars(statement, {"ids": category_ids}))
 
 
 def read_catalog(connection):
