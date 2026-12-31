@@ -295,6 +295,12 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '30'))
     }
 
+    parameters {
+        // 머지로 시작한 배포에서는 항상 false 이다. 전환 조건은 infra/shipment_worker/README.md 를 따른다.
+        booleanParam(name: 'ACTIVATE_SHIPMENT_LOTS', defaultValue: false,
+            description: '재고(inventory) 작업 전용. 승인받은 뒤에만 켭니다. 운영 DB 구조를 바꾸고 출고 LOT 예약을 활성화합니다.')
+    }
+
     triggers {
         githubPush()
         pollSCM('H/2 * * * *')
@@ -493,7 +499,11 @@ PY
         }
 
         stage('배포 파일 생성') {
-            when { expression { return env.DEPLOY_TARGETS ? true : false } }
+            when {
+                expression {
+                    return env.DEPLOY_TARGETS || (env.DEPLOY_SERVICE == 'inventory' && params.ACTIVATE_SHIPMENT_LOTS)
+                }
+            }
             steps {
                 sh '''
                     set -eu
@@ -651,27 +661,16 @@ fi
                 }
             }
         }
+        // 운영 DB 변경과 모든 서비스의 버전 일치가 필요해 머지 배포와 분리한다. 재고 작업을 직접 실행할 때만 동작한다.
         stage('출고 LOT 전환 및 Connector 워커 설치') {
             when {
                 expression {
-                    return env.DEPLOY_SERVICE == 'inventory' && env.DEPLOY_TARGETS?.contains(',')
+                    return env.DEPLOY_SERVICE == 'inventory' && params.ACTIVATE_SHIPMENT_LOTS
                 }
             }
             steps {
                 script {
-                    def changed = sh(returnStdout: true, script: '''
-                        if [ -n "$PREVIOUS_COMMIT" ]; then
-                            git diff --name-only "$PREVIOUS_COMMIT" "$COMMIT_ID" -- \
-                                infra/shipment_worker/setup_shipment_lots.sh \
-                                backend/sql/modules/shipment_lot_reservations.sql
-                        elif git cat-file -e "$COMMIT_ID:infra/shipment_worker/setup_shipment_lots.sh"; then
-                            echo initial-rollout
-                        fi
-                    ''').trim()
-                    if (!changed) {
-                        echo '출고 LOT 설치 또는 스키마 변경이 없어 전환을 건너뜁니다.'
-                        return
-                    }
+                    def lotReleaseId = env.RELEASE_ID ?: "${env.BUILD_NUMBER}-${env.COMMIT_ID.substring(0, 7)}"
                     withEnv(["LOT_BLUE_HOST=${SSH_HOSTS[DEPLOY_TARGETS.blue]}",
                              "LOT_GREEN_HOST=${SSH_HOSTS[DEPLOY_TARGETS.green]}"]) {
                         sh '''
@@ -688,11 +687,14 @@ fi
                     publishSsh(connector, sshTransfer(
                         sourceFiles: "${env.PACKAGE_DIR}/**",
                         removePrefix: env.PACKAGE_DIR,
-                        remoteDirectory: "omni_shipment_lots/incoming/${env.RELEASE_ID}",
-                        execCommand: 'set -eu\ncd "$HOME/omni_shipment_lots/incoming/' + env.RELEASE_ID + '"\n' +
+                        remoteDirectory: "omni_shipment_lots/incoming/${lotReleaseId}",
+                        execCommand: 'set -eu\ncd "$HOME/omni_shipment_lots/incoming/' + lotReleaseId + '"\n' +
                             'sudo -n bash setup_shipment_lots.sh backend_release.tar.gz ' + env.COMMIT_ID,
                         execTimeout: 1020000
                     ))
+                    if (!env.DEPLOY_TARGETS) {
+                        currentBuild.description = "출고 LOT 전환 완료 (커밋 ${env.COMMIT_ID.substring(0, 7)})"
+                    }
                 }
             }
         }
