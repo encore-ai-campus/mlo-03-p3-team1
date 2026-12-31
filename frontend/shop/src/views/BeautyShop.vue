@@ -688,7 +688,7 @@ const deliveryAddReason = computed(() => {
   if (busy.value || savingAddress.value) return '잠시만 기다려 주세요.'
   return ''
 })
-const recentAddresses = ref([]), recentAddressError = ref(''), saveForLater = ref(false), savingAddress = ref(false)
+const recentAddress = ref(null), recentAddressError = ref(''), saveForLater = ref(false), savingAddress = ref(false)
 const placing = ref(false)
 const deliveryInput = () => cleanAddress({ recipient: recipient.value, zip: postcode.value, street: address.value, detail: detail.value })
 watch([panel, () => user.value?.user_id], async ([page, owner], _, onCleanup) => {
@@ -698,7 +698,7 @@ watch([panel, () => user.value?.user_id], async ([page, owner], _, onCleanup) =>
   recentAddressError.value = ''
   try {
     const rows = await fetchRecentAddresses()
-    if (!cancelled && owner === user.value?.user_id) recentAddresses.value = rows
+    if (!cancelled && owner === user.value?.user_id) recentAddress.value = rows[0] ?? null
   } catch (e) { if (!cancelled) recentAddressError.value = e.message }
 })
 async function saveDeliveryAddress(value = deliveryInput()) {
@@ -771,7 +771,7 @@ watch([sessionReady,()=>route.fullPath],()=>{
 },{immediate:true,flush:'post'})
 watch(()=>user.value?.user_id,()=>{
   recipient.value=postcode.value=address.value=detail.value=''
-  recentAddresses.value = []
+  recentAddress.value = null
   saveForLater.value = false
   behavior?.setRegion(null)
 })
@@ -1290,10 +1290,14 @@ watch(stockView,view=>{
           </div>
           <template v-else>
             <div v-for="p in basket" :key="p.id" class="line">
-              <div class="pack mini" :style="p.photo"></div>
+              <RouterLink v-if="panel === '장바구니'" class="pack mini cartProductLink" :style="p.photo"
+                :to="{path:'/',query:{page:'상품 상세',id:p.id}}" :aria-label="p.name + ' 상세 보기'" />
+              <div v-else class="pack mini" :style="p.photo"></div>
               <div>
                 <div class="cartFeedbackArea">
-                  {{ p.brand }} {{ p.name }}
+                  <RouterLink v-if="panel === '장바구니'" class="cartProductLink"
+                    :to="{path:'/',query:{page:'상품 상세',id:p.id}}">{{ p.brand }} {{ p.name }}</RouterLink>
+                  <template v-else>{{ p.brand }} {{ p.name }}</template>
                   <div class="itemAmount"><span>{{money(p.price)}} × {{quantities[p.id]}}개</span><b>{{money(p.price * quantities[p.id])}}</b></div>
                   <span v-if="panel==='장바구니' && productFeedback?.inCart && productFeedback.id===p.id" class="cartAdded">{{productFeedback.text}}</span>
                 </div>
@@ -1323,11 +1327,13 @@ watch(stockView,view=>{
               <section class="deliveryChoices" aria-labelledby="delivery-choice-title">
                 <h3 id="delivery-choice-title">어디로 보내드릴까요?</h3>
                 <p>배송지 우편번호로 출고 권역을 정해요. 주문 전 주소를 확인해 주세요.</p>
-                <h4 v-if="recentAddresses.length"><span>최근 주문에 사용한 배송지</span></h4>
-                <div v-for="(a,i) in recentAddresses" :key="'recent-'+i" class="deliveryCard deliveryCardWhite">
-                  <span><strong>{{a.recipient}}</strong><small>{{a.zip}} · {{a.street}} {{a.detail}}</small></span>
-                  <button type="button" class="acBtn" @click="fillAddress(a)">이 배송지 사용하기</button>
-                </div>
+                <template v-if="recentAddress">
+                  <h4><span>최근 주문에 사용한 배송지</span></h4>
+                  <div class="deliveryCard deliveryCardWhite">
+                    <span><strong>{{recentAddress.recipient}}</strong><small>{{recentAddress.zip}} · {{recentAddress.street}} {{recentAddress.detail}}</small></span>
+                    <button type="button" class="acBtn" @click="fillAddress(recentAddress)">이 배송지 사용하기</button>
+                  </div>
+                </template>
                 <p v-if="recentAddressError" role="status">{{recentAddressError}}</p>
                 <h4 v-if="account.addresses.length"><span>저장된 배송지</span></h4>
                 <div v-for="(a,i) in account.addresses" :key="'saved-'+i" class="deliveryCard deliveryCardWhite">
