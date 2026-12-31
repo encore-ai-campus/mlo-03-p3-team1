@@ -84,7 +84,7 @@ def test_product_search_returns_current_product_info(client, catalog_engine):
 
 
 def test_storefront_popularity_sorts_source_reviews_before_pagination(client, catalog_engine, monkeypatch):
-    monkeypatch.setenv("PRODUCT_SEARCH_BACKEND", "elasticsearch")
+    monkeypatch.setenv("PRODUCT_SEARCH_BACKEND", "mariadb")
 
     with catalog_engine.begin() as conn:
         conn.execute(text("UPDATE products SET review_count = 11 WHERE product_id = 3"))

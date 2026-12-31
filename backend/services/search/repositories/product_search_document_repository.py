@@ -6,6 +6,7 @@ from sqlalchemy import bindparam, text
 PRODUCTS = text("""
     SELECT p.product_id, p.category_id, p.brand_name, p.product_name,
            p.list_price, p.sale_price, p.flags, p.image_url,
+           COALESCE(p.review_count, 0) AS source_review_count,
            d.ingredients,
            COALESCE(GREATEST(0, ROUND(100 * (1 - p.sale_price / NULLIF(p.list_price, 0)))), 0)
                AS discount_pct

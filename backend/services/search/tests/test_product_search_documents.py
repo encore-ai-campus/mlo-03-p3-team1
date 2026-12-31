@@ -14,12 +14,13 @@ from services.search.repositories.product_search_document_repository import buil
 def test_ingredients_only_extend_the_default_search_fields(ingredients, expected):
     product = {
         "brand_name": "브랜드", "product_name": "수분 토너", "flags": "쿠폰",
-        "ingredients": ingredients, "discount_pct": 0,
+        "ingredients": ingredients, "discount_pct": 0, "source_review_count": 7,
     }
     document = build_document(product, [])
 
     assert document["search_name"] == "브랜드수분토너"
     assert document["search_all"] == ["브랜드수분토너", "쿠폰", *expected]
+    assert document["source_review_count"] == 7
     assert "ingredients" not in document
     assert not {"rating_pct", "review_count", "review_total", "wishlist_count"} & document.keys()
 
@@ -42,7 +43,8 @@ def test_projection_upsert_serializes_documents_with_their_product_ids():
 def test_indexer_reads_only_saved_projection_and_preserves_ids(monkeypatch):
     monkeypatch.setattr(indexer, "BATCH_SIZE", 1)
     engine = create_engine("sqlite://")
-    documents = [{"product_id": 2, "product_name": "독도 토너"}, {"product_id": 9}]
+    documents = [{"product_id": 2, "product_name": "독도 토너", "source_review_count": 3},
+                 {"product_id": 9, "source_review_count": 0}]
     stored_documents = [dict(document, rating_pct=95, review_count=1, review_total=2, wishlist_count=3)
                         for document in documents]
     calls = []
@@ -84,7 +86,7 @@ def test_indexer_stops_on_bulk_item_failure():
         return {"errors": True, "items": [{"index": {"_id": "2", "status": 400}}]}
 
     with pytest.raises(ValueError, match=r"실패 상품 ID: \['2'\]"):
-        indexer.index_documents(fake_es, [[{"product_id": 2}]])
+        indexer.index_documents(fake_es, [[{"product_id": 2, "source_review_count": 0}]])
 
     assert len(calls) == 2
     assert calls[-1][1].endswith("/_bulk")

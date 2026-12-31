@@ -18,10 +18,11 @@ class SearchUnavailable(AppException):
 SOURCE_FIELDS = [
     "product_id", "category_id", "brand_name", "product_name", "flags",
     "list_price", "sale_price", "rating_pct", "image_url",
-    "product_category_links", "review_total", "wishlist_count",
+    "product_category_links", "review_total", "wishlist_count", "source_review_count",
 ]
 SORTS = {
     "rank": [{"display_rank": "asc"}, {"product_id": "asc"}],
+    "source_reviews": [{"source_review_count": "desc"}, {"product_id": "asc"}],
     "low": [{"sale_price": {"order": "asc", "missing": "_first"}}, {"product_id": "asc"}],
     "high": [{"sale_price": {"order": "desc", "missing": "_last"}}, {"product_id": "asc"}],
     "sale": [{"discount_pct": "desc"}, {"product_id": "asc"}],
@@ -57,8 +58,8 @@ def query_body(query, include_categories, pagination, sort, category_id, brand):
     body.update({"from": pagination.offset, "size": pagination.page_size,
                  "track_total_hits": True, "timeout": "5s", "_source": SOURCE_FIELDS,
                  "sort": SORTS[sort]})
-    if sort == "rank":
-        body["sort"] = [name_priority_sort(query), *SORTS["rank"]]
+    if sort in ("rank", "source_reviews"):
+        body["sort"] = [name_priority_sort(query), *SORTS[sort]]
     filters = body.get("query", {}).get("bool", {}).get("filter")
     if filters is not None:
         if category_id is not None:
@@ -80,8 +81,8 @@ def fuzzy_query_body(query, include_categories, pagination, sort, category_id, b
         filters.append({"term": {"brand_name": brand.lower()}})
     fuzzy["bool"]["filter"] = filters
     body["query"] = fuzzy
-    if sort == "rank":
-        body["sort"] = [{"_score": "desc"}, *SORTS["rank"]]
+    if sort in ("rank", "source_reviews"):
+        body["sort"] = [{"_score": "desc"}, *SORTS[sort]]
     return body
 
 
@@ -89,7 +90,7 @@ def product_item(source):
     # Required fields intentionally fail closed when the configured index has the wrong schema.
     stats_fields = ("review_total", "wishlist_count")
     has_indexed_stats = any(key in source for key in stats_fields)
-    integer_fields = ("product_id", "category_id", "list_price", "sale_price")
+    integer_fields = ("product_id", "category_id", "list_price", "sale_price", "source_review_count")
     if has_indexed_stats:
         integer_fields += stats_fields
     if any(type(source[k]) is not int or source[k] < 0 for k in integer_fields):
@@ -109,6 +110,7 @@ def product_item(source):
     return {"id": source["product_id"], "category": source["category_id"],
             "brand": source["brand_name"], "name": source["product_name"],
             "list": source["list_price"], "price": source["sale_price"],
+            "source_review_count": source["source_review_count"],
             "reviews": source.get("review_total"), "likes": source.get("wishlist_count"),
             "image": source.get("image_url"), "flags": source.get("flags"),
             "rating": int(Decimal(str(rating)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)) if rating is not None else None,
