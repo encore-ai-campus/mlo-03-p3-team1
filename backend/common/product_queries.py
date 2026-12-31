@@ -10,6 +10,7 @@ from .stock.ledger import ONLINE_STOCK
 PRODUCT_SELECT = f"""
     SELECT product_id AS id, category_id AS category, brand_name AS brand,
            product_name AS name, list_price AS list, sale_price AS price,
+           CAST(COALESCE(review_count,0) AS UNSIGNED) AS source_review_count,
            CAST(COALESCE(review_count,0)+COALESCE(r.total,0) AS UNSIGNED) AS reviews,
            COALESCE(review_count_capped,0) AS reviews_capped,
            COALESCE(w.total,0) AS likes, image_url AS image, flags,

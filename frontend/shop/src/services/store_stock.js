@@ -1,4 +1,5 @@
 import { ref, watch } from 'vue'
+import { shopName } from './shop_name.js'
 
 const regions = {2: '강원', 3: '전라', 4: '경상', 5: '충청', 6: '제주'}
 
@@ -32,7 +33,7 @@ export function storeDisplayName({name, address}) {
   const suffix = name.match(/ · (\d+(?:-\d+)?)$/)
   const buildingNumber = address?.trim().split(/\s+/).at(-1)
   const display = suffix && suffix[1] === buildingNumber ? name.slice(0, suffix.index) : name
-  return display.replaceAll('올리브영', '엄니도영').replace(/(엄니도영\s*){2,}/g, '엄니도영 ')
+  return shopName(display).replace(/(엄니도영\s*){2,}/g, '엄니도영 ')
 }
 
 export function storeLocation({region_id, address}) {

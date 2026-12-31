@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 
 // transform: 응답 항목을 화면에서 쓸 값으로 바꾼다(예: 상품 정보 → 화면용 상품 객체).
-export function useSearch(path, criteria, delay = 0, transform = items => items, onSuccess = () => {}) {
+export function useSearch(path, criteria, delay = 0, transform = items => items, onSuccess = () => {}, legacySorts = {}) {
   const results = shallowRef([])
   const pending = ref(false)
   const failed = ref(false)
@@ -18,6 +18,7 @@ export function useSearch(path, criteria, delay = 0, transform = items => items,
     if (!params) return
 
     const controller = new AbortController()
+    let requestParams = params
     let page = 1
     let running = false
     fetchPage = async (action = 'initial') => {
@@ -26,12 +27,17 @@ export function useSearch(path, criteria, delay = 0, transform = items => items,
       pending.value = true
       failed.value = false
       try {
-        const query = new URLSearchParams(params)
+        const query = new URLSearchParams(requestParams)
         if (page > 1) query.set('page', page)
-        const response = await fetch(`/api/v1/user/${path}?${query}`, {
-          signal: controller.signal,
-          cache: 'no-store',
-        })
+        const request = () => fetch(`/api/v1/user/${path}?${query}`, {signal:controller.signal, cache:'no-store'})
+        let response = await request()
+        const legacySort = legacySorts[requestParams.sort]
+        if (page === 1 && response.status === 422 && legacySort) {
+          // 배포 중 구버전이 새 정렬을 거부하면 모든 페이지를 구버전 정렬로 받는다.
+          query.set('sort', legacySort)
+          response = await request()
+          if (response.ok) requestParams = {...requestParams, sort:legacySort}
+        }
         if (!response.ok) throw new Error('Search failed')
         const { data } = await response.json()
         const items = Array.isArray(data) ? data : data?.items

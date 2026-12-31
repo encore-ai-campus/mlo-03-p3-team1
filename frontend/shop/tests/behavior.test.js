@@ -143,3 +143,25 @@ test('검색 성공만 계측하고 더 보기와 실패 후 재시도를 구분
   assert.deepEqual(requests.map(r => [r.page, r.action]), [[1, 'initial'], [2, 'retry']])
   assert.equal(requests[0].total, 5)
 })
+
+test('구버전 검색이 인기순을 거부하면 첫 페이지와 더 보기에 같은 구버전 정렬을 쓴다', async t => {
+  const requestedPages = []
+  t.mock.method(globalThis, 'fetch', async url => {
+    const params = new URL(url, 'https://shop.test').searchParams
+    const sort = params.get('sort')
+    const page = Number(params.get('page') ?? 1)
+    requestedPages.push([sort, page])
+    if (sort === 'source_reviews') return new Response(null, {status:422})
+    return Response.json({data:{items:[page],total:2}})
+  })
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const search = scope.run(() => useSearch('search/storefront/products', ref({q:'선크림',sort:'source_reviews'}),
+    0, undefined, undefined, {source_reviews:'rank'}))
+
+  await new Promise(resolve => setImmediate(resolve))
+  await search.loadMore()
+
+  assert.deepEqual(requestedPages, [['source_reviews', 1], ['rank', 1], ['rank', 2]])
+  assert.deepEqual(search.results.value, [1, 2])
+})

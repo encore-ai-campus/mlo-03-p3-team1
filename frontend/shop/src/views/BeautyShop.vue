@@ -193,6 +193,7 @@ const disclosure = ref(null)
 const detailStock = ref(null)
 const disclosureState = ref('loading')
 const detailImages = ref([])
+const productReviews = ref(null)
 let detailRequest = 0
 async function detailStats(id){
   const request = ++detailRequest
@@ -282,7 +283,7 @@ const lookup = ref(''),
   byStore = ref(false)
 const mood = ref('전체')
 const themes = {전체:'', 립:'립', 색조:'메이크업', 패치:'패치', 스킨케어:'스킨케어', 헤어:'헤어케어', 향수:'향수'}
-const picks = computed(() => products.filter(p=>match(p,themes[mood.value])).sort((a,b)=>rank(a)-rank(b)).slice(0,10))
+const picks = computed(() => products.filter(p=>match(p,themes[mood.value])).sort(comparePopularity).slice(0,10))
 function checkStock(value = '') {
   show('매장 재고 찾기',current.value,value)
 }
@@ -336,9 +337,12 @@ const stockSearch = ref(''),
 const key = (s) => s.toLowerCase().replaceAll(' ', '')
 const match = (p, s) => p.keywords.includes(key(s))
 const rank = p => Math.min(...p.paths.map(c=>c.rank))
+function comparePopularity(a, b) {
+  return (b.source_review_count ?? 0) - (a.source_review_count ?? 0) || a.id - b.id
+}
 const limit=ref(40)
 watch([view,term,group,sub,sort,()=>route.fullPath],()=>limit.value=40)
-const searchSort = {'인기순':'rank','낮은 가격순':'low','높은 가격순':'high','할인율순':'sale','신상품순':'new'}
+const searchSort = {'인기순':'source_reviews','낮은 가격순':'low','높은 가격순':'high','할인율순':'sale','신상품순':'new'}
 const {results: productResults, total: productTotal, pending: productPending, failed: productFailed,
   hasMore: moreProducts, loadMore: loadMoreProducts, retry: retryProducts} =
   useSearch('search/storefront/products', () => term.value.trim() ? {
@@ -349,7 +353,7 @@ const {results: productResults, total: productTotal, pending: productPending, fa
     trackBehavior('SEARCH_PERFORMED', { search_request_id: crypto.randomUUID(),
       entry_source: 'search', query_length: Math.min(150, params.q.length), result_count: total, page,
       search_action: action, ...(params.category_id ? { category_id: params.category_id } : {}) })
-  })
+  }, {source_reviews:'rank'})
 const bannerProducts = computed(() => selectBannerProducts(products, activeBanner.value?.id, stocks.value))
 const filtered = computed(() => (activeBanner.value && !panel.value ? bannerProducts.value : term.value.trim() ? productResults.value : products).filter(
     (p) =>
@@ -362,7 +366,7 @@ const availableBrands=computed(()=>[...new Set(filtered.value.map(p=>p.brand))].
 const listing=computed(()=>{
   const list=filtered.value.filter(p=>!selectedBrands.value.length||selectedBrands.value.includes(p.brand))
   if (term.value.trim()) return list
-  if (sort.value === '인기순') list.sort((a, b) => rank(a) - rank(b))
+  if (sort.value === '인기순') list.sort(comparePopularity)
   if (view.value === '신상품' && sort.value === '신상품순') list.reverse()
   if (sort.value === '낮은 가격순') list.sort((a, b) => a.price - b.price)
   if (sort.value === '높은 가격순') list.sort((a, b) => b.price - a.price)
@@ -631,8 +635,11 @@ function search(q) {
 function like(id) {
   const p=byId[id]
   const info=stats.value[id]||p
-  stats.value[id]={reviews:info.reviews,reviews_capped:info.reviews_capped,likes:Math.max(0,info.likes+(likes.value.includes(id)?-1:1))}
-  likes.value = likes.value.includes(id) ? likes.value.filter((x) => x !== id) : [...likes.value, id]
+  const liked = likes.value.includes(id)
+  stats.value[id]={reviews:info.reviews,reviews_capped:info.reviews_capped,likes:Math.max(0,info.likes+(liked?-1:1))}
+  likes.value = liked ? likes.value.filter((x) => x !== id) : [...likes.value, id]
+  if (!liked) showProductFeedback({id, text:'좋아요', liked:true})
+  else if (productFeedback.value?.id === id && productFeedback.value.liked) productFeedback.value = null
 }
 let timer
 function toast(s) {
@@ -641,10 +648,15 @@ function toast(s) {
   timer = setTimeout(() => (notice.value = ''), 2200)
 }
 onUnmounted(() => clearTimeout(timer))
-const cartAdded=ref(null)
-let addedTimer
+const productFeedback = ref(null)
+let feedbackTimer
+function showProductFeedback(feedback) {
+  productFeedback.value = feedback
+  clearTimeout(feedbackTimer)
+  feedbackTimer = setTimeout(() => productFeedback.value = null, 1000)
+}
 let adding=false
-onUnmounted(()=>clearTimeout(addedTimer))
+onUnmounted(() => clearTimeout(feedbackTimer))
 async function add(p,n=1,openCart=false){
   if(adding)return
   const previous=cart.value[p.id]||0
@@ -665,9 +677,7 @@ async function add(p,n=1,openCart=false){
       entry_source: panel.value === '상품 상세' ? 'product_detail' : entrySource(),
       cart_scope: memberId ? 'member' : 'guest' })
     if(openCart)await router.push({path:'/',query:{page:'장바구니'}})
-    cartAdded.value={id:p.id,text:n+'개 담기',inCart:openCart}
-    clearTimeout(addedTimer)
-    addedTimer=setTimeout(()=>cartAdded.value=null,1000)
+    showProductFeedback({id:p.id,text:n+'개 담기',inCart:openCart})
   }finally{adding=false}
 }
 const validDelivery = computed(() => recipient.value.trim() && /^\d{5}$/.test(postcode.value) && address.value.trim())
@@ -678,7 +688,7 @@ const deliveryAddReason = computed(() => {
   if (busy.value || savingAddress.value) return '잠시만 기다려 주세요.'
   return ''
 })
-const recentAddresses = ref([]), recentAddressError = ref(''), saveForLater = ref(false), savingAddress = ref(false)
+const recentAddress = ref(null), recentAddressError = ref(''), saveForLater = ref(false), savingAddress = ref(false)
 const placing = ref(false)
 const deliveryInput = () => cleanAddress({ recipient: recipient.value, zip: postcode.value, street: address.value, detail: detail.value })
 watch([panel, () => user.value?.user_id], async ([page, owner], _, onCleanup) => {
@@ -688,7 +698,7 @@ watch([panel, () => user.value?.user_id], async ([page, owner], _, onCleanup) =>
   recentAddressError.value = ''
   try {
     const rows = await fetchRecentAddresses()
-    if (!cancelled && owner === user.value?.user_id) recentAddresses.value = rows
+    if (!cancelled && owner === user.value?.user_id) recentAddress.value = rows[0] ?? null
   } catch (e) { if (!cancelled) recentAddressError.value = e.message }
 })
 async function saveDeliveryAddress(value = deliveryInput()) {
@@ -740,13 +750,13 @@ async function findAddress() {
     }
   } finally { loading.value=false }
 }
-function fillAddress(a){
+function fillAddress(a, announce = true){
   recipient.value=a.recipient
   postcode.value=a.zip
   address.value=a.street
   detail.value=a.detail
   searching.value = manual.value = false
-  toast('선택한 배송지를 입력했어요. 받는 분과 주소를 확인해 주세요.')
+  if (announce) toast('선택한 배송지를 입력했어요. 받는 분과 주소를 확인해 주세요.')
 }
 watch([sessionReady,recentKey],()=>{
   recent.value=sessionReady.value?readRecent():[]
@@ -761,9 +771,19 @@ watch([sessionReady,()=>route.fullPath],()=>{
 },{immediate:true,flush:'post'})
 watch(()=>user.value?.user_id,()=>{
   recipient.value=postcode.value=address.value=detail.value=''
-  recentAddresses.value = []
+  recentAddress.value = null
   saveForLater.value = false
   behavior?.setRegion(null)
+})
+watch([panel, () => user.value?.user_id, () => account.value.addresses[0]], ([page, owner, primary], [previousPage, previousOwner]) => {
+  if (page !== '주문서' || !owner) return
+  if (previousPage !== page || previousOwner !== owner) {
+    recipient.value = postcode.value = address.value = detail.value = ''
+    saveForLater.value = false
+  }
+  if (primary && !searching.value && !recipient.value && !postcode.value && !address.value && !detail.value) {
+    fillAddress(primary, false)
+  }
 })
 async function place() {
   if (!user.value) return go('로그인')
@@ -810,7 +830,7 @@ watch(stockView,view=>{
 </script>
 
 <template>
-  <span class="cartAnnouncement" role="status">{{cartAdded?.text}}</span>
+  <span class="cartAnnouncement" role="status">{{productFeedback?.text}}</span>
   <div class="shop">
     <header @mouseleave="menuOpen=false" @keydown.esc="menuOpen=false" @focusout="e=>{if(!e.currentTarget.contains(e.relatedTarget))menuOpen=false}">
       <div class="wrap acNav" @mouseenter="menuOpen=false">
@@ -978,7 +998,9 @@ watch(stockView,view=>{
             <div class="price">
               <em v-if="p.sale">{{ p.sale }}%</em>{{ money(p.price) }} <del v-if="p.price < p.list">{{ money(p.list) }}</del>
             </div>
-            <span v-if="cartAdded?.id===p.id && !cartAdded.inCart" class="cartAdded">{{cartAdded.text}}</span>
+            <span v-if="productFeedback?.id===p.id && !productFeedback.inCart" class="cartAdded" :class="{likeAdded:productFeedback.liked}">
+              <Icon v-if="productFeedback.liked" name="heart" />{{productFeedback.text}}
+            </span>
             </div>
           </button>
           <button
@@ -1058,11 +1080,18 @@ watch(stockView,view=>{
           <div v-if="ratingScore(current)" class="productRating" :aria-label="`상품 평점 5점 만점에 ${ratingScore(current)}점`">
             ★ <strong>{{ ratingScore(current).toFixed(1) }}</strong> <span>상품 평점 · 만족도 {{ current.rating }}%</span>
           </div>
-          <div class="productCounts">리뷰 <strong>{{reviewCount(stats[current.id]||current)}}</strong> <span>♡ 좋아요 <strong>{{Number((stats[current.id]||current).likes||0).toLocaleString()}}</strong></span></div>
+          <div class="productCounts">
+            <button type="button" class="reviewJump" aria-controls="product-reviews" :disabled="disclosureState !== 'ready'" @click="productReviews?.openReviews()">
+              리뷰 <strong>{{reviewCount(stats[current.id]||current)}}</strong>
+            </button>
+            <span>♡ 좋아요 <strong>{{Number((stats[current.id]||current).likes||0).toLocaleString()}}</strong></span>
+          </div>
           <div class="price unitPrice"><span>상품 단가</span>
             <em v-if="current.sale">{{ current.sale }}%</em>{{ money(current.price) }} <del v-if="current.price < current.list">{{ money(current.list) }}</del>
           </div>
-          <span v-if="cartAdded?.id===current.id && !cartAdded.inCart" class="cartAdded">{{cartAdded.text}}</span>
+          <span v-if="productFeedback?.id===current.id && !productFeedback.inCart" class="cartAdded" :class="{likeAdded:productFeedback.liked}">
+            <Icon v-if="productFeedback.liked" name="heart" />{{productFeedback.text}}
+          </span>
           </div>
           <div v-if="benefitBadges(current).length" class="benefitBadges">
             <span v-for="badge in benefitBadges(current)" :key="badge">{{ badge }}</span>
@@ -1097,7 +1126,7 @@ watch(stockView,view=>{
         </section>
         <ProductDisclosure :info="disclosure" :state="disclosureState" @retry="detailStats(current.id)" />
         <template v-if="disclosureState === 'ready'">
-          <ProductReviews :key="'reviews-'+current.id" :product="current" :notice="reviewNotice" @write="writeReview(current)" />
+          <ProductReviews :key="'reviews-'+current.id" ref="productReviews" :product="current" :notice="reviewNotice" @write="writeReview(current)" />
           <ProductQuestions :key="'questions-'+current.id" :product="current" @ask="askAbout(current)" />
         </template>
         <ProductGuide />
@@ -1261,12 +1290,16 @@ watch(stockView,view=>{
           </div>
           <template v-else>
             <div v-for="p in basket" :key="p.id" class="line">
-              <div class="pack mini" :style="p.photo"></div>
+              <RouterLink v-if="panel === '장바구니'" class="pack mini cartProductLink" :style="p.photo"
+                :to="{path:'/',query:{page:'상품 상세',id:p.id}}" :aria-label="p.name + ' 상세 보기'" />
+              <div v-else class="pack mini" :style="p.photo"></div>
               <div>
                 <div class="cartFeedbackArea">
-                  {{ p.brand }} {{ p.name }}
+                  <RouterLink v-if="panel === '장바구니'" class="cartProductLink"
+                    :to="{path:'/',query:{page:'상품 상세',id:p.id}}">{{ p.brand }} {{ p.name }}</RouterLink>
+                  <template v-else>{{ p.brand }} {{ p.name }}</template>
                   <div class="itemAmount"><span>{{money(p.price)}} × {{quantities[p.id]}}개</span><b>{{money(p.price * quantities[p.id])}}</b></div>
-                  <span v-if="panel==='장바구니' && cartAdded?.inCart && cartAdded.id===p.id" class="cartAdded">{{cartAdded.text}}</span>
+                  <span v-if="panel==='장바구니' && productFeedback?.inCart && productFeedback.id===p.id" class="cartAdded">{{productFeedback.text}}</span>
                 </div>
                 <div v-if="panel === '장바구니'" class="step">
                   <button :disabled="cart[p.id] <= 1" @click="cart[p.id]--">−</button>{{ cart[p.id]
@@ -1294,11 +1327,13 @@ watch(stockView,view=>{
               <section class="deliveryChoices" aria-labelledby="delivery-choice-title">
                 <h3 id="delivery-choice-title">어디로 보내드릴까요?</h3>
                 <p>배송지 우편번호로 출고 권역을 정해요. 주문 전 주소를 확인해 주세요.</p>
-                <h4 v-if="recentAddresses.length"><span>최근 주문에 사용한 배송지</span></h4>
-                <div v-for="(a,i) in recentAddresses" :key="'recent-'+i" class="deliveryCard deliveryCardWhite">
-                  <span><strong>{{a.recipient}}</strong><small>{{a.zip}} · {{a.street}} {{a.detail}}</small></span>
-                  <button type="button" class="acBtn" @click="fillAddress(a)">이 배송지 사용하기</button>
-                </div>
+                <template v-if="recentAddress">
+                  <h4><span>최근 주문에 사용한 배송지</span></h4>
+                  <div class="deliveryCard deliveryCardWhite">
+                    <span><strong>{{recentAddress.recipient}}</strong><small>{{recentAddress.zip}} · {{recentAddress.street}} {{recentAddress.detail}}</small></span>
+                    <button type="button" class="acBtn" @click="fillAddress(recentAddress)">이 배송지 사용하기</button>
+                  </div>
+                </template>
                 <p v-if="recentAddressError" role="status">{{recentAddressError}}</p>
                 <h4 v-if="account.addresses.length"><span>저장된 배송지</span></h4>
                 <div v-for="(a,i) in account.addresses" :key="'saved-'+i" class="deliveryCard deliveryCardWhite">
@@ -1308,7 +1343,7 @@ watch(stockView,view=>{
                 <div class="newDeliveryInput">
                   <h4><span>배송지 새로 입력하기</span></h4>
                   <label
-                    >받는 분<input v-model="recipient" required maxlength="30" placeholder="이름 입력"
+                    >받는 분<input v-model="recipient" class="deliveryTextInput" required maxlength="30" placeholder="이름 입력"
                   /></label>
                   <label for="zip">배송지</label>
                   <div class="zipRow">
@@ -1320,7 +1355,7 @@ watch(stockView,view=>{
                     <div ref="finder" class="postcodeBox"></div>
                   </section>
                   <input aria-label="기본주소" v-model="address" :readonly="!manual" required maxlength="120" placeholder="도로명 또는 지번 주소"/>
-                  <input aria-label="상세주소" ref="detailField" v-model="detail" maxlength="100" placeholder="상세주소 (동·호수 등, 선택)"/>
+                  <input aria-label="상세주소" ref="detailField" v-model="detail" class="deliveryTextInput" maxlength="100" placeholder="상세주소 (동·호수 등, 선택)"/>
                   <div class="saveDelivery">
                     <label><input type="checkbox" v-model="saveForLater" />이 배송지를 다음에도 사용하기</label>
                     <span class="deliveryAddWrap" :tabindex="deliveryAddReason ? 0 : -1" :aria-describedby="deliveryAddReason ? 'delivery-add-hint' : undefined">

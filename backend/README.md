@@ -332,11 +332,11 @@ HAProxy에서도 각 서버의 8000번 포트로 `GET /health`를 요청합니�
 - 운영은 `app.main:app` 하나로 실행합니다. 서비스 하나만 로컬에서 확인하려면 `backend/`에서 `python -m uvicorn services.order.main:app --port 8001`처럼 실행합니다.
 - 패키지의 `__init__.py`에는 import를 넣지 않습니다. Kafka 컨슈머 환경에는 FastAPI와 SQLAlchemy가 없습니다.
 
-## 상품 카탈로그 데이터 (올리브영 HAR)
+## 상품 카탈로그 데이터 (원본 자료 HAR)
 
 `docs/product_category.txt`의 11개 대분류와 하위 품목에 맞춰 실제 상품 데이터를 넣기 위한 도구입니다.
 
-1. 브라우저 개발자 도구의 Network 탭에서 **Preserve log**를 켜고, 올리브영 하위 카테고리 목록 페이지를 직접 열어 둘러본 뒤 HAR로 저장합니다.
+1. 브라우저 개발자 도구의 Network 탭에서 **Preserve log**를 켜고, 원본 사이트의 하위 카테고리 목록 페이지를 직접 열어 둘러본 뒤 HAR로 저장합니다.
 2. `backend/`에서 추출 스크립트를 실행합니다. 사이트에 요청을 보내지 않고, HAR에 저장된 응답 본문만 읽습니다.
 
 ```sh

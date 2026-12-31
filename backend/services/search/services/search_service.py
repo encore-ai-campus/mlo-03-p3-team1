@@ -43,6 +43,9 @@ def products(engine, query, include_categories, pagination, sort, category_id, b
     if not keywords:
         return pagination.result([], 0)
     provider = os.getenv("PRODUCT_SEARCH_BACKEND", "mariadb").lower() if storefront else "mariadb"
+    # 원본 자료의 리뷰수는 검색 인덱스에 저장하지 않으므로 페이지 전체를 DB에서 정렬한다.
+    if sort == "source_reviews" and provider == "elasticsearch":
+        provider = "mariadb"
     if provider == "elasticsearch":
         items, total = es_products(query, include_categories, pagination, sort, category_id, brand)
         if items:

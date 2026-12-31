@@ -48,7 +48,6 @@ export function useMember(guestCart,guestLikes,go,toast){
       if(a!==account.value) return
       const result=await request('preferences',{...body,...revision()})
       user.value.revision=result.revision
-      toast('저장했습니다.')
     })
   },{deep:true,flush:'post'})
   function action(path,body={},next){
