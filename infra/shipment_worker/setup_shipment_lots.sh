@@ -23,6 +23,21 @@ for config in "$migration_env" "$runtime_env" "$projection_env"; do
     }
 done
 
+python3 - <<'PY'
+import json
+from urllib.request import urlopen
+
+for port, connector in ((8083, "product-connector"), (8084, "lot_bronze_s3_sink_connector01")):
+    with urlopen(f"http://127.0.0.1:{port}/connectors/{connector}/status", timeout=5) as response:
+        status = json.load(response)
+    tasks = status["tasks"]
+    if status["connector"]["state"] != "RUNNING" or not tasks or any(
+        task["state"] != "RUNNING" for task in tasks
+    ):
+        raise SystemExit(f"Required LOT CDC connector is not running: {connector}")
+    print(f"Required LOT CDC connector is running: {connector}")
+PY
+
 id "$account" >/dev/null 2>&1 || useradd --system --home-dir "$root" --shell /usr/sbin/nologin "$account"
 install -d -m 755 "$root" "$root/releases"
 exec 9>"$root/deploy.lock"
