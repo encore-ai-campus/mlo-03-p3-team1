@@ -10,7 +10,7 @@ from common.search import literal_contains_pattern, split_keywords
 from common.shipment import settings as shipment_settings, workflow as shipment_workflow
 from common.stock import ledger
 
-from . import order_repository
+from . import order_event_repository, order_repository
 
 
 def checkout(member, data):
@@ -40,6 +40,8 @@ def checkout(member, data):
     member.run("""INSERT INTO order_payments(user_id,order_id,method,approval_no,amount)
                 VALUES(:uid,:oid,:method,:approval,:amount)""",
              oid=oid, method=data.method, approval=token_hex(6).upper(), amount=data.amount)
+    # 같은 트랜잭션에 이벤트를 남긴다. Kafka에는 접속하지 않으므로 Kafka가 멈춰도 주문은 처리된다.
+    order_event_repository.record_placed(member.db, oid, member.uid, center, data.amount, data.method, items)
     if not data.direct:
         member.run("DELETE FROM cart_items WHERE user_id=:uid")
     member.event("주문 접수 · 배송지 이용")

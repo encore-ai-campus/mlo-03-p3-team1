@@ -89,6 +89,12 @@ python -m scripts.manage_admin list
 
 `backend/`에서 `python -m scripts.backfill_cdc_detail_image_urls`로 대상 건수를 확인합니다. MongoDB 컬렉션 `cdc_shop_product` 쓰기 권한으로 `--apply`를 붙이면 상품별로 고정 무작위 배정한 이미지 묶음의 URL을 저장하고 전수 대조합니다. 이 필드는 MariaDB와 Kafka에 없으므로 CDC 문서를 다시 적재하면 사라질 수 있습니다. 상품을 새로 적재하거나 CDC 문서를 재생성한 뒤에는 이 명령을 다시 실행해 URL을 확인합니다. API 응답에 들어 있는 URL로 Blue·Green에서 MinIO 이미지가 열리는지 확인합니다.
 
+### 주문 이벤트
+
+주문이 저장될 때 같은 트랜잭션에서 `ORDER_PLACED` 이벤트를 `shop_outbox`에 한 건 저장합니다. 장바구니 주문과 바로구매가 모두 해당하며, 주문이 실패하면 이벤트도 남지 않습니다. 백엔드는 Kafka에 접속하지 않고, Debezium이 이 테이블을 읽어 `event_shop_order`로 발행합니다. 본문은 `services/order/repositories/order_event_repository.py`에서 만들며 이름·주소·연락처는 넣지 않습니다. 커넥터는 [주문 이벤트 Kafka 구성](../infra/kafka_connect/shop_order/README.md)을 참고합니다.
+
+**통합 앱(8000)과 주문(8004)을 배포하기 전에 DB에 `sql/modules/shop_outbox.sql`을 적용합니다.** 테이블이 없으면 모든 주문이 실패합니다. 커넥터가 없거나 멈춰도 주문은 처리되고, 이벤트는 테이블에 쌓입니다.
+
 ### 출고 작업 (피킹·포장·출고)
 
 온라인 결제가 끝나면 주문마다 출고 작업을 만들고 피킹 → 포장 → 출고 → 배송 완료를 기록합니다. 상태, 고객에게 보이는 주문 단계, 이벤트(`logistics_outbox`)를 `common/shipment/workflow.py`에서 한 트랜잭션으로 바꿉니다. 재고는 결제할 때 이미 차감하므로 다시 바꾸지 않습니다. 주문에 배정된 LOT 이력이 있으면 피킹 상품에 연결하고, LOT를 추적하지 않는 주문은 비워 둡니다. 고객은 피킹을 시작하기 전까지만 직접 취소할 수 있습니다.
@@ -133,7 +139,7 @@ python -m scripts.manage_shipment_flow workers DC-01 PICKING 6 --admin admin@exa
 
 #### 테이블 적용 순서
 
-결제가 출고 센터와 LOT 배정을 읽으므로 `warehouse.sql` → `stock_movement.sql` → `inventory_lots.sql` → `inventory_admin_operations.sql` → `shipment.sql` 순서로 적용합니다. LOT 추적(`ORDER_LOT_TRACKING_ENABLED`)이 꺼져 있어도 `stock_lot_movements` 테이블은 있어야 합니다.
+결제가 출고 센터와 LOT 배정을 읽으므로 `warehouse.sql` → `stock_movement.sql` → `inventory_lots.sql` → `inventory_admin_operations.sql` → `shipment.sql` → `shop_outbox.sql` 순서로 적용합니다. LOT 추적(`ORDER_LOT_TRACKING_ENABLED`)이 꺼져 있어도 `stock_lot_movements` 테이블은 있어야 합니다.
 
 LOT 추적이 켜져 있거나 주문에 LOT 이력이 있으면 상품별 주문 수량, LOT 배정 합계, 피킹 수량을 대조합니다. 다르면 결제 전체를 롤백하고 409를 돌려주며, 원인은 `출고 작업 생성 중단`으로 시작하는 로그에 남깁니다.
 
