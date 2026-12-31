@@ -68,7 +68,7 @@ npm run build
 
 ## 배포
 
-운영 주소는 `https://admin.omni.o-r.kr/warehouse/`이며 끝의 `/`까지 입력합니다. PR에 `🖥️ Frontend`와 `🏭 Warehouse` 라벨을 붙여 `main`에 머지하면 Jenkins가 두 Nginx 서버에 배포합니다. 라벨이 없으면 배포하지 않습니다. 검증과 복구 방식은 [Jenkins 배포 문서](../../infra/jenkins/frontend/README.md#가상-물류센터-배포)를 참고합니다.
+운영 주소는 `https://admin.omni.o-r.kr/warehouse/`이며 끝의 `/`까지 입력합니다. 관리자 화면에서는 메뉴의 `가상 물류센터`(자유 플레이)나 전국 물류 네트워크의 센터 상세에 있는 `물류센터 운영관리`(센터 운영)로 엽니다. 센터 목록(`src/center/centers.ts`)을 바꾸면 관리자의 `frontend/admin/src/shared/virtual_warehouse.js`도 맞춥니다. PR에 `🖥️ Frontend`와 `🏭 Warehouse` 라벨을 붙여 `main`에 머지하면 Jenkins가 두 Nginx 서버에 배포합니다. 라벨이 없으면 배포하지 않습니다. 검증과 복구 방식은 [Jenkins 배포 문서](../../infra/jenkins/frontend/README.md#가상-물류센터-배포)를 참고합니다.
 
 하위 경로로 배포하므로 운영 빌드에는 `--base=/warehouse/`가 필요합니다. Git Bash는 이 값을 Windows 경로로 바꾸므로 직접 빌드할 때는 PowerShell을 쓰거나 앞에 `MSYS_NO_PATHCONV=1`을 붙입니다.
 

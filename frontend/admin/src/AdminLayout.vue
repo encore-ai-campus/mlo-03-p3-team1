@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getFacility } from './shared/simulation'
+import { warehouseUrl } from './shared/virtual_warehouse'
 import { admin, checkSession, expired, locked, logout, takeChangedNotice, verification } from './shared/admin_api'
 import BrandMark from './BrandMark.vue'
 import LoginDialog from './login/LoginDialog.vue'
@@ -52,6 +53,7 @@ async function leave() {
             :class="{ 'router-link-active': $route.path.startsWith(`/admin/${name}`) }">
             {{ label }}
           </RouterLink>
+          <a :href="warehouseUrl()" target="_blank" rel="noopener" title="새 탭에서 열립니다.">가상 물류센터 ↗</a>
         </nav>
         <span class="demo">시뮬레이션</span>
         <div v-if="admin" class="account">

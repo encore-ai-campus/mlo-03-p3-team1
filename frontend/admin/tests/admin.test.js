@@ -10,6 +10,7 @@ import { visibleTiles } from '../src/network/detail_tiles.js'
 import { areaOf, filterByProduct, networkData, palette, regionalStock } from '../src/network/warehouse.js'
 import korea from '../src/network/korea.json' with { type: 'json' }
 import { facilities, getFacility } from '../src/shared/simulation.js'
+import { warehouseUrl } from '../src/shared/virtual_warehouse.js'
 
 test('권역 도넛은 중앙센터와 매장을 한 번씩 세고 상태가 없는 거점도 포함한다', () => {
   const totals = regionalStock([
@@ -688,4 +689,20 @@ test('등록 결과를 모르는 실패만 응답 유실로 본다', async () =>
   const { noAnswer } = await import('../src/products/product_api.js')
   for (const error of [{}, { status: 200 }, { status: 502 }, { status: 504 }]) assert.equal(noAnswer(error), true)
   for (const error of [{ status: 401 }, { status: 409 }, { status: 422 }, { unsent: true }]) assert.equal(noAnswer(error), false)
+})
+
+test('물류센터 운영관리는 보고 있는 센터의 시뮬레이션으로 연결한다', () => {
+  assert.equal(warehouseUrl(), '/warehouse/')
+  assert.equal(warehouseUrl({ id: 'DC-05', type: '중앙 물류센터' }), '/warehouse/?center=DC-05')
+})
+
+test('시뮬레이션이 없는 거점에는 물류센터 운영관리 주소를 만들지 않는다', () => {
+  // 시뮬레이션은 모르는 센터 코드를 받으면 자유 플레이로 열린다.
+  const source = readFileSync(new URL('../../warehouse/src/center/centers.ts', import.meta.url), 'utf8')
+  const supported = [...source.matchAll(/id: '([^']+)', name:/g)].map(match => match[1])
+  assert(supported.length > 0)
+  assert.deepEqual(places.filter(p => warehouseUrl(p)).map(p => p.id).sort(), supported.sort())
+  for (const type of ['오프라인 매장', '지역 물류센터', '택배 허브', '배송 터미널']) {
+    assert.equal(warehouseUrl({ id: 'DC-01', type }), null, type)
+  }
 })
