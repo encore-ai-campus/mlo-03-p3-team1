@@ -1,38 +1,63 @@
 <script setup>
 import { onUnmounted, ref } from 'vue'
+import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import BeautyShop from './BeautyShop.vue'
-import { installCatalog, installStores } from '../services/catalog'
+import { catalogComplete, installCatalog, installCategories, installStores } from '../services/catalog'
+import { menuCategories } from '../services/category_menu'
+import { findBanner } from '../services/banner_catalog'
 import brandMark from '../assets/omni_favicon.svg'
 
-const ready = ref(false)
+const route = useRoute()
+const router = useRouter()
+// 상품 전체를 참조하는 패널·기획전·찜은 진입할 때에만 기존 데이터를 준비한다.
+function needsCatalog({query}) {
+  return Boolean(query.page || findBanner(query.banner) || query.list === '찜한 상품')
+}
+if (!catalogComplete.value) installCategories(menuCategories)
+const ready = ref(catalogComplete.value || !needsCatalog(route))
 const error = ref(false)
 const progress = ref(0)
-const controller = new AbortController()
-let revealTimer
+const loading = ref(false)
+let controller
+let destination
 
 onUnmounted(() => {
-  controller.abort()
-  clearTimeout(revealTimer)
+  controller?.abort()
 })
 
-async function load() {
+async function load(to) {
+  controller?.abort()
+  destination = to.fullPath
   error.value = false
+  loading.value = false
+  if (catalogComplete.value || !needsCatalog(to)) {
+    ready.value = true
+    return true
+  }
+  controller = new AbortController()
+  const {signal} = controller
+  loading.value = true
   progress.value = 0
   try {
-    const response = await fetch('/api/v1/user/products', { cache: 'no-store', signal: controller.signal })
+    const response = await fetch('/api/v1/user/products', { cache: 'no-store', signal })
     if (!response.ok) throw new Error('상품 목록 요청에 실패했습니다.')
     progress.value = 50
     const { data } = await response.json()
+    if (signal.aborted) return false
     installCatalog(data)
     if (data.stores) installStores(data.stores)
     progress.value = 100
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    revealTimer = setTimeout(() => { ready.value = true }, reducedMotion ? 0 : 180)
+    ready.value = true
+    return true
   } catch {
-    if (!controller.signal.aborted) error.value = true
+    if (!signal.aborted) error.value = true
+    return false
+  } finally {
+    if (!signal.aborted) loading.value = false
   }
 }
-load()
+if (!ready.value) load(route)
+onBeforeRouteUpdate(load)
 </script>
 <template>
   <BeautyShop v-if="ready" />
@@ -42,7 +67,7 @@ load()
       <h2 id="startup-title">엄니도영<span aria-hidden="true"></span></h2>
       <div v-if="error" class="startup-error">
         <p role="alert">상품을 불러오지 못했어요.</p>
-        <button type="button" @click="load">다시 시도</button>
+        <button type="button" @click="load(route)">다시 시도</button>
       </div>
       <div v-else class="startup-progress">
         <div class="startup-progress-label">
@@ -62,9 +87,28 @@ load()
       </div>
     </div>
   </section>
+  <div v-if="ready && (loading || error)" class="transitionStatus" role="status">
+    <template v-if="error">
+      상품을 불러오지 못했어요.
+      <button type="button" @click="router.push(destination)">다시 시도</button>
+      <button type="button" @click="error = false">닫기</button>
+    </template>
+    <template v-else>상품을 불러오는 중입니다.</template>
+  </div>
 </template>
 
 <style scoped>
+.transitionStatus {
+  position: fixed;
+  z-index: 1000;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 20px;
+  border-radius: 12px;
+  background: #142c24;
+  color: white;
+}
 .startup {
   position: fixed;
   inset: 0;
@@ -74,7 +118,7 @@ load()
   padding: 24px;
   background: radial-gradient(ellipse at 50% 12%, #e5f6e8, transparent 65%), #f6f9f5;
   color: #142c24;
-  font-family: Pretendard, system-ui, sans-serif;
+  font-family: 'Pretendard Variable', system-ui, sans-serif;
 }
 
 .startup-panel {

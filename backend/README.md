@@ -83,7 +83,8 @@ python -m scripts.manage_admin list
 - `GET /api/v1/user/products/{pid}/stats`는 MongoDB 컬렉션 `cdc_shop_product`의 상품·가격·`detail_image_urls`와 `cdc_shop_review`의 리뷰 건수를 사용합니다. Kafka 토픽과 MongoDB 컬렉션에는 같은 이름을 사용합니다. CDC 지연에 따라 표시 가격은 결제 시점의 가격과 다를 수 있습니다.
 - `detail_image_urls`가 문서에 없거나 비어 있으면 API가 적재 스크립트와 같은 규칙으로 상품 ID에서 계산해 반환합니다. 저장된 값이 있으면 그 값을 우선합니다.
 - 리뷰와 공개 Q&A는 각각 `cdc_shop_review`, `cdc_shop_product_question`를 사용합니다. 공개 Q&A는 복제된 문의만 표시합니다. MongoDB 오류 시 503을 반환합니다.
-- 카탈로그 탐색·매장 재고·결제 검증에는 기존 API를 사용합니다. CDC 상세 응답에는 세 컬렉션에 없는 상품 고시가 비어 있습니다.
+- `GET /api/v1/user/products?page=1&page_size=10`은 MongoDB `cdc_shop_product`에서 카드에 필요한 필드만 조회합니다. 홈 기본 목록과 전체 상품은 상품 조회에 MariaDB를 사용하지 않습니다. 분류를 지정하면 CDC에 없는 추가 진열 연결만 MariaDB `product_category_links`에서 보완합니다. CDC 조회 오류는 503으로 반환합니다. MongoDB 미설정 개발 환경에서만 MariaDB로 페이지를 조회합니다.
+- `page` 생략 시 기존 전체 카탈로그를 반환합니다. 온라인·매장 재고와 결제 검증에는 기존 API를 사용합니다.
 
 #### 상세 문서 적재와 검증
 

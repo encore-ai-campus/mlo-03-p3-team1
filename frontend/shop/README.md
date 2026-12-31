@@ -49,7 +49,8 @@ SPA 경로는 Nginx에서 `try_files $uri $uri/ /index.html`로 처리하고 `/a
 
 고객용 매장 기준 자료는 기존 ST 코드와 좌표를 유지한 스냅샷입니다. 관리자 그래프 파일을 런타임 import하지 않습니다. 실제 매장 재고 조회는 기존 DB API를 사용하며, 관심 매장 기준 자료와 재고 API는 구분합니다. 기준 자료를 갱신할 때 기존 회원의 매장 ID가 바뀌지 않도록 검증합니다.
 
-- GET /api/v1/user/products에서 products, product_categories, product_category_links를 읽습니다. 실패하면 재시도 화면을 표시합니다.
+- 첫 진입 시 홈은 `GET /api/v1/user/products?page=1&page_size=10`, 전체 상품·카테고리는 선택한 페이지의 최대 20개를 조회합니다. 현재 페이지의 대표 이미지만 지연 로딩합니다. 재고는 `GET /api/v1/user/products/stock?ids=…`으로 별도 확인하며 실패하면 다시 시도할 수 있습니다.
+- 메뉴는 `src/services/category_menu.js`에 포함합니다. 분류를 바꿀 때 `docs/product_category.txt`와 같은 순서·번호로 갱신합니다. 상세·장바구니 등 패널과 기획전·찜은 진입 시 기존 전체 카탈로그를 한 번 받아 재사용합니다. 이전 버전 서버가 전체 응답을 주는 경우에도 같은 방식으로 표시합니다.
 - 상품 기본키로 장바구니, 좋아요, 주문을 연결합니다. 판매 페이지의 메인 검색은 `GET /api/v1/user/search/storefront/products`로 조회합니다. 매장 재고 찾기와 상품 Q&A의 상품 검색은 `GET /api/v1/user/search/products`를 사용합니다.
 - 메인 검색창에 두 글자 이상 입력하면 같은 판매 검색 API를 250ms 지연 호출해 상품명을 최대 5개 제안합니다. 제안 선택 시 상품명으로 검색하며, 제안 조회 실패 시에도 직접 검색할 수 있습니다.
 - 매장 재고 찾기는 MariaDB `warehouse`의 오프라인 매장 ID·이름·주소·좌표와 `warehouse_stock`의 상품별 수량을 사용합니다. 조회가 성공한 경우에만 재고 행이 없거나 수량이 0인 조합을 품절로 표시합니다.

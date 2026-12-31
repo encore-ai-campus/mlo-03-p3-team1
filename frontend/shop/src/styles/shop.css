@@ -1,5 +1,5 @@
 main:has(.shop){max-width:none;padding:0}
-.shop{background:white;color:#171a1d;font:400 16px/1.45 Pretendard,sans-serif;letter-spacing:-.035em;min-height:100vh;--accent:#008568}
+.shop{background:white;color:#171a1d;font:400 16px/1.45 'Pretendard Variable',sans-serif;letter-spacing:-.035em;min-height:100vh;--accent:#008568}
 .shop :is(button,select,input){font:inherit;letter-spacing:inherit;border:0;background:none;color:inherit;padding:0}
 .shop button,.shop select{cursor:pointer}
 .shop button{display:inline-flex;align-items:center;justify-content:center;gap:7px}
@@ -76,7 +76,7 @@ main:has(.shop){max-width:none;padding:0}
 .shop .card{width:100%;display:block;text-align:left}
 .shop .photo{width:100%;aspect-ratio:1;position:relative;background:#f5f5f5;overflow:hidden;border-radius:14px;display:grid;place-items:center;margin-bottom:15px}
 .shop .pack{width:100%;aspect-ratio:1;transition:transform .25s}
-.shop .photo .pack{width:85%}
+.shop .photo .pack{width:85%;height:auto;object-fit:contain}
 .shop .card:hover .pack{transform:scale(1.04)}
 .shop .photo b{position:absolute;left:0;top:0;border-radius:0 0 12px;background:#162023;color:#fff;font-size:16px;min-width:34px;padding:5px 8px;text-align:center}
 .shop .heart{position:absolute;top:13px;right:13px;color:#697073}

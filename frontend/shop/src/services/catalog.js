@@ -1,4 +1,4 @@
-import { reactive, ref } from 'vue'
+import { reactive, ref, shallowReactive } from 'vue'
 import { storeDisplayName, storeLocation } from './store_stock.js'
 import { shopBanners } from './banner_catalog.js'
 import { shopName } from './shop_name.js'
@@ -79,7 +79,9 @@ const STOCK_CONCURRENCY = 3
 
 async function fetchStockBatch(ids) {
   try {
-    const response = await fetch('/api/v1/user/products/stock?ids=' + ids.join(','), {cache: 'no-store'})
+    const response = await fetch('/api/v1/user/products/stock?ids=' + ids.join(','), {
+      cache: 'no-store', signal: AbortSignal.timeout(15000),
+    })
     if (!response.ok) return {}
     const data = (await response.json()).data || {}
     return Object.fromEntries(Object.entries(data).map(([id, stock]) => [Number(id), stock])
@@ -147,8 +149,9 @@ export const pausedMenus = new Set(['랭킹', '신상품', '세일', '뷰티 추
 // 홈 배너. 마지막 값이 닫힌 메뉴(세일)인 배너는 그 메뉴를 다시 열 때까지 보이지 않는다.
 export const campaigns = shopBanners.map(banner => [banner.style, banner.kicker, banner.heading,
   banner.subtitle || banner.name, banner.description, banner.id])
-export const products = []
-export const categories = []
+export const products = shallowReactive([])
+export const categories = shallowReactive([])
+export const catalogComplete = ref(false)
 export const byId = Object.create(null)
 const normalize = s => s.toLowerCase().replaceAll(' ', '')
 
@@ -158,8 +161,10 @@ const children = new Map()
 const productImageUrl = /^https:\/\/(www\.omni\.o-r\.kr\/product-images|image\.oliveyoung\.co\.kr)\//
 
 export function productDisplay(p) {
-  const backgroundImage = p.image && productImageUrl.test(p.image) ? 'url("' + encodeURI(p.image) + '")' : 'none'
+  const imageSrc = p.image && productImageUrl.test(p.image) ? encodeURI(p.image) : null
+  const backgroundImage = imageSrc ? 'url("' + imageSrc + '")' : 'none'
   return {
+    imageSrc,
     name: shopName(p.name),
     brand: shopName(p.brand),
     sale: p.list ? Math.max(0, Math.round(100*(1-p.price/p.list))) : 0,
@@ -181,16 +186,20 @@ function buildProduct(p, positions) {
     keywords:normalize([p.brand,p.name,...paths.flatMap(c=>[categories[c.group].name,c.sub])].join(' '))}
 }
 
-export function installCatalog(data) {
-  const groups = data.categories.filter(c => c.parent == null)
+export function installCategories(rows) {
+  const groups = rows.filter(c => c.parent == null).map(c => ({...c}))
   children.clear()
   groups.forEach((g, group) => {
-    g.subs = data.categories.filter(c => c.parent === g.id).map(c => {
+    g.subs = rows.filter(c => c.parent === g.id).map(c => {
       children.set(c.id, {group, sub:c.name})
       return c.name
     })
   })
   categories.splice(0,categories.length,...groups)
+}
+
+export function installCatalog(data) {
+  installCategories(data.categories)
   const links = new Map()
   for (const {id,category,position} of data.links) {
     if (!links.has(id)) links.set(id, new Map())
@@ -205,6 +214,7 @@ export function installCatalog(data) {
   products.splice(0,products.length,...items)
   for (const id in byId) delete byId[id]
   for (const p of items) byId[p.id]=p
+  catalogComplete.value = true
 }
 
 // 검색 API가 보낸 최신 상품 정보(links 포함)를 화면용 상품 객체로 바꿔 돌려준다.
