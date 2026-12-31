@@ -68,6 +68,7 @@ def build_document(product, categories):
     return dict(
         document,
         discount_pct=int(product["discount_pct"]),
+        source_review_count=int(product["source_review_count"]),
         product_category_links=links,
         search_name=search_name,
         search_all=list(dict.fromkeys([
