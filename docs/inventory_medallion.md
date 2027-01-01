@@ -66,3 +66,42 @@ bash spark/run_lot_aging_batch.sh --date 2027-01-01  # 날짜 지정, 다시 실
 - 판매는 `orders`·`order_items` 기준이다. `stock_movements`는 2026-12-22부터만 있어 미판매 기간을 판단할 수 없다. 완료된 취소는 판매에서 빼고, 반품된 주문은 판매일을 유지한다.
 - Kafka 오프셋 누락, CDC 오류, 마감 이후 바뀌지 않은 재고 행의 MariaDB 불일치가 있으면 저장 전에 실패한다. 저장 후 Silver·Gold 수량 합계가 같아야 `gold/logistics/_lot_aging_batches/<날짜>.complete`를 만든다.
 - 월별 회전율, 폐기·공급업체 반품 분석, MongoDB·화면 제공은 포함하지 않는다.
+
+## 재고 변화 Bronze 스트리밍
+
+`spark/lot_bronze_stream.py`는 `cdc_logistics_warehouse_lot_stock`과 `cdc_logistics_stock_lot_movement`를 Kafka에서 계속 읽어 원본 그대로 MinIO에 저장한다. 출고가 완료되면 LOT 재고 변경과 이동 이력이 다음 순서로 들어온다.
+
+`출고 완료(SHIPPED) → MariaDB LOT 차감·이력 기록 → Debezium → Kafka → Spark Structured Streaming → MinIO Bronze`
+
+| 항목 | 값 |
+| --- | --- |
+| 저장 위치 | `omni-lake/bronze/logistics/lot_inventory_stream/topic=…/partition=…/*.parquet` |
+| 체크포인트 | `omni-lake/checkpoints/spark_lot_inventory_bronze` |
+| 칼럼 | Kafka의 `key`, `value`, `offset`, `timestamp`, `headers`를 바꾸지 않고 저장. 삭제 표시 메시지는 `value`가 NULL |
+| 자원 | executor 1개, 코어 2개, 메모리 2GB |
+
+기존 S3 Sink의 `lot_inventory_connector01`과 경로를 나눈다. 두 경로에는 같은 메시지가 들어가므로 합쳐서 읽지 않는다. 위의 일별 배치는 계속 기존 경로를 읽는다.
+
+실행 위치와 방식은 배치와 같다. Gateway에서 셸을 실행하면 `spark-submit`이 client 모드로 Master에 제출한다. 환경 파일도 같은 것을 쓰며 `LOT_KAFKA_BOOTSTRAP_SERVERS`만 추가한다. MinIO 계정에는 위 저장 위치와 체크포인트의 읽기·쓰기·삭제 권한이 필요하다.
+
+```bash
+bash spark/run_lot_bronze_stream.sh --available-now   # 지금까지 쌓인 메시지를 저장하고 종료
+bash spark/run_lot_bronze_stream.sh                    # 30초마다 새 메시지를 저장하며 계속 실행
+bash spark/run_lot_bronze_stream.sh --check            # 오프셋 누락·중복 검사와 최근 변경 출력, 저장하지 않음
+```
+
+- 첫 실행은 Kafka에 남아 있는 가장 오래된 메시지부터 읽는다. 이후에는 체크포인트의 위치부터 이어 읽으므로 다시 시작해도 이미 저장한 메시지를 건너뛴다.
+- 같은 체크포인트에 두 작업이 동시에 쓰지 않도록 Gateway에서 잠금 파일을 쓴다. 이미 실행 중이면 종료 코드 75로 끝난다.
+- Kafka 보관 기간(7일)보다 오래 멈춰 읽지 못한 메시지가 지워졌다면 누락을 숨기지 않고 실패한다. 이때는 증분 스냅샷을 검토한다.
+- 데이터는 `lot_inventory_stream` 루트를 Spark로 읽는다. 저장 도중 실패한 묶음의 파일이 남아도 `_spark_metadata`를 기준으로 제외된다.
+- `LOT_BRONZE_STREAM_TRIGGER`, `LOT_BRONZE_STREAM_MAX_OFFSETS`, `LOT_BRONZE_STREAM_CORES`, `LOT_BRONZE_STREAM_EXECUTOR_MEMORY`로 주기와 자원을 바꿀 수 있다. 계속 실행하는 동안 해당 자원을 점유하므로 코어 9개를 쓰는 장기 재고 배치는 executor를 덜 받을 수 있다.
+
+서버를 재시작해도 계속 실행하려면 [서비스 파일](../spark/omni_lot_bronze_stream.service)을 등록한다. `User`는 환경 파일을 가진 Gateway 계정으로 맞춘다.
+
+```bash
+sudo install -d /opt/omni/lot_bronze_stream
+sudo install -m 644 spark/lot_bronze_stream.py spark/inventory_medallion.py spark/run_lot_bronze_stream.sh /opt/omni/lot_bronze_stream/
+sudo install -m 644 spark/omni_lot_bronze_stream.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now omni_lot_bronze_stream
+journalctl -u omni_lot_bronze_stream -f
+```
