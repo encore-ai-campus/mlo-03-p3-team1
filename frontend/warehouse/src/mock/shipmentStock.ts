@@ -9,7 +9,10 @@ import { SLOTS, SLOT_BY_CODE, type SlotDef } from '../game/world/racks';
 type Allocations = Record<string, { location: string; quantity: number }>;
 type Inventory = Record<string, InventoryRecord>;
 
-/** Units promised to transfer boxes, per location. */
+/**
+ * Units promised to transfer boxes, per location. Only boxes a worker already has a location for: those still
+ * waiting for one are not in here. `CenterOperations.availableBoxes` counts every open box of a product.
+ */
 export function promisedAt(allocations: Allocations): Record<string, number> {
   const promised: Record<string, number> = {};
   for (const a of Object.values(allocations)) promised[a.location] = (promised[a.location] ?? 0) + a.quantity;

@@ -7,6 +7,7 @@
 import { createStore } from 'zustand/vanilla';
 import type { Product, ProductCategory } from '../domain/types';
 import type { LocalWms } from '../mock/localWms';
+import { promisedAt } from '../mock/shipmentStock';
 import type { CenterOperations } from './CenterOperations';
 import { LedgerError, type CatalogItem, type LedgerApi, type LedgerItem, type LedgerLine, type Movement, type StockAfter } from './ledgerApi';
 import { BOX_UNITS, type CenterLink, type KeyValueStore, type Transfer, type TransferLine } from './link';
@@ -238,11 +239,9 @@ export class LiveStock {
     const moving = transfers.filter((t) => t.status !== 'COMPLETED' && (t.to === this.centerId || t.from === this.centerId)).flatMap((t) => t.boxes.map((b) => b.sku));
     this.addProducts([...moving, ...wms.putawayQueue.map((c) => c.sku)]);
     const { items } = this.store.getState();
-    const promised: Record<string, number> = {};
-    for (const a of Object.values(wms.boxAllocations)) promised[a.location] = (promised[a.location] ?? 0) + a.quantity;
     const picked = this.picked();
     const targets = rackTargets(Object.keys(this.wms.getState().products), (sku) => items[sku]?.quantity ?? 0, this.centerId, transfers, wms, picked);
-    const inventory = stockRacks(wms.inventory, targets, promised);
+    const inventory = stockRacks(wms.inventory, targets, promisedAt(wms.boxAllocations));
     if (inventory !== wms.inventory) this.wms.setState((s) => ({ inventory, inventoryVersion: s.inventoryVersion + 1 }));
   }
 
