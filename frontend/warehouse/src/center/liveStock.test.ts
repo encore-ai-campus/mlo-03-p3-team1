@@ -155,6 +155,21 @@ describe('live stock', () => {
     expect(c.units(SKU)).toBe(3);
   });
 
+  it.each(['before', 'after'])('still finds every box of a transfer when real orders took single units %s it was registered', async (when) => {
+    const w = world();
+    w.ledger.stockOf['DC-01'][SKU] = 240;
+    const c = await open(w, 'DC-01');
+    const register = async () => transferOf(await c.live.requestOutbound(c.ops, 'DC-04', { sku: SKU, boxes: 11 }));
+    if (when === 'after') await register();
+    pickShipment(c, 'ORD-1', 1);
+    pickShipment(c, 'ORD-2', 1);
+    if (when === 'before') await register();
+    await c.live.sync();
+    c.run(3600, () => w.link.list()[0].status !== 'RESERVED');
+    expect(w.link.list()[0].status).toBe('IN_TRANSIT');
+    expect(c.units(SKU)).toBe(18);
+  });
+
   it('sends no truck when the ledger refuses or its answer is lost', async () => {
     const w = world();
     const c = await open(w, 'DC-01', 0);

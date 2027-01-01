@@ -265,4 +265,51 @@ describe('where a real order is picked', () => {
     stock();
     expect(SLOT_BY_CODE.get(slot())?.kind).toBe('PICK');
   });
+
+  const left = () => Object.fromEntries(Object.entries(wms().inventory).map(([code, x]) => [code, x.quantity]));
+  const promise = (location: string, boxes: number) => {
+    for (let i = 0; i < boxes; i += 1) wms().allocateBox(`TR-${location}-${i}`, location, 20);
+  };
+  const take = (quantity: number, locationCode = slot(quantity)) => {
+    attach('PENDING');
+    wms().reserveOrder('N');
+    wms().apply({ type: 'PICK_CONFIRMED', orderNumber: L, locationCode, sku: SKU, quantity }, 'N');
+    expect(wms().shipmentPicks[L]).toEqual({ [SKU]: quantity });
+  };
+
+  it('takes the rest from other places when the room is split, never a promised box', () => {
+    const [a, b] = [at('STORAGE', [1]), at('STORAGE', [1], 1)];
+    stock([a, 100], [b, 100]);
+    promise(a, 4);
+    promise(b, 4);
+    take(30);
+    expect(Object.values(left()).sort()).toEqual([80, 90]);
+  });
+
+  it('leaves boxes alone that were promised after the worker set off', () => {
+    const [a, b] = [at('STORAGE', [1]), at('STORAGE', [1], 1)];
+    stock([a, 40], [b, 20]);
+    const planned = slot();
+    expect(planned).toBe(a);
+    promise(a, 2);
+    take(5, planned);
+    expect(left()).toEqual({ [a]: 40, [b]: 15 });
+  });
+
+  it('uses up loose units before it opens another box', () => {
+    const [a, b, c] = [at('STORAGE', [1]), at('STORAGE', [1], 1), at('STORAGE', [1], 2)];
+    stock([a, 60], [b, 39], [c, 40]);
+    expect(slot()).toBe(b);
+    take(21);
+    expect(Object.values(left()).reduce((boxes, units) => boxes + Math.floor(units / 20), 0)).toBe(5); // 118 units
+    expect(left()[b]).toBe(20);
+  });
+
+  it('takes only what is free when the racks on screen hold too few', () => {
+    const a = at('STORAGE', [1]);
+    stock([a, 45]);
+    promise(a, 2);
+    take(8);
+    expect(left()).toEqual({ [a]: 40 });
+  });
 });

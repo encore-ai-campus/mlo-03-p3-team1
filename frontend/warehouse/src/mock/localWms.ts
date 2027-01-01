@@ -8,6 +8,7 @@ import { createStore } from 'zustand/vanilla';
 import { makeEvent, type DomainEvent, type WmsCommand } from '../domain/events';
 import type { Asn, InventoryRecord, Order, Product, WarehouseDataset } from '../domain/types';
 import { CONVEYOR_SPEED, INBOUND_ROUTE, conveyorBus, outboundRoute, routeLength } from '../game/world/conveyors';
+import { shipmentUnits } from './shipmentStock';
 
 export interface Carton {
   id: string;
@@ -538,16 +539,18 @@ export function createLocalWms(now: () => number = () => Date.now() / 1000, rand
             const current = state.inventory[command.locationCode];
             if (order?.shipment) {
               // The ledger set the units aside already: the racks on screen never stop a real order.
-              const taken = current?.sku === command.sku ? Math.min(current.quantity, command.quantity) : 0;
+              const taken = shipmentUnits(state.inventory, state.boxAllocations, command.sku, command.quantity, command.locationCode);
+              const inventory = { ...state.inventory };
+              for (const [code, units] of taken) inventory[code] = { ...inventory[code], quantity: inventory[code].quantity - units };
               const picks = state.shipmentPicks[command.orderNumber] ?? {};
               set({
-                inventory: taken ? { ...state.inventory, [command.locationCode]: { ...current, quantity: current.quantity - taken } } : state.inventory,
+                inventory,
                 inventoryVersion: state.inventoryVersion + 1,
                 shipmentPicks: { ...state.shipmentPicks, [command.orderNumber]: { ...picks, [command.sku]: (picks[command.sku] ?? 0) + command.quantity } },
                 orderStatus: { ...state.orderStatus, [command.orderNumber]: 'PICKING' },
                 counters: { ...state.counters, pickedUnits: state.counters.pickedUnits + command.quantity },
               });
-              if (taken) events.push(makeEvent('inventory.updated', command.locationCode, { sku: command.sku, delta: -taken, quantity: current.quantity - taken, orderNumber: command.orderNumber }));
+              for (const [code, units] of taken) events.push(makeEvent('inventory.updated', code, { sku: command.sku, delta: -units, quantity: inventory[code].quantity, orderNumber: command.orderNumber }));
               break;
             }
             if (!current) break;
