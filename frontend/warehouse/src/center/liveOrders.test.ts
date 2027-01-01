@@ -142,6 +142,59 @@ describe('real orders', () => {
     expect(w.truck).toBe(false);
   });
 
+  it('does not start picking when stopped while the start never reached the server', async () => {
+    let failures = 0;
+    w.server.before = (call) => {
+      if (call !== 'PICKING_STARTED') return;
+      failures += 1;
+      throw lost();
+    };
+    w.live.start();
+    await w.run(60, () => failures === 2);
+    w.live.stop();
+    w.server.before = () => {};
+    expect(await w.run(60, () => !w.state().on)).toBe(true);
+    await w.run(60);
+    expect(w.server.recorded).toEqual([]);
+    expect(w.server.status(id)).toBe('REQUESTED');
+    expect(w.floor()).toEqual([]);
+  });
+
+  it('finishes the order when stopped while only the answer of the start was lost', async () => {
+    loseAnswerOnce('PICKING_STARTED');
+    w.live.start();
+    await w.run(60, () => w.server.status(id) === 'PICKING');
+    w.live.stop();
+    expect(await w.run(900, () => !w.state().on)).toBe(true);
+    expect(w.server.recorded).toEqual(ALL);
+  });
+
+  it('takes no order whose claim is answered after stop', async () => {
+    let answer = () => {};
+    reset(
+      {
+        api: (server) => ({
+          shipments: (c) => server.shipments(c),
+          shipmentSettings: () => server.shipmentSettings(),
+          recordShipment: (i, e) => server.recordShipment(i, e),
+          claimShipment: async (c) => {
+            await new Promise<void>((r) => (answer = r));
+            return server.claimShipment(c);
+          },
+        }),
+      },
+      'PICKED',
+    );
+    w.live.start();
+    for (let i = 0; i < 4; i += 1) void (await Promise.race([w.live.tick(), new Promise((r) => setTimeout(r, 5))]));
+    w.live.stop();
+    answer();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(await w.run(60, () => !w.state().on)).toBe(true);
+    expect(w.server.calls.filter((c) => c !== 'list' && c !== 'settings')).toEqual(['claim']);
+    expect(w.floor()).toEqual([]);
+  });
+
   it('repeats a failed step after 2, 4, 8, 16, 30, 30 seconds; the next step stays closed', async () => {
     w.live.start();
     const times: number[] = [];

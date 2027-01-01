@@ -69,7 +69,7 @@ export class LiveOrders {
   private checkAt: number | null = null;
   private failures = 0;
   private retryAt = 0;
-  /** PICKING_STARTED was sent: the server may have started the order. */
+  /** PICKING_STARTED was sent and the server has not said otherwise: it may have started the order. */
   private startSent = false;
   private progress = { key: '', at: 0 };
   /** Since when nobody is signed in, or the login was checked last. */
@@ -146,7 +146,8 @@ export class LiveOrders {
       this.progress.at = t;
     }
 
-    if (this.state.stopping && this.current?.shipment.status === 'REQUESTED' && !this.startSent) {
+    const unstarted = this.state.stopping && this.current?.shipment.status === 'REQUESTED';
+    if (unstarted && !this.startSent) {
       this.turnOff(); // the customer can still cancel it
       return;
     }
@@ -155,6 +156,11 @@ export class LiveOrders {
       return;
     }
 
+    if (unstarted) {
+      // The start got no answer: ask whether the server has it instead of sending it again.
+      if (t >= this.retryAt) await this.claim();
+      return;
+    }
     if (this.checkAt !== null) {
       if (t >= this.checkAt) await this.claim();
       return;
@@ -227,11 +233,12 @@ export class LiveOrders {
     this.renewAt = this.now() + RENEW_SECONDS;
     const { current } = this;
     if (current && shipment?.id === current.shipment.id) {
+      if (shipment.status === 'REQUESTED') this.startSent = false; // the start never arrived
       this.follow(shipment);
       return;
     }
     if (current) this.letGo('맡은 시간이 지나 자동 작업자가 이어받아요.');
-    if (shipment && !(current && this.state.stopping)) this.take(shipment);
+    if (shipment && !this.state.stopping) this.take(shipment);
   }
 
   private async readList(): Promise<void> {
