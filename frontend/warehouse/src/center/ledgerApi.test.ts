@@ -45,4 +45,48 @@ describe('ledger API', () => {
     expect(expired.session.refused).toHaveBeenCalledExactlyOnceWith('/admin/inventory/receipts');
     expect(expired.session.accepted).not.toHaveBeenCalled();
   });
+
+  it('claims nothing without an error when no order waits', async () => {
+    const none = api(() => reply(200, { success: true, data: null }));
+    expect(await none.api.claimShipment('DC-01')).toBeNull();
+    expect(none.session.confirm).toHaveBeenCalledOnce();
+    expect(none.session.accepted).toHaveBeenCalledOnce();
+    expect(none.calls[0].url).toBe('/api/v1/admin/shipments/claim');
+    expect(JSON.parse(none.calls[0].init.body as string)).toEqual({ warehouse_id: 'DC-01' });
+    // Everywhere else a missing answer stays an unknown outcome.
+    expect(await failure(none.api.recordShipment(5, 'PICKING_STARTED'))).toMatchObject({ uncertain: true });
+    expect(await failure(none.api.receive('DC-01', []))).toMatchObject({ uncertain: true });
+  });
+
+  it('keeps the server code of a refusal', async () => {
+    const gone = api(() => reply(409, { success: false, error: { code: 'SHIPMENT_CANCELED', message: '취소된 출고 작업입니다.' } }));
+    expect(await failure(gone.api.recordShipment(5, 'PICKING_STARTED'))).toMatchObject({ code: 'SHIPMENT_CANCELED', uncertain: false });
+    expect(gone.calls[0].url).toBe('/api/v1/admin/shipments/5/events');
+    expect(JSON.parse(gone.calls[0].init.body as string)).toEqual({ event_type: 'PICKING_STARTED' });
+    expect(gone.session.confirm).toHaveBeenCalledOnce();
+    expect(await failure(api(() => reply(502, '<html>')).api.recordShipment(5, 'PICKING_STARTED'))).toMatchObject({ code: null, uncertain: true });
+  });
+
+  it('reads the open shipments of the center and the settings', async () => {
+    const row = {
+      shipment_id: 9, order_id: 77, status: 'PICKED', status_changed_at: '2027-01-01T00:00:00Z',
+      items: [
+        { product_id: 7, product_name: '크림', quantity: 2, lot_id: 3, lot_code: 'L-3', expires_on: '2027-08-31' },
+        { product_id: 8, product_name: null, quantity: 1, lot_id: null, lot_code: null, expires_on: null },
+      ],
+    };
+    const list = api(() => reply(200, { success: true, data: [row] }));
+    expect(await list.api.shipments('DC-01')).toEqual([{
+      id: 9, orderId: 77, status: 'PICKED', statusChangedAt: 1_798_761_600,
+      items: [
+        { sku: '7', name: '크림', quantity: 2, lotCode: 'L-3', expiresOn: '2027-08-31' },
+        { sku: '8', name: '상품 8', quantity: 1, lotCode: null, expiresOn: null },
+      ],
+    }]);
+    expect(list.calls[0]).toMatchObject({ url: '/api/v1/admin/shipments?warehouse_id=DC-01&limit=200', init: { method: 'GET' } });
+    expect(list.session.confirm).not.toHaveBeenCalled();
+
+    const settings = api(() => reply(200, { success: true, data: { enabled: true, worker_running: false, minutes: { wait: 10, PICKING: 3 } } }));
+    expect(await settings.api.shipmentSettings()).toEqual({ enabled: true, workerRunning: false, waitMinutes: 10 });
+  });
 });
