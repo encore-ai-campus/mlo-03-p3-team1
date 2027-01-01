@@ -192,7 +192,7 @@ K-뷰티 상품의 입고·출고·재고를 여러 물류센터에 나누어 �
 │       └── public/kit/         # 3D 모델(GLB)
 ├── pipeline/                   # 데이터 수집부터 가공까지 자동화 코드
 ├── pipeline/lot_inventory/      # LOT 재고 대조·Debezium 증분 스냅샷
-├── spark/                       # LOT 일별 Silver·Gold 배치
+├── spark/                       # LOT Bronze 스트리밍, 일별 Silver·Gold 배치
 ├── infra/                      # 서비스 실행과 배포에 필요한 인프라 설정
 ├── metadata/                   # 데이터 출처, 구조, 항목별 의미
 ├── docs/                       # 아키텍처 이미지, Git 컨벤션, 에이전트 규칙

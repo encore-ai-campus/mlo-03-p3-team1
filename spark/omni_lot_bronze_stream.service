@@ -1,0 +1,17 @@
+[Unit]
+Description=OMNI LOT stock CDC to Bronze (Spark Structured Streaming)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+# Use the Gateway account that owns ~/.config/omni/lot_inventory_batch.env.
+User=test
+ExecStart=/usr/bin/env bash /opt/omni/lot_bronze_stream/run_lot_bronze_stream.sh
+Restart=on-failure
+RestartSec=30
+SuccessExitStatus=143
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
