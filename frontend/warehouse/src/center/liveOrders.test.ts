@@ -28,7 +28,7 @@ function world({ npcs: npcCount = 6, wait = 0, api }: { npcs?: number; wait?: nu
   const nav = getNavGrid();
   const npcs = new NpcManager(buildNpcProfiles(dataset.npcs, npcCount, tasks, nav), nav, tasks, zoneAt, random);
   const server = new FakeShipments(now, wait);
-  const w = { signedIn: true, truck: false, ready: true };
+  const w = { signedIn: true, truck: false, ready: true, asked: [] as number[] };
   const shipped: LedgerLine[][] = [];
   const shown: string[] = [];
   const news: string[] = [];
@@ -41,6 +41,7 @@ function world({ npcs: npcCount = 6, wait = 0, api }: { npcs?: number; wait?: nu
     },
     parcelTruckReady: () => w.truck && w.ready,
     signedIn: () => w.signedIn,
+    checkLogin: () => w.asked.push(clock.t),
     notify: (message) => news.push(message),
   }, now);
   const run = async (seconds: number, done: () => boolean = () => false) => {
@@ -266,6 +267,19 @@ describe('real orders', () => {
     expect(await w.run(5, () => w.state().current === null)).toBe(true);
     expect(w.state().on).toBe(true);
     expect(writes().slice(-2)).toEqual(['PICKING_COMPLETED', 'claim']);
+  });
+
+  it('has the login checked again every ten seconds while it runs, so a short outage needs nobody', async () => {
+    w.signedIn = false;
+    await w.run(30);
+    expect(w.asked).toEqual([]);
+    w.live.start();
+    const began = w.clock.t;
+    await w.run(31);
+    expect(w.asked.map((t) => Math.round(t - began))).toEqual([11, 21, 31]);
+    w.signedIn = true;
+    await w.run(30);
+    expect(w.asked).toHaveLength(3);
   });
 
   it('sends the step that was refused for the login first, before any claim', async () => {

@@ -1,4 +1,4 @@
-import { getCenter } from '../center';
+import { getCenter, getLiveOrders } from '../center';
 import { balanceRuntime, cameraRuntime, playerRuntime } from '../game/core/runtime';
 import { miniGames } from '../game/minigames/controller';
 import { getGameServices, hasGameServices } from '../game/services';
@@ -20,6 +20,7 @@ export function installDebugBridge(): void {
     npcs: () => (hasGameServices() ? getGameServices().npcManager.snapshots() : []),
     services: () => (hasGameServices() ? getGameServices() : null),
     center: getCenter,
+    orders: getLiveOrders,
     work: () => (hasGameServices() ? getGameServices().playerWork : null),
     /** The mini-game on screen: `probe()` says where to aim / when to press, `solve(accuracy)` skips it. */
     minigame: miniGames,

@@ -15,6 +15,8 @@ const LIST_SECONDS = 10;
 const SETTINGS_SECONDS = 60;
 /** An order is held for two minutes at a time. */
 const RENEW_SECONDS = 30;
+/** While the login is unknown. */
+const LOGIN_SECONDS = 10;
 const RETRY_SECONDS = [2, 4, 8, 16, 30];
 /** A hidden tab stops the floor: after this long without a step the automatic worker gets the order back. */
 const IDLE_SECONDS = 600;
@@ -46,6 +48,8 @@ export interface LiveOrdersHooks {
   setParcelTruck(wanted: boolean): void;
   parcelTruckReady(): boolean;
   signedIn(): boolean;
+  /** Nobody is known to be signed in: ask the server again if it only failed to answer. */
+  checkLogin(): void;
   notify(message: string, tone: 'info' | 'success' | 'warn'): void;
 }
 
@@ -68,7 +72,8 @@ export class LiveOrders {
   /** PICKING_STARTED was sent: the server may have started the order. */
   private startSent = false;
   private progress = { key: '', at: 0 };
-  private away = false;
+  /** Since when nobody is signed in, or the login was checked last. */
+  private awaySince: number | null = null;
   /** Times each order was put on the floor: every time it gets a new number. */
   private readonly visits = new Map<number, number>();
   /** Notices by weight: an unanswered request, a failed read, the last thing that happened. */
@@ -127,11 +132,15 @@ export class LiveOrders {
 
     const t = this.now();
     if (!this.hooks.signedIn()) {
-      this.away = true;
+      this.awaySince ??= t;
+      if (t >= this.awaySince + LOGIN_SECONDS) {
+        this.awaySince = t;
+        this.hooks.checkLogin();
+      }
       return;
     }
-    if (this.away) {
-      this.away = false;
+    if (this.awaySince !== null) {
+      this.awaySince = null;
       this.answered();
       this.renewAt = t;
       this.progress.at = t;

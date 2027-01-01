@@ -8,6 +8,7 @@ import { CENTERS } from './centers';
 import { AdminSession } from './adminSession';
 import { LedgerApi } from './ledgerApi';
 import { LocalCenterLink, memoryStore, NETWORK_KEY, type KeyValueStore } from './link';
+import { LiveOrders } from './liveOrders';
 import { LiveStock } from './liveStock';
 import { openLedger, type Connection } from './openLedger';
 import { centerKey, restoreCenter, saveCenter } from './persistence';
@@ -20,12 +21,15 @@ const LOCK_WAIT_MS = 2500;
 
 let operations: CenterOperations | null = null;
 let live: LiveStock | null = null;
+let orders: LiveOrders | null = null;
 let saving = true;
 
 /** null in free play. */
 export const getCenter = (): CenterOperations | null => operations;
 /** Stock ledger of the running center; null in free play. */
 export const getLiveStock = (): LiveStock | null => live;
+/** Real orders of the running center, off until the user starts them; null in free play. */
+export const getLiveOrders = (): LiveOrders | null => orders;
 
 /** Admin login of the center mode. */
 export const session = new AdminSession();
@@ -64,10 +68,11 @@ export async function startCenter(): Promise<boolean> {
   if (!(await claimTab(center.id))) return false;
   const storage = browserStore();
   const link = new LocalCenterLink(storage);
+  const api = new LedgerApi(session);
   const opening = openLedger(
     session,
     async () => {
-      const loaded = new LiveStock(center.id, new LedgerApi(session), link, localWms, storage, undefined, () => session.ok);
+      const loaded = new LiveStock(center.id, api, link, localWms, storage, undefined, () => session.ok);
       await loaded.connect();
       return loaded;
     },
@@ -93,17 +98,30 @@ export async function startCenter(): Promise<boolean> {
       console.warn('[center] could not save', err);
     }
   };
-  const ops = new CenterOperations(center, link, localWms, {
-    save,
-    notify: (message, tone) => {
-      const store = useGameStore.getState();
-      if (store.phase === 'playing') store.toast(message, tone);
-      store.log(message);
-    },
-  });
+  const notify = (message: string, tone: 'info' | 'success' | 'warn') => {
+    const store = useGameStore.getState();
+    if (store.phase === 'playing') store.toast(message, tone);
+    store.log(message);
+  };
+  const ops = new CenterOperations(center, link, localWms, { save, notify });
   operations = ops;
+  const shipping = new LiveOrders(center.id, api, localWms, {
+    show: (sku) => stock.show(sku),
+    shipped: (lines) => stock.shipped(lines),
+    setParcelTruck: (wanted) => ops.setParcelTruck(wanted),
+    parcelTruckReady: () => ops.parcelTruckReady(),
+    signedIn: () => session.ok,
+    checkLogin: () => {
+      if (session.store.getState().status === 'failed') void session.check();
+    },
+    notify,
+  });
+  orders = shipping;
   ops.tick();
-  setInterval(() => ops.tick(), TICK_MS);
+  setInterval(() => {
+    ops.tick();
+    void shipping.tick();
+  }, TICK_MS);
   setInterval(() => {
     if (!document.hidden) void stock.sync();
   }, SYNC_MS);

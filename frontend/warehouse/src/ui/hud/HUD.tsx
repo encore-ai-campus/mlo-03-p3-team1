@@ -3,6 +3,7 @@ import { config } from '../../config';
 import { zoneById } from '../../game/world/layoutData';
 import { useGameStore, XP_TO_LEVEL } from '../../state/gameStore';
 import { CenterCard } from '../center/CenterViews';
+import { OrderCard } from '../center/OrderViews';
 import { BalanceGauge, JobResultCard, ScoreCard } from '../score/ScoreHud';
 import { ActionProgress, WorkPanel } from '../work/WorkPanel';
 
@@ -150,6 +151,7 @@ export function HUD() {
         <WorkerCard />
         <ScoreCard />
         {config.center ? <CenterCard /> : <TodayTasks />}
+        <OrderCard />
       </div>
       <ZoneBanner />
       <WorkPanel />
