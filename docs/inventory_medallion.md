@@ -35,3 +35,34 @@ Debezium과 Kafka Connect가 MinIO Bronze에 적재한 LOT CDC를 Spark로 읽�
 4. MongoDB에 조회용 결과를 게시하려면 Spark Driver에 PyMongo를 설치하고 `LOT_MONGO_URI`와 `LOT_MONGO_DB`를 모두 지정한다. 최신 상품별·거점별 결과는 `inventory_silver_products`와 `inventory_silver_locations`에, 일별 상품 결과는 `inventory_gold_daily_products`에 게시한다. 읽을 세대와 반영 시각은 `inventory_silver_publications`에서 확인한다.
 
 로컬 검증은 Java 17, PySpark 4.1.4, pytest, PyArrow 환경에서 `python -m pytest pipeline/lot_inventory/tests`로 실행한다.
+
+## 장기 재고·유통기한 배치 (시나리오 6)
+
+`spark/lot_aging_batch.py`는 같은 LOT Bronze를 읽어 하루 마감 기준의 장기 재고, 기한 임박, 미판매 상품을 계산한다. CDC 해석은 위 통합 배치의 함수를 함께 쓰고 출력 경로는 따로 둔다. 환경 설정 파일은 통합 배치와 같다.
+
+```bash
+bash spark/run_lot_aging_batch.sh --check            # Bronze와 MariaDB의 세 LOT 테이블을 행·값 단위로 대조, 저장하지 않음
+bash spark/run_lot_aging_batch.sh                    # 검증 시각까지 마감된 마지막 날짜를 계산
+bash spark/run_lot_aging_batch.sh --date 2027-01-01  # 날짜 지정, 다시 실행하면 해당 날짜를 덮어씀
+```
+
+각 경로는 `omni-lake` 아래의 `date=YYYY-MM-DD/` Parquet이다. Silver 칼럼은 `umni_컬럼다운로드_20261231111726.xlsx`의 후보컬럼명을 쓰고, 엑셀에 없는 `quality_issue`만 영문으로 둔다.
+
+| 경로 | 데이터 |
+| --- | --- |
+| `silver/logistics/lot_stock_daily` | 마감 시점의 거점·상품·LOT별 잔량과 LOT 기본정보 |
+| `silver/logistics/lot_movement` | 그날의 LOT별 증감량과 거점·사유·주문 번호 |
+| `silver/logistics/product_sales` | 마감까지의 주문 상품과 판매 시각. 회원 정보는 넣지 않는다 |
+| `gold/logistics/lot_inventory_daily` | LOT별 입고 후 일수, 남은 기한, 매입 원가 |
+| `gold/logistics/inventory_aging_summary` | 30일 미만·30~59일·60~89일·90일 이상 수량과 원가 |
+| `gold/logistics/expiry_risk_current` | 기한이 0~30일 남은 LOT |
+| `gold/logistics/unsold_products_daily` | 재고가 있는 상품의 마지막 판매일과 30·60·90일 미판매 여부 |
+
+- 첫 실행만 Bronze 전체를 읽는다. 이후에는 직전 날짜의 LOT 상태에 새 Parquet만 반영하고, MariaDB 재고도 직전 마감 이후 바뀐 행만 대조한다. 움직이지 않은 LOT도 보관 일수가 바뀌므로 Gold는 전체 LOT로 계산한다. 상태는 `silver/logistics/_lot_aging_state/date=YYYY-MM-DD/`에 날짜별로 저장하며 자동으로 지우지 않는다. 같은 날짜를 다시 실행하면 그 전날 상태에서 다시 계산해 늦게 들어온 파일을 반영한다. `--check`는 항상 전체를 읽는다.
+- Bronze 파일이 많아 MinIO 읽기가 대부분의 시간을 차지한다. 기본으로 코어 9개와 executor당 메모리 2GB를 쓰며, 환경 파일의 `LOT_AGING_SPARK_CORES`와 `LOT_AGING_EXECUTOR_MEMORY`로 바꿀 수 있다.
+- 실행 전에 Spark 워커의 디스크 여유를 확인한다. 약 612MB인 AWS SDK 파일이 executor마다 워커에 복사되고 종료 후에도 공간이 돌아오지 않아, 2026-12-31 실행에서 워커 한 대가 `No space left on device`로 빠졌다. 워커를 정리하고 재발 방지 설정을 적용하기 전에는 매일 자동 실행을 등록하지 않는다. MinIO 업로드는 워커의 임시 폴더 대신 메모리를 쓴다.
+- `GENERATED` 날짜는 시나리오용 가상 값이다. 보관 기간과 남은 기한을 계산하되 `date_status`를 결과에 남겨 실제 확인된 `VERIFIED`와 구분한다. `UNKNOWN`은 `unverified`, 날짜가 모순된 LOT는 `invalid`, 기한이 지난 LOT는 `expired`로 따로 집계한다.
+- 입고 단가가 없는 LOT의 원가는 추정하지 않고 null로 둔다. `uncosted_quantity`는 원가 합계에서 빠진 수량이다.
+- 판매는 `orders`·`order_items` 기준이다. `stock_movements`는 2026-12-22부터만 있어 미판매 기간을 판단할 수 없다. 완료된 취소는 판매에서 빼고, 반품된 주문은 판매일을 유지한다.
+- Kafka 오프셋 누락, CDC 오류, 마감 이후 바뀌지 않은 재고 행의 MariaDB 불일치가 있으면 저장 전에 실패한다. 저장 후 Silver·Gold 수량 합계가 같아야 `gold/logistics/_lot_aging_batches/<날짜>.complete`를 만든다.
+- 월별 회전율, 폐기·공급업체 반품 분석, MongoDB·화면 제공은 포함하지 않는다.
