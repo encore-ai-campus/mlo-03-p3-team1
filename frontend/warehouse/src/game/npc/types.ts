@@ -78,6 +78,8 @@ export interface TaskPlan {
   steps: TaskStep[];
   /** Releases reservations (seats, cartons, orders...) when the plan ends or is aborted. */
   release?: () => void;
+  /** True once the work is gone from the WMS: the NPC drops it at once. */
+  canceled?: () => boolean;
 }
 
 /** Where tasks come from and where finished work is reported (local simulation now, WMS backend later). */

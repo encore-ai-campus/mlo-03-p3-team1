@@ -9,12 +9,19 @@ import type { NpcJob, Order } from '../domain/types';
 import type { NpcProfile, TaskPlan, TaskSource, TaskStep } from '../game/npc/types';
 import type { Vec2 } from '../game/world/geometry';
 import { PACK_STATIONS, REST_SEATS, SPOTS } from '../game/world/layout';
-import { SLOT_BY_CODE, type SlotDef } from '../game/world/racks';
+import { SLOTS, SLOT_BY_CODE, type SlotDef } from '../game/world/racks';
 import { packingPlan, pickingPlan, putawayPlan, receivingPlan, shippingPlan } from '../wms/plans';
-import type { LocalWms } from './localWms';
+import type { LocalWms, LocalWmsState } from './localWms';
 
 let planSeq = 0;
 const planId = (prefix: string) => `${prefix}-${String(++planSeq).padStart(5, '0')}`;
+
+/** Units promised to transfer boxes, per location. */
+function promisedAt(allocations: LocalWmsState['boxAllocations']): Record<string, number> {
+  const promised: Record<string, number> = {};
+  for (const a of Object.values(allocations)) promised[a.location] = (promised[a.location] ?? 0) + a.quantity;
+  return promised;
+}
 
 export class LocalTaskSource implements TaskSource {
   private seatsTaken = new Map<string, string>();
@@ -143,8 +150,7 @@ export class LocalTaskSource implements TaskSource {
   allocateBox(order: Order): SlotDef | null {
     const { inventory, boxAllocations } = this.wms.getState();
     const { sku, quantity } = order.items[0];
-    const promised: Record<string, number> = {};
-    for (const a of Object.values(boxAllocations)) promised[a.location] = (promised[a.location] ?? 0) + a.quantity;
+    const promised = promisedAt(boxAllocations);
     const candidates = Object.values(inventory).flatMap((r) => {
       const slot = SLOT_BY_CODE.get(r.locationCode);
       const free = r.quantity - (promised[r.locationCode] ?? 0);
@@ -154,6 +160,24 @@ export class LocalTaskSource implements TaskSource {
     const slot = candidates[0]?.slot ?? null;
     if (slot) this.wms.getState().allocateBox(order.orderNumber, slot.code, quantity);
     return slot;
+  }
+
+  /**
+   * Where a line of a real order is picked: pick shelves, then levels 1–2, then the upper levels; the
+   * fullest place first. The ledger set the units aside, so there is always a place, even if the racks on
+   * screen hold too few.
+   */
+  shipmentSlot(sku: string, quantity: number): SlotDef {
+    const { inventory, boxAllocations } = this.wms.getState();
+    const promised = promisedAt(boxAllocations);
+    const places = Object.values(inventory).flatMap((r) => {
+      const slot = SLOT_BY_CODE.get(r.locationCode);
+      const free = r.quantity - (promised[r.locationCode] ?? 0);
+      return slot && r.sku === sku && free > 0 ? [{ slot, free, rank: slot.kind === 'PICK' ? 0 : slot.level <= 2 ? 1 : 2 }] : [];
+    });
+    places.sort((a, b) => b.free - a.free);
+    const enough = places.filter((p) => p.free >= quantity).sort((a, b) => a.rank - b.rank);
+    return (enough[0] ?? places[0])?.slot ?? SLOTS.find((s) => s.kind === 'PICK')!;
   }
 
   /** A packing station no packing NPC calls home (the last one when all are taken). */
@@ -222,7 +246,7 @@ export class LocalTaskSource implements TaskSource {
       return null;
     }
     const lines = order.items
-      .map((item) => ({ ...item, slot: boxSlot ?? this.pickFace(item.sku, item.quantity) }))
+      .map((item) => ({ ...item, slot: boxSlot ?? (order.shipment ? this.shipmentSlot(item.sku, item.quantity) : this.pickFace(item.sku, item.quantity)) }))
       .filter((l): l is typeof l & { slot: SlotDef } => l.slot !== null);
     if (lines.length === 0) {
       // No pick-face stock for any line: PRD §8.3 BACKORDER.
@@ -233,6 +257,7 @@ export class LocalTaskSource implements TaskSource {
       id: planId('PIK'),
       ...pickingPlan(npc, order.orderNumber, lines, (sku) => this.productName(sku)),
       release: () => this.wms.getState().releaseOrder(order.orderNumber),
+      ...this.shipmentOf(order.orderNumber),
     };
   }
 
@@ -243,6 +268,8 @@ export class LocalTaskSource implements TaskSource {
       id: planId('PAK'),
       ...packingPlan(npc, tote.orderNumber, this.stationFor(npc.code)),
       release: () => this.wms.getState().releasePackTote(tote.orderNumber),
+      // Given up with the tote in hand: a real order goes back to PACK-IN.
+      ...this.shipmentOf(tote.orderNumber, () => this.wms.getState().returnPackTote(tote.orderNumber)),
     };
   }
 
@@ -253,7 +280,15 @@ export class LocalTaskSource implements TaskSource {
       id: planId('SHP'),
       ...shippingPlan(parcel.orderNumber, parcel.dock ?? 'OUT-01'),
       release: () => this.wms.getState().releaseParcel(parcel.orderNumber),
+      ...this.shipmentOf(parcel.orderNumber, () => this.wms.getState().returnParcel(parcel.orderNumber)),
     };
+  }
+
+  /** What a plan for a real order does differently. */
+  private shipmentOf(orderNumber: string, release?: () => void): Pick<TaskPlan, 'release' | 'canceled'> {
+    const find = () => this.wms.getState().orders.find((o) => o.orderNumber === orderNumber);
+    if (!find()?.shipment) return {};
+    return { ...(release && { release }), canceled: () => !find() };
   }
 
   private patrolPlan(npc: NpcProfile): TaskPlan {

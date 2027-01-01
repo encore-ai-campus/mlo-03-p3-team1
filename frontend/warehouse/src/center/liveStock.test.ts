@@ -86,6 +86,14 @@ const transferOf = (r: Awaited<ReturnType<LiveStock['requestInbound']>>) => {
   return r.transfer;
 };
 
+/** A worker takes a real order from the racks on screen. */
+function pickShipment({ wms }: Awaited<ReturnType<typeof open>>, orderNumber: string, quantity: number) {
+  const s = wms.getState();
+  s.attachShipment({ orderNumber, status: 'PENDING', priority: 1, items: [{ sku: SKU, quantity }], shipment: { id: 1, dock: 'OUT-03' } }, 'PENDING');
+  s.reserveOrder('N');
+  s.apply({ type: 'PICK_CONFIRMED', orderNumber, locationCode: new LocalTaskSource(wms).shipmentSlot(SKU, quantity).code, sku: SKU, quantity }, 'N');
+}
+
 describe('live stock', () => {
   it('shows the 30 largest products of the ledger; others on request, also sold-out ones', async () => {
     const c = await open(world(), 'DC-01', 0);
@@ -337,5 +345,53 @@ describe('live stock', () => {
     await c.live.sync();
     expect(c.live.store.getState().stockError).toBe('재고 서버에 연결하지 못했어요.');
     expect(c.units(SKU)).toBe(200);
+  });
+
+  it('does not put picked units back on the racks when the ledger is read again', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01', 0);
+    pickShipment(c, 'ORD-1', 3); // the ledger still holds 200
+    expect(c.units(SKU)).toBe(197);
+    await c.live.sync();
+    expect(c.units(SKU)).toBe(197);
+    c.live.shipped([{ sku: SKU, quantity: 3 }]);
+    c.wms.getState().dropOrder('ORD-1');
+    await c.live.sync();
+    expect(c.units(SKU)).toBe(197); // shipped, not deducted yet
+    w.ledger.stockOf['DC-01'][SKU] = 197;
+    await c.live.sync();
+    expect(c.units(SKU)).toBe(197); // not taken off twice
+    w.ledger.stockOf['DC-01'][SKU] = 190;
+    await c.live.sync();
+    expect(c.units(SKU)).toBe(190);
+  });
+
+  it('shows the ledger again a minute after shipping when the deduction never comes', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01', 0);
+    pickShipment(c, 'ORD-1', 3);
+    c.live.shipped([{ sku: SKU, quantity: 2 }, { sku: SKU, quantity: 1 }]); // two lots
+    c.wms.getState().dropOrder('ORD-1');
+    w.clock.t += 59;
+    await c.live.sync();
+    expect(c.units(SKU)).toBe(197);
+    w.clock.t += 1;
+    await c.live.sync();
+    expect(c.units(SKU)).toBe(200);
+  });
+
+  it('follows two orders of one product that are deducted one after the other', async () => {
+    const w = world();
+    const c = await open(w, 'DC-01', 0);
+    for (const [order, quantity] of [['ORD-1', 3], ['ORD-2', 2]] as const) {
+      pickShipment(c, order, quantity);
+      c.live.shipped([{ sku: SKU, quantity }]);
+      c.wms.getState().dropOrder(order);
+    }
+    for (const stock of [200, 197, 195]) {
+      w.ledger.stockOf['DC-01'][SKU] = stock;
+      await c.live.sync();
+      expect(c.units(SKU)).toBe(195);
+    }
   });
 });

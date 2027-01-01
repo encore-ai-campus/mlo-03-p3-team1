@@ -1338,6 +1338,10 @@ kbd {
   margin-top: 8px;
   font-size: 12px;
 }
+.order-card .pda-button {
+  width: 100%;
+  margin-top: 8px;
+}
 .transfer-form label {
   display: grid;
   gap: 4px;

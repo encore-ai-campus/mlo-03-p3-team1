@@ -182,4 +182,49 @@ describe('connected centers', () => {
     net.link.unloadBox(t.id, t.boxes[0].id); // not even on the road
     expect(net.link.list()[0]).toMatchObject({ status: 'RESERVED', boxes: [{ loaded: true, unloaded: false }, { loaded: false }] });
   });
+
+  it('parks the parcel truck at OUT-03 and keeps transfers off that dock', () => {
+    const net = network();
+    const c = openCenter(net, 'DC-01', 0);
+    c.ops.setParcelTruck(true);
+    c.ops.tick();
+    expect(c.ops.parcelTruckReady()).toBe(false);
+    expect(c.ops.trucks()).toMatchObject([{ dock: 'OUT-03', direction: 'out', transfer: null, phase: 'arriving' }]);
+    expect(c.wms.getState().docks).toEqual({});
+    net.clock.t += TRUCK_ARRIVE;
+    c.ops.tick();
+    expect(c.ops.parcelTruckReady()).toBe(true);
+    expect(c.wms.getState().docks).toEqual({ 'OUT-03': 'PARCEL' });
+    for (let i = 0; i < 3; i += 1) c.ops.requestOutbound('DC-02', [{ sku: SKU, boxes: 1 }]);
+    expect(net.link.list().map((t) => t.outDock)).toEqual(['OUT-01', 'OUT-02', null]);
+
+    c.ops.setParcelTruck(false);
+    c.ops.tick();
+    expect(c.ops.parcelTruckReady()).toBe(false);
+    expect(c.wms.getState().docks).not.toHaveProperty('OUT-03');
+    expect(c.ops.trucks().find((t) => !t.transfer)?.phase).toBe('leaving');
+    expect(net.link.list()[2].outDock).toBeNull();
+    net.clock.t += TRUCK_LEAVE;
+    c.ops.tick();
+    expect(net.link.list()[2].outDock).toBe('OUT-03');
+  });
+
+  it('lets a transfer leave OUT-03 before the parcel truck backs up', () => {
+    const net = network();
+    const c = openCenter(net, 'DC-01', 0);
+    for (let i = 0; i < 3; i += 1) c.ops.requestOutbound('DC-02', [{ sku: SKU, boxes: 1 }]);
+    net.clock.t += TRUCK_ARRIVE;
+    c.ops.setParcelTruck(true);
+    c.ops.tick();
+    expect(c.ops.trucks().filter((t) => t.dock === 'OUT-03')).toMatchObject([{ transfer: { id: 'TR-0003' } }]);
+    c.wms.getState().apply({ type: 'SHIPPING_COMPLETED', orderNumber: 'TR-0003-01', dock: 'OUT-03' }, 'ME');
+    c.ops.tick();
+    expect(c.ops.trucks().filter((t) => t.dock === 'OUT-03')).toMatchObject([{ phase: 'leaving' }]);
+    net.clock.t += TRUCK_LEAVE;
+    c.ops.tick();
+    expect(c.ops.trucks().filter((t) => t.dock === 'OUT-03')).toMatchObject([{ transfer: null, phase: 'arriving' }]);
+    net.clock.t += TRUCK_ARRIVE;
+    c.ops.tick();
+    expect(c.ops.parcelTruckReady()).toBe(true);
+  });
 });

@@ -48,11 +48,11 @@ function DockTruck({ prop }: { prop: Prop }) {
 /** Boxes still to be unloaded per inbound dock. */
 function readUnloading(): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const t of getCenter()?.trucks() ?? []) if (t.direction === 'in' && t.phase === 'docked') out[t.dock] = t.transfer.boxes.filter((b) => !b.unloaded).length;
+  for (const t of getCenter()?.trucks() ?? []) if (t.transfer && t.direction === 'in' && t.phase === 'docked') out[t.dock] = t.transfer.boxes.filter((b) => !b.unloaded).length;
   return out;
 }
 
-/** Connected mode: trucks that come and go with the transfers, and the boxes waiting on the inbound pallets. */
+/** Connected mode: trucks that come and go with the transfers and the real orders, and the boxes waiting on the inbound pallets. */
 export function DockTrucks() {
   const [boxes, setBoxes] = useState<Record<string, number>>({});
   const acc = useRef(0);

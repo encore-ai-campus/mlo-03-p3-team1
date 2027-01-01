@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { InventoryRecord } from '../domain/types';
 import { SLOT_BY_CODE } from '../game/world/racks';
-import { PUTAWAY_RESERVE, stockRacks } from './racking';
+import { PUTAWAY_RESERVE, rackTargets, stockRacks } from './racking';
 
 const units = (inv: Record<string, InventoryRecord>, sku: string) => Object.values(inv).reduce((s, r) => s + (r.sku === sku ? r.quantity : 0), 0);
 const boxes = (inv: Record<string, InventoryRecord>, sku: string) => Object.values(inv).reduce((s, r) => s + (r.sku === sku && !r.locationCode.startsWith('P') ? Math.floor(r.quantity / 20) : 0), 0);
@@ -32,5 +32,13 @@ describe('stockRacks', () => {
     expect(next[code].quantity).toBeGreaterThanOrEqual(20);
     expect(stockRacks(next, new Map([['1', 45]]), {})).toBe(next);
     expect(units(stockRacks(next, new Map([['1', 0]]), {}), '1')).toBe(0);
+  });
+});
+
+describe('rackTargets', () => {
+  it('leaves out what was picked for real orders, never below zero', () => {
+    const work = { orderStatus: {}, asnReceived: {}, putawayQueue: [] };
+    const targets = rackTargets(['1', '2', '3'], () => 10, 'DC-01', [], work, { '1': 4, '2': 11, '9': 1 });
+    expect([...targets]).toEqual([['1', 6], ['2', 0], ['3', 10]]);
   });
 });

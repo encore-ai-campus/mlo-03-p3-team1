@@ -46,11 +46,55 @@ export interface StockAfter {
   stock: number;
 }
 
+/** Steps of an order in the warehouse, in this order (backend/common/shipment/workflow.py). */
+export type ShipmentStatus = 'REQUESTED' | 'PICKING' | 'PICKED' | 'PACKING' | 'PACKED' | 'SHIPPED' | 'DELIVERED' | 'CANCELED';
+export type ShipmentEvent = 'PICKING_STARTED' | 'PICKING_COMPLETED' | 'PACKING_STARTED' | 'PACKING_COMPLETED' | 'SHIPPING_COMPLETED';
+
+export interface ShipmentItem {
+  sku: string;
+  name: string;
+  quantity: number;
+  lotCode: string | null;
+  /** YYYY-MM-DD */
+  expiresOn: string | null;
+}
+
+/** An online order this center has to ship. */
+export interface Shipment {
+  id: number;
+  orderId: number;
+  status: ShipmentStatus;
+  /** Epoch seconds. */
+  statusChangedAt: number;
+  items: ShipmentItem[];
+}
+
+export interface ShipmentSettings {
+  /** New orders become shipments. */
+  enabled: boolean;
+  /** The automatic worker of the server is alive. */
+  workerRunning: boolean;
+  /** Minutes a new order waits so the customer can still cancel it. */
+  waitMinutes: number;
+}
+
+export interface ShipmentApi {
+  /** Orders not shipped yet, oldest first. */
+  shipments(centerId: string): Promise<Shipment[]>;
+  /** Takes one order for two minutes, or extends the one already held. null: nothing to take. */
+  claimShipment(centerId: string): Promise<Shipment | null>;
+  /** `changed: false`: the step had been recorded before. */
+  recordShipment(id: number, event: ShipmentEvent): Promise<{ status: ShipmentStatus; changed: boolean }>;
+  shipmentSettings(): Promise<ShipmentSettings>;
+}
+
 export class LedgerError extends Error {
   constructor(
     message: string,
     /** No clear answer arrived: a change may or may not have been applied. */
     readonly uncertain: boolean,
+    /** Code of a refusal (SHIPMENT_CANCELED, ...). */
+    readonly code: string | null = null,
   ) {
     super(message);
   }
@@ -58,11 +102,20 @@ export class LedgerError extends Error {
 
 const TIMEOUT_MS = 15_000;
 const MOVEMENTS = 50;
+/** Most the server returns at once. */
+const SHIPMENTS = 200;
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
-type Body = { success?: boolean; data?: unknown; error?: { message?: string } } | null;
+type Body = { success?: boolean; data?: unknown; error?: { code?: string; message?: string } } | null;
+type ShipmentRow = {
+  shipment_id: number;
+  order_id: number;
+  status: ShipmentStatus;
+  status_changed_at: string;
+  items: { product_id: number; product_name: string | null; quantity: number; lot_code: string | null; expires_on: string | null }[];
+};
 
-export class LedgerApi {
+export class LedgerApi implements ShipmentApi {
   constructor(
     private readonly session: LedgerSession,
     private readonly fetcher: Fetch = (url, init) => fetch(url, init),
@@ -103,6 +156,27 @@ export class LedgerApi {
     return this.change('/admin/inventory/transfers', { from_warehouse_id: from, to_warehouse_id: to, items: toItems(lines) });
   }
 
+  async shipments(centerId: string): Promise<Shipment[]> {
+    return (await this.call<ShipmentRow[]>(`/admin/shipments?warehouse_id=${centerId}&limit=${SHIPMENTS}`)).map(toShipment);
+  }
+
+  async claimShipment(centerId: string): Promise<Shipment | null> {
+    await this.session.confirm();
+    const row = await this.call<ShipmentRow | null>('/admin/shipments/claim', { warehouse_id: centerId }, true);
+    return row && toShipment(row);
+  }
+
+  async recordShipment(id: number, event: ShipmentEvent): Promise<{ status: ShipmentStatus; changed: boolean }> {
+    await this.session.confirm();
+    const { status, changed } = await this.call<{ status: ShipmentStatus; changed: boolean }>(`/admin/shipments/${id}/events`, { event_type: event });
+    return { status, changed };
+  }
+
+  async shipmentSettings(): Promise<ShipmentSettings> {
+    const s = await this.call<{ enabled: boolean; worker_running: boolean; minutes: { wait: number } }>('/admin/shipments/settings');
+    return { enabled: s.enabled, workerRunning: s.worker_running, waitMinutes: s.minutes.wait };
+  }
+
   private async change(path: string, body: object): Promise<StockAfter[]> {
     // Another tab may have signed in as somebody else: the change would be booked under that name.
     await this.session.confirm();
@@ -110,7 +184,8 @@ export class LedgerApi {
     return changes.map((c) => ({ warehouseId: c.warehouse_id, sku: String(c.product_id), stock: c.stock }));
   }
 
-  private async call<T>(path: string, body?: object): Promise<T> {
+  /** `nullable`: an explicit null is an answer too. */
+  private async call<T>(path: string, body?: object, nullable = false): Promise<T> {
     let response: Response;
     let json: Body;
     try {
@@ -128,7 +203,7 @@ export class LedgerApi {
       throw new LedgerError('재고 서버에 연결하지 못했어요.', true);
     }
     const [route] = path.split('?');
-    if (response.ok && json?.success && json.data != null) {
+    if (response.ok && json?.success && (json.data != null || (nullable && json.data === null))) {
       this.session.accepted(route);
       return json.data as T;
     }
@@ -138,8 +213,16 @@ export class LedgerApi {
     }
     // A 4xx is a clear refusal; anything else leaves the outcome open.
     const refused = response.status >= 400 && response.status < 500;
-    throw new LedgerError(json?.error?.message ?? (refused ? '요청이 거절됐어요. 입력값을 확인하세요.' : '재고 서버가 응답하지 못했어요.'), !refused);
+    throw new LedgerError(json?.error?.message ?? (refused ? '요청이 거절됐어요. 입력값을 확인하세요.' : '재고 서버가 응답하지 못했어요.'), !refused, json?.error?.code ?? null);
   }
 }
 
 const toItems = (lines: LedgerLine[]) => lines.map((l) => ({ product_id: Number(l.sku), quantity: l.quantity }));
+
+const toShipment = (r: ShipmentRow): Shipment => ({
+  id: r.shipment_id,
+  orderId: r.order_id,
+  status: r.status,
+  statusChangedAt: Date.parse(r.status_changed_at) / 1000,
+  items: r.items.map((i) => ({ sku: String(i.product_id), name: i.product_name ?? `상품 ${i.product_id}`, quantity: i.quantity, lotCode: i.lot_code, expiresOn: i.expires_on })),
+});

@@ -309,7 +309,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 화면 | 경로 | 컴포넌트 | 호출 API |
 | --- | --- | --- | --- |
 | 가상 물류센터 (자유 플레이) | `/` | `App`, `StartScreen`, `GameCanvas`, `HUD`, `PDA`, `StatusBoard` | 미연동 (번들 시드 데이터 사용) |
-| 가상 물류센터 (센터 운영) | `/?center={DC-01~DC-05}` | 자유 플레이와 동일, `LedgerLogin`, `SessionLock`, `CenterViews`, `StockViews` | 관리자 로그인 후 `GET /admin/auth/session`, `GET /admin/warehouses/{warehouse_id}/stock`, `GET /admin/inventory/movements`, `POST /admin/inventory/receipts`, `POST /admin/inventory/transfers`, `GET /user/products` (트럭·작업 진행 상황은 브라우저 `localStorage`로 공유) |
+| 가상 물류센터 (센터 운영) | `/?center={DC-01~DC-05}` | 자유 플레이와 동일, `LedgerLogin`, `SessionLock`, `CenterViews`, `StockViews`, `OrderViews`(`실제 주문` 카드. 시작하면 NPC가 실제 주문을 한 건씩 피킹·포장·출고) | 관리자 로그인 후 `GET /admin/auth/session`, `GET /admin/warehouses/{warehouse_id}/stock`, `GET /admin/inventory/movements`, `POST /admin/inventory/receipts`, `POST /admin/inventory/transfers`, `GET /user/products`. 실제 주문 처리를 시작하면 `GET /admin/shipments`, `POST /admin/shipments/claim`, `POST /admin/shipments/{shipment_id}/events`, `GET /admin/shipments/settings` (트럭·작업 진행 상황은 브라우저 `localStorage`로 공유) |
 
 **3D 오프라인 매장** · 독립 실행 앱 `frontend/offline_store`
 
@@ -443,7 +443,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 
 **관리자 · 출고 작업 — `/api/v1/admin/shipments`**
 
-변경 API는 작업한 관리자를 남기므로 관리자 로그인이 필요합니다(공용 토큰은 401). 아직 연결된 화면은 없습니다. [작업 규칙과 스위치](backend/README.md#출고-작업-피킹포장출고)를 참고하세요.
+변경 API는 작업한 관리자를 남기므로 관리자 로그인이 필요합니다(공용 토큰은 401). 가상 물류센터(센터 운영)의 `실제 주문` 카드에서 사용하며, 스위치를 바꾸는 `PUT /settings`에 연결된 화면은 없습니다. [작업 규칙과 스위치](backend/README.md#출고-작업-피킹포장출고)를 참고하세요.
 
 | 메서드 | 경로 | 설명 | 주요 요청 |
 | --- | --- | --- | --- |

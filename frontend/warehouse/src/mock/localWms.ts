@@ -21,12 +21,17 @@ export interface Carton {
   task?: string;
 }
 
+/** Who works on the real orders: the crew or the player. */
+export type Worker = 'npc' | 'player';
+
 export interface QueueEntry {
   orderNumber: string;
   dock?: string;
   availableAt: number;
   reservedBy: string | null;
   taken: boolean;
+  /** Real order: the server has not confirmed the step before yet, nobody may take it. */
+  held?: boolean;
   /** WMS task number (API mode). */
   task?: string;
 }
@@ -75,6 +80,10 @@ export interface LocalWmsState {
   docks: Record<string, string> | null;
   /** Rack stock promised to transfer boxes that are not picked yet, per order. */
   boxAllocations: Record<string, { location: string; quantity: number }>;
+  /** Real orders are worked on by the crew or by the player, never by both. */
+  shipmentWorker: Worker;
+  /** Units taken from the racks on screen for real orders: order → SKU. The ledger still counts them until they are shipped. */
+  shipmentPicks: Record<string, Record<string, number>>;
   events: DomainEvent[];
   queueVersion: number;
 
@@ -84,6 +93,12 @@ export interface LocalWmsState {
   addAsn(asn: Asn, received: Record<string, number>): void;
   addOrders(orders: Order[]): void;
   allocateBox(orderNumber: string, location: string, quantity: number): void;
+  /** Puts a real order on the floor at the step the server is at. */
+  attachShipment(order: Order, status: 'PENDING' | 'PICKED' | 'PACKED'): void;
+  /** The server confirmed the last step of a real order: its tote or parcel may be taken. */
+  openStage(orderNumber: string): void;
+  /** Takes an order off the floor. Whoever works on it stops, late reports are ignored. */
+  dropOrder(orderNumber: string): void;
   /** Next carton to receive; with `dock`, only ASNs arriving at that dock (a new ASN is announced if none). */
   reserveInboundCarton(npc: string, dock?: string): InboundReservation | null;
   releaseInbound(cartonId: string): void;
@@ -91,14 +106,14 @@ export interface LocalWmsState {
   releasePutaway(cartonId: string): void;
   /** A worker gives up a carton it already picked up: it goes back on the putaway stage pallet. */
   returnPutawayCarton(cartonId: string): void;
-  reserveOrder(npc: string): Order | null;
+  reserveOrder(npc: string, by?: Worker): Order | null;
   releaseOrder(orderNumber: string): void;
   backorder(orderNumber: string): void;
-  reservePackTote(npc: string): QueueEntry | null;
+  reservePackTote(npc: string, by?: Worker): QueueEntry | null;
   releasePackTote(orderNumber: string): void;
   /** A taken tote goes back to PACK-IN (order back to PICKED). */
   returnPackTote(orderNumber: string): void;
-  reserveParcel(npc: string, dock?: string): QueueEntry | null;
+  reserveParcel(npc: string, dock?: string, by?: Worker): QueueEntry | null;
   releaseParcel(orderNumber: string): void;
   /** A taken parcel goes back to the end of its chute. */
   returnParcel(orderNumber: string): void;
@@ -115,6 +130,19 @@ const without = <T,>(map: Record<string, T>, key: string): Record<string, T> => 
   const { [key]: _removed, ...rest } = map;
   return rest;
 };
+
+/** May this worker take the order? Only real orders are split between the crew and the player. */
+export function openTo(state: LocalWmsState, orderNumber: string, by: Worker): boolean {
+  return state.shipmentWorker === by || !isShipment(state, orderNumber);
+}
+
+const isShipment = (state: LocalWmsState, orderNumber: string): boolean => state.orders.some((o) => o.orderNumber === orderNumber && o.shipment);
+
+/** First free entry this worker may take, real orders first. */
+function nextEntry(state: LocalWmsState, queue: QueueEntry[], by: Worker, now: number): QueueEntry | undefined {
+  const free = queue.filter((e) => !e.reservedBy && !e.held && e.availableAt <= now && openTo(state, e.orderNumber, by));
+  return free.find((e) => isShipment(state, e.orderNumber)) ?? free[0];
+}
 
 const emptyCounters = (): FlowCounters => ({
   receivedUnits: 0,
@@ -183,6 +211,8 @@ export function createLocalWms(now: () => number = () => Date.now() / 1000, rand
       shippedByDock: {},
       docks: null,
       boxAllocations: {},
+      shipmentWorker: 'npc',
+      shipmentPicks: {},
       events: [],
       queueVersion: 0,
 
@@ -204,6 +234,48 @@ export function createLocalWms(now: () => number = () => Date.now() / 1000, rand
 
       allocateBox(orderNumber, location, quantity) {
         set((s) => ({ boxAllocations: { ...s.boxAllocations, [orderNumber]: { location, quantity } } }));
+      },
+
+      attachShipment(order, status) {
+        const entry: QueueEntry = { orderNumber: order.orderNumber, availableAt: now(), reservedBy: null, taken: false };
+        set((s) => {
+          const started = status !== 'PENDING';
+          const picks: Record<string, number> = {};
+          for (const item of order.items) picks[item.sku] = (picks[item.sku] ?? 0) + item.quantity;
+          return {
+            orders: started ? [...s.orders.slice(0, s.orderCursor), order, ...s.orders.slice(s.orderCursor)] : [...s.orders, order],
+            orderCursor: s.orderCursor + Number(started),
+            orderStatus: { ...s.orderStatus, [order.orderNumber]: status },
+            shipmentPicks: started ? { ...s.shipmentPicks, [order.orderNumber]: picks } : s.shipmentPicks,
+            packQueue: status === 'PICKED' ? [...s.packQueue, entry] : s.packQueue,
+            shipQueue: status === 'PACKED' ? [...s.shipQueue, { ...entry, dock: order.shipment?.dock }] : s.shipQueue,
+            queueVersion: s.queueVersion + 1,
+          };
+        });
+      },
+
+      openStage(orderNumber) {
+        const open = (e: QueueEntry) => (e.orderNumber === orderNumber && e.held ? { ...e, held: false } : e);
+        set((s) => ({ packQueue: s.packQueue.map(open), shipQueue: s.shipQueue.map(open), queueVersion: s.queueVersion + 1 }));
+      },
+
+      dropOrder(orderNumber) {
+        set((s) => {
+          const index = s.orders.findIndex((o) => o.orderNumber === orderNumber);
+          if (index < 0) return {};
+          const other = (e: { orderNumber: string }) => e.orderNumber !== orderNumber;
+          return {
+            orders: s.orders.filter(other),
+            orderCursor: s.orderCursor - Number(index < s.orderCursor),
+            orderStatus: without(s.orderStatus, orderNumber),
+            orderReservedBy: without(s.orderReservedBy, orderNumber),
+            boxAllocations: without(s.boxAllocations, orderNumber),
+            shipmentPicks: without(s.shipmentPicks, orderNumber),
+            packQueue: s.packQueue.filter(other),
+            shipQueue: s.shipQueue.filter(other),
+            queueVersion: s.queueVersion + 1,
+          };
+        });
       },
 
       load(seed, options) {
@@ -250,6 +322,8 @@ export function createLocalWms(now: () => number = () => Date.now() / 1000, rand
           shippedByDock: {},
           docks: connected ? {} : null,
           boxAllocations: {},
+          shipmentWorker: 'npc',
+          shipmentPicks: {},
           events: [],
           queueVersion: 1,
         });
@@ -321,12 +395,15 @@ export function createLocalWms(now: () => number = () => Date.now() / 1000, rand
         }));
       },
 
-      reserveOrder(npc) {
+      reserveOrder(npc, by = 'npc') {
         const state = get();
-        let { orders, orderCursor } = state;
-        if (orderCursor >= orders.length && state.docks) return null;
-        if (orderCursor >= orders.length) orders = [...orders, generateOrder(state)];
-        const order = orders[orderCursor];
+        const { orderCursor } = state;
+        const waiting = state.orders.slice(orderCursor).filter((o) => openTo(state, o.orderNumber, by));
+        const next = waiting.find((o) => o.shipment) ?? waiting[0];
+        if (!next && state.docks) return null;
+        const order = next ?? generateOrder(state);
+        const orders = state.orders.filter((o) => o !== order);
+        orders.splice(orderCursor, 0, order);
         set((s) => ({
           orders,
           orderCursor: orderCursor + 1,
@@ -344,11 +421,13 @@ export function createLocalWms(now: () => number = () => Date.now() / 1000, rand
           get().apply({ type: 'PICKING_COMPLETED', orderNumber }, 'WMS');
           return;
         }
-        if (status === 'PICKING') {
+        const again = isShipment(get(), orderNumber) && status === 'PICKING';
+        if (again) set((s) => ({ shipmentPicks: without(s.shipmentPicks, orderNumber) }));
+        if (status === 'PICKING' && !again) {
           // Partially picked then aborted: needs a supervisor, never re-pick automatically (double deduction).
           set((s) => ({ orderStatus: { ...s.orderStatus, [orderNumber]: 'PICK_EXCEPTION' } }));
-        } else if (status === 'ALLOCATED') {
-          // Nothing picked yet: put the order back at the front of the queue.
+        } else if (status === 'ALLOCATED' || again) {
+          // Nothing picked yet, or a real order that is simply picked again: put the order back at the front of the queue.
           set((s) => {
             const orders = s.orders.filter((o) => o.orderNumber !== orderNumber);
             const order = s.orders.find((o) => o.orderNumber === orderNumber);
@@ -367,9 +446,8 @@ export function createLocalWms(now: () => number = () => Date.now() / 1000, rand
         set((s) => ({ orderStatus: { ...s.orderStatus, [orderNumber]: 'BACKORDER' } }));
       },
 
-      reservePackTote(npc) {
-        const t = now();
-        const entry = get().packQueue.find((e) => !e.reservedBy && e.availableAt <= t);
+      reservePackTote(npc, by = 'npc') {
+        const entry = nextEntry(get(), get().packQueue, by, now());
         if (!entry) return null;
         set((s) => ({ packQueue: s.packQueue.map((e) => (e.orderNumber === entry.orderNumber ? { ...e, reservedBy: npc } : e)) }));
         return { ...entry, reservedBy: npc };
@@ -387,9 +465,10 @@ export function createLocalWms(now: () => number = () => Date.now() / 1000, rand
         }));
       },
 
-      reserveParcel(npc, dock) {
-        const t = now();
-        const entry = get().shipQueue.find((e) => !e.reservedBy && e.availableAt <= t && (!dock || e.dock === dock) && (!get().docks || get().docks?.[e.dock ?? '']));
+      reserveParcel(npc, dock, by = 'npc') {
+        const state = get();
+        const reachable = state.shipQueue.filter((e) => (!dock || e.dock === dock) && (!state.docks || state.docks[e.dock ?? '']));
+        const entry = nextEntry(state, reachable, by, now());
         if (!entry) return null;
         set((s) => ({ shipQueue: s.shipQueue.map((e) => (e.orderNumber === entry.orderNumber ? { ...e, reservedBy: npc } : e)) }));
         return { ...entry, reservedBy: npc };
@@ -413,6 +492,9 @@ export function createLocalWms(now: () => number = () => Date.now() / 1000, rand
       apply(command, actor) {
         const t = now();
         const state = get();
+        const order = 'orderNumber' in command ? state.orders.find((o) => o.orderNumber === command.orderNumber) : undefined;
+        // The order was taken off the floor while somebody still worked on it.
+        if ('orderNumber' in command && !order) return;
         const events: DomainEvent[] = [];
         switch (command.type) {
           case 'INBOUND_RECEIVED': {
@@ -454,6 +536,20 @@ export function createLocalWms(now: () => number = () => Date.now() / 1000, rand
           }
           case 'PICK_CONFIRMED': {
             const current = state.inventory[command.locationCode];
+            if (order?.shipment) {
+              // The ledger set the units aside already: the racks on screen never stop a real order.
+              const taken = current?.sku === command.sku ? Math.min(current.quantity, command.quantity) : 0;
+              const picks = state.shipmentPicks[command.orderNumber] ?? {};
+              set({
+                inventory: taken ? { ...state.inventory, [command.locationCode]: { ...current, quantity: current.quantity - taken } } : state.inventory,
+                inventoryVersion: state.inventoryVersion + 1,
+                shipmentPicks: { ...state.shipmentPicks, [command.orderNumber]: { ...picks, [command.sku]: (picks[command.sku] ?? 0) + command.quantity } },
+                orderStatus: { ...state.orderStatus, [command.orderNumber]: 'PICKING' },
+                counters: { ...state.counters, pickedUnits: state.counters.pickedUnits + command.quantity },
+              });
+              if (taken) events.push(makeEvent('inventory.updated', command.locationCode, { sku: command.sku, delta: -taken, quantity: current.quantity - taken, orderNumber: command.orderNumber }));
+              break;
+            }
             if (!current) break;
             // Never pick more than the location holds (the WMS would reject it as a short pick).
             const picked = Math.min(current.quantity, command.quantity);
@@ -471,7 +567,7 @@ export function createLocalWms(now: () => number = () => Date.now() / 1000, rand
           case 'PICKING_COMPLETED': {
             set({
               orderStatus: { ...state.orderStatus, [command.orderNumber]: 'PICKED' },
-              packQueue: [...state.packQueue, { orderNumber: command.orderNumber, availableAt: t, reservedBy: null, taken: false }],
+              packQueue: [...state.packQueue, { orderNumber: command.orderNumber, availableAt: t, reservedBy: null, taken: false, ...(order?.shipment && { held: true }) }],
               counters: { ...state.counters, pickedOrders: state.counters.pickedOrders + 1 },
             });
             events.push(makeEvent('picking.completed', command.orderNumber, { actor }));
@@ -485,11 +581,11 @@ export function createLocalWms(now: () => number = () => Date.now() / 1000, rand
             break;
           }
           case 'PACKING_COMPLETED': {
-            const dock = state.orders.find((o) => o.orderNumber === command.orderNumber)?.transfer?.dock ?? OUT_DOCKS[state.counters.packedOrders % OUT_DOCKS.length];
+            const dock = order?.transfer?.dock ?? order?.shipment?.dock ?? OUT_DOCKS[state.counters.packedOrders % OUT_DOCKS.length];
             const route = outboundRoute(dock);
             set({
               packQueue: state.packQueue.filter((e) => e.orderNumber !== command.orderNumber),
-              shipQueue: [...state.shipQueue, { orderNumber: command.orderNumber, dock, availableAt: t + routeLength(route) / CONVEYOR_SPEED, reservedBy: null, taken: false }],
+              shipQueue: [...state.shipQueue, { orderNumber: command.orderNumber, dock, availableAt: t + routeLength(route) / CONVEYOR_SPEED, reservedBy: null, taken: false, ...(order?.shipment && { held: true }) }],
               orderStatus: { ...state.orderStatus, [command.orderNumber]: 'PACKED' },
               counters: { ...state.counters, packedOrders: state.counters.packedOrders + 1 },
             });
