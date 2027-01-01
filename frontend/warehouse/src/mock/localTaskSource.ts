@@ -9,19 +9,13 @@ import type { NpcJob, Order } from '../domain/types';
 import type { NpcProfile, TaskPlan, TaskSource, TaskStep } from '../game/npc/types';
 import type { Vec2 } from '../game/world/geometry';
 import { PACK_STATIONS, REST_SEATS, SPOTS } from '../game/world/layout';
-import { SLOTS, SLOT_BY_CODE, type SlotDef } from '../game/world/racks';
+import { SLOT_BY_CODE, type SlotDef } from '../game/world/racks';
 import { packingPlan, pickingPlan, putawayPlan, receivingPlan, shippingPlan } from '../wms/plans';
-import type { LocalWms, LocalWmsState } from './localWms';
+import type { LocalWms } from './localWms';
+import { promisedAt, shipmentSlot } from './shipmentStock';
 
 let planSeq = 0;
 const planId = (prefix: string) => `${prefix}-${String(++planSeq).padStart(5, '0')}`;
-
-/** Units promised to transfer boxes, per location. */
-function promisedAt(allocations: LocalWmsState['boxAllocations']): Record<string, number> {
-  const promised: Record<string, number> = {};
-  for (const a of Object.values(allocations)) promised[a.location] = (promised[a.location] ?? 0) + a.quantity;
-  return promised;
-}
 
 export class LocalTaskSource implements TaskSource {
   private seatsTaken = new Map<string, string>();
@@ -162,22 +156,10 @@ export class LocalTaskSource implements TaskSource {
     return slot;
   }
 
-  /**
-   * Where a line of a real order is picked: pick shelves, then levels 1–2, then the upper levels; the
-   * fullest place first. The ledger set the units aside, so there is always a place, even if the racks on
-   * screen hold too few.
-   */
+  /** Where a line of a real order is picked. */
   shipmentSlot(sku: string, quantity: number): SlotDef {
     const { inventory, boxAllocations } = this.wms.getState();
-    const promised = promisedAt(boxAllocations);
-    const places = Object.values(inventory).flatMap((r) => {
-      const slot = SLOT_BY_CODE.get(r.locationCode);
-      const free = r.quantity - (promised[r.locationCode] ?? 0);
-      return slot && r.sku === sku && free > 0 ? [{ slot, free, rank: slot.kind === 'PICK' ? 0 : slot.level <= 2 ? 1 : 2 }] : [];
-    });
-    places.sort((a, b) => b.free - a.free);
-    const enough = places.filter((p) => p.free >= quantity).sort((a, b) => a.rank - b.rank);
-    return (enough[0] ?? places[0])?.slot ?? SLOTS.find((s) => s.kind === 'PICK')!;
+    return shipmentSlot(inventory, boxAllocations, sku, quantity);
   }
 
   /** A packing station no packing NPC calls home (the last one when all are taken). */
