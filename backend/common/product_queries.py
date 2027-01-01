@@ -18,13 +18,15 @@ PRODUCT_SELECT = """
            CAST(ROUND(rating_pct) AS UNSIGNED) AS rating
     FROM products
     LEFT JOIN {stock_source} st USING(product_id)
-    LEFT JOIN (SELECT product_id,COUNT(*) total FROM reviews GROUP BY product_id) r USING(product_id)
-    LEFT JOIN (SELECT product_id,COUNT(*) total FROM wishlists GROUP BY product_id) w USING(product_id)
+    LEFT JOIN (SELECT product_id,COUNT(*) total FROM reviews {products} GROUP BY product_id) r USING(product_id)
+    LEFT JOIN (SELECT product_id,COUNT(*) total FROM wishlists {products} GROUP BY product_id) w USING(product_id)
 """
 
 
-def product_select(connection):
-    return PRODUCT_SELECT.format(stock_source=online_stock(connection))
+def product_select(connection, product_filter=None):
+    """product_filter(예: "IN :ids")를 주면 그 상품만 읽고, 재고·리뷰·찜 집계도 그 상품으로 좁힌다."""
+    products = f"WHERE product_id {product_filter}" if product_filter else ""
+    return PRODUCT_SELECT.format(stock_source=online_stock(connection, product_filter), products=products) + products
 
 
 def product_row(row, **extra):
@@ -38,7 +40,7 @@ def read_products(connection, ids):
     if not ids:
         return []
     found = {row["id"]: product_row(row, links=[]) for row in connection.execute(
-        text(product_select(connection) + " WHERE product_id IN :ids").bindparams(bindparam("ids", expanding=True)),
+        text(product_select(connection, "IN :ids")).bindparams(bindparam("ids", expanding=True)),
         {"ids": ids},
     ).mappings()}
     links = text("""

@@ -601,5 +601,6 @@ npm run dev
 | [metadata/README.md](metadata/README.md) | 데이터 명세 |
 | [docs/git_convention.md](docs/git_convention.md) | GitHub 협업 및 커밋 컨벤션 |
 | [docs/deploy_guide.md](docs/deploy_guide.md) | 배포 순서와 문제 발생 시 처리 (팀원·AI 공통) |
+| [docs/stock_query_speed_report.md](docs/stock_query_speed_report.md) | 온라인 재고 조회 속도 개선 전후 비교 |
 | [docs/AGENTS.md](docs/AGENTS.md) | 프로젝트 개요와 개발·안전 규칙 |
 | [meetings/](meetings/) | 데일리 회의록 |

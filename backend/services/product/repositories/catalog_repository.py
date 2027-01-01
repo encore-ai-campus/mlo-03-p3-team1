@@ -47,7 +47,7 @@ def read_stats(connection, pid, detail=None):
         SELECT CAST(COALESCE(p.review_count,0)+(SELECT COUNT(*) FROM reviews WHERE product_id=:pid) AS UNSIGNED) AS reviews,
                COALESCE(p.review_count_capped,0) AS reviews_capped,
                (SELECT COUNT(*) FROM wishlists WHERE product_id=:pid) AS likes,
-               CAST(COALESCE((SELECT st.quantity FROM {online_stock(connection)} st WHERE st.product_id=:pid),0) AS UNSIGNED) AS stock,
+               CAST(COALESCE((SELECT st.quantity FROM {online_stock(connection, "= :pid")} st WHERE st.product_id=:pid),0) AS UNSIGNED) AS stock,
                p.category_id AS category, p.product_name AS name, p.brand_name AS brand,
                p.list_price AS list, p.sale_price AS price, p.image_url AS image, p.flags,
                CAST(ROUND(p.rating_pct) AS UNSIGNED) AS rating,
