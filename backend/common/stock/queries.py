@@ -47,7 +47,7 @@ def read_stock(connection, ids):
         return {}
     rows = connection.execute(text(f"""
         SELECT p.product_id, CAST(COALESCE(st.quantity,0) AS UNSIGNED)
-        FROM products p LEFT JOIN {online_stock(connection)} st USING(product_id)
+        FROM products p LEFT JOIN {online_stock(connection, "IN :ids")} st USING(product_id)
         WHERE p.product_id IN :ids
     """).bindparams(bindparam("ids", expanding=True)), {"ids": ids})
     return {product_id: stock for product_id, stock in rows}

@@ -18,11 +18,14 @@ REASONS = ("입고", "주문 출고", "취소 복구", "반품 복구", "이동"
 # 온라인 주문은 이 유형의 거점(물류센터)에서만 출고한다. 같은 권역이면 앞 유형(중앙 물류센터)부터 고른다.
 CENTERS = ("중앙 물류센터", "지역 물류센터")
 # 온라인 재고: 상품별 물류센터 재고 합계. 쇼핑몰 화면의 재고 표시와 주문 가능 수량이 이 값을 쓴다.
-def online_stock(connection):
+# product_filter는 합산하기 전에 거를 상품 조건이다(예: "IN :ids", "= :pid"). 값은 부르는 쪽에서 바인딩한다.
+# 특정 상품만 볼 때는 꼭 넘긴다. 바깥 쿼리의 상품 조건만으로는 전체 LOT 재고를 먼저 합산해 수 초가 걸린다.
+def online_stock(connection, product_filter=None):
     return f"""(
         SELECT ws.product_id, SUM(ws.quantity{_reserved_subtraction(connection)}) AS quantity
-        FROM {_online_stock_source(connection)}
+        FROM {_online_stock_source(connection, product_filter)}
         WHERE w.facility_type IN ('{CENTERS[0]}', '{CENTERS[1]}')
+          {f"AND p.product_id {product_filter}" if product_filter else ""}
         GROUP BY ws.product_id
     )"""
 
@@ -31,12 +34,19 @@ def _reserved_subtraction(connection):
     return " - COALESCE(r.quantity, 0)" if shipment_lots.enabled(connection) else ""
 
 
-def _online_stock_source(connection):
+def _online_stock_source(connection, product_filter):
     if shipment_lots.enabled(connection):
-        return """warehouse_lot_stock ws JOIN warehouse w USING (warehouse_id)
+        # LOT 재고는 대부분 매장 몫이다. STRAIGHT_JOIN으로 물류센터를 먼저 읽어 매장 LOT를 건너뛰고,
+        # 상품이 정해져 있으면 (센터, 상품) 조합을 기본 키로 바로 찾는다.
+        lot_stock = "warehouse_lot_stock ws ON ws.warehouse_id = w.warehouse_id"
+        if product_filter:
+            lot_stock = """products p STRAIGHT_JOIN warehouse_lot_stock ws FORCE INDEX (PRIMARY)
+                    ON ws.warehouse_id = w.warehouse_id AND ws.product_id = p.product_id"""
+        return f"""warehouse w STRAIGHT_JOIN {lot_stock}
                   LEFT JOIN shipment_lot_reserved_stock r
                     ON (r.warehouse_id, r.product_id, r.lot_id) = (ws.warehouse_id, ws.product_id, ws.lot_id)"""
-    return "warehouse_stock ws JOIN warehouse w USING (warehouse_id)"
+    products = "JOIN products p ON p.product_id = ws.product_id" if product_filter else ""
+    return f"warehouse_stock ws JOIN warehouse w USING (warehouse_id) {products}"
 
 
 # 우편번호 앞 두 자리의 상한 → 권역(warehouse.region_id).
