@@ -15,12 +15,16 @@ import { BOX_UNITS, type CenterLink, type Transfer, type TransferLine } from './
 export const TRUCK_ARRIVE = 8;
 export const TRUCK_LEAVE = 8;
 
+/** Where the parcels of real orders leave (center/liveOrders.ts). */
+export const PARCEL_DOCK = 'OUT-03';
+
 export type Direction = 'in' | 'out';
 
 export interface DockedTruck {
   dock: string;
   direction: Direction;
-  transfer: Transfer;
+  /** null: the parcel truck. */
+  transfer: Transfer | null;
   phase: 'arriving' | 'docked' | 'leaving';
   /** 0–1 within arriving / leaving. */
   progress: number;
@@ -32,22 +36,24 @@ const DOCK_IDS: Record<Direction, string[]> = {
 };
 
 /** The truck standing at a dock of `centerId` for this transfer, if any. */
-export function truckOf(t: Transfer, centerId: string, now: number): DockedTruck | null {
+export function truckOf(t: Transfer, centerId: string, now: number): (DockedTruck & { transfer: Transfer }) | null {
   const visits = [
     { direction: 'out' as const, here: t.from === centerId, dock: t.outDock, at: t.outDockAt, left: t.departedAt },
     { direction: 'in' as const, here: t.to === centerId, dock: t.inDock, at: t.inDockAt, left: t.completedAt },
   ];
   for (const v of visits) {
     if (!v.here || !v.dock || v.at === null) continue;
-    const base = { dock: v.dock, direction: v.direction, transfer: t };
-    if (v.left !== null) {
-      if (now < v.left + TRUCK_LEAVE) return { ...base, phase: 'leaving', progress: (now - v.left) / TRUCK_LEAVE };
-      continue;
-    }
-    if (now < v.at) return { ...base, phase: 'arriving', progress: Math.max(0, 1 - (v.at - now) / TRUCK_ARRIVE) };
-    return { ...base, phase: 'docked', progress: 1 };
+    const drive = driveOf(v.at, v.left, now);
+    if (drive) return { dock: v.dock, direction: v.direction, transfer: t, ...drive };
   }
   return null;
+}
+
+/** Where a truck is that stands at its dock from `at` until `left`; null once it is out of the yard. */
+function driveOf(at: number, left: number | null, now: number): Pick<DockedTruck, 'phase' | 'progress'> | null {
+  if (left !== null) return now < left + TRUCK_LEAVE ? { phase: 'leaving', progress: (now - left) / TRUCK_LEAVE } : null;
+  if (now < at) return { phase: 'arriving', progress: Math.max(0, 1 - (at - now) / TRUCK_ARRIVE) };
+  return { phase: 'docked', progress: 1 };
 }
 
 export interface CenterOptions {
@@ -62,6 +68,8 @@ export class CenterOperations {
   readonly store = createStore<{ transfers: Transfer[] }>()(() => ({ transfers: [] }));
   private readonly now: () => number;
   private readonly announced = new Set<string>();
+  private parcelWanted = false;
+  private parcel: { at: number; left: number | null } | null = null;
 
   constructor(
     readonly center: Center,
@@ -79,11 +87,23 @@ export class CenterOperations {
 
   trucks(): DockedTruck[] {
     const t = this.now();
-    return this.store.getState().transfers.flatMap((x) => truckOf(x, this.center.id, t) ?? []);
+    const transfers: DockedTruck[] = this.store.getState().transfers.flatMap((x) => truckOf(x, this.center.id, t) ?? []);
+    const parcel = this.parcelTruck();
+    return parcel ? [...transfers, parcel] : transfers;
+  }
+
+  /** Real orders need a truck at their dock; it comes as soon as the dock is free and stays until it is no longer wanted. */
+  setParcelTruck(wanted: boolean): void {
+    this.parcelWanted = wanted;
+  }
+
+  parcelTruckReady(): boolean {
+    return this.parcelTruck()?.phase === 'docked';
   }
 
   tick(): void {
     this.reportProgress();
+    this.moveParcelTruck();
     this.assignDocks();
     const transfers = this.mine();
     this.openWork(transfers);
@@ -149,11 +169,27 @@ export class CenterOperations {
     if (moved) this.options.save?.();
   }
 
+  private parcelTruck(): DockedTruck | null {
+    const drive = this.parcel && driveOf(this.parcel.at, this.parcel.left, this.now());
+    return drive && { dock: PARCEL_DOCK, direction: 'out', transfer: null, ...drive };
+  }
+
+  private moveParcelTruck(): void {
+    const t = this.now();
+    if (this.parcel && !this.parcelTruck()) this.parcel = null;
+    if (!this.parcelWanted) {
+      if (this.parcelTruckReady()) this.parcel!.left = t;
+    } else if (!this.parcel && !this.mine().some((x) => truckOf(x, this.center.id, t)?.dock === PARCEL_DOCK)) {
+      this.parcel = { at: t + TRUCK_ARRIVE, left: null };
+    }
+  }
+
   /** First come, first served; trucks without a free dock wait outside. */
   private assignDocks(): void {
     const t = this.now();
     const transfers = this.mine();
     const busy = new Set(transfers.flatMap((x) => truckOf(x, this.center.id, t)?.dock ?? []));
+    if (this.parcelWanted || this.parcel) busy.add(PARCEL_DOCK);
     const give = (transfer: Transfer, side: Direction) => {
       const dock = DOCK_IDS[side].find((d) => !busy.has(d));
       if (!dock) return;
@@ -171,7 +207,7 @@ export class CenterOperations {
     const now = this.now();
     const wms = this.wms.getState();
     const docked = transfers.flatMap((t) => truckOf(t, this.center.id, now) ?? []).filter((v) => v.phase === 'docked');
-    wms.setDocks(Object.fromEntries(docked.map((v) => [v.dock, v.transfer.id])));
+    wms.setDocks({ ...Object.fromEntries(docked.map((v) => [v.dock, v.transfer.id])), ...(this.parcelTruckReady() && { [PARCEL_DOCK]: 'PARCEL' }) });
 
     for (const { direction, transfer: t, dock } of docked) {
       if (direction !== 'in' || wms.asns.some((a) => a.asnNumber === t.id)) continue;

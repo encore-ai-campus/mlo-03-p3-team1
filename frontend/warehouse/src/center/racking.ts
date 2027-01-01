@@ -26,8 +26,9 @@ const PICK_CODES = SLOTS.filter((s) => s.kind === 'PICK').map((s) => s.code);
 /**
  * Units of each SKU that stand on the racks. The ledger moves when a truck is requested, the boxes
  * later: inbound boxes not put away yet are not on the racks, outbound boxes not picked yet still are.
+ * `picked`: units per SKU taken for real orders that the ledger still counts.
  */
-export function rackTargets(skus: Iterable<string>, ledger: (sku: string) => number, centerId: string, transfers: Transfer[], wms: WmsWork): Map<string, number> {
+export function rackTargets(skus: Iterable<string>, ledger: (sku: string) => number, centerId: string, transfers: Transfer[], wms: WmsWork, picked: Record<string, number> = {}): Map<string, number> {
   const targets = new Map([...skus].map((sku) => [sku, ledger(sku)]));
   const add = (sku: string, units: number) => {
     if (targets.has(sku)) targets.set(sku, targets.get(sku)! + units);
@@ -45,6 +46,7 @@ export function rackTargets(skus: Iterable<string>, ledger: (sku: string) => num
     }
   }
   for (const carton of wms.putawayQueue) add(carton.sku, -carton.quantity);
+  for (const [sku, units] of Object.entries(picked)) add(sku, -units);
   for (const [sku, units] of targets) targets.set(sku, Math.max(0, units));
   return targets;
 }

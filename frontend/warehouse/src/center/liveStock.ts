@@ -8,12 +8,14 @@ import { createStore } from 'zustand/vanilla';
 import type { Product, ProductCategory } from '../domain/types';
 import type { LocalWms } from '../mock/localWms';
 import type { CenterOperations } from './CenterOperations';
-import { LedgerError, type CatalogItem, type LedgerApi, type LedgerItem, type Movement, type StockAfter } from './ledgerApi';
+import { LedgerError, type CatalogItem, type LedgerApi, type LedgerItem, type LedgerLine, type Movement, type StockAfter } from './ledgerApi';
 import { BOX_UNITS, type CenterLink, type KeyValueStore, type Transfer, type TransferLine } from './link';
 import { loadUnconfirmed, saveUnconfirmed } from './persistence';
 import { rackTargets, stockRacks } from './racking';
 
 export const SHOWN_PRODUCTS = 30;
+/** The server takes shipped units off the ledger a moment later; after this time the ledger is right anyway. */
+const DEDUCTION_SECONDS = 60;
 
 export interface LiveState {
   /** Ledger stock of this center by product. */
@@ -60,6 +62,8 @@ export class LiveStock {
   private movementReads = 0;
   /** The request on its way. Saved before it is sent: a reload must not lose sight of it. */
   private pending: UnconfirmedRequest | null = null;
+  /** Shipped units the ledger may still count: over once it is down to `stock`. */
+  private deductions: { sku: string; quantity: number; stock: number; until: number }[] = [];
 
   constructor(
     readonly centerId: string,
@@ -141,6 +145,15 @@ export class LiveStock {
   show(sku: string): void {
     this.addProducts([sku]);
     this.placeStock();
+  }
+
+  /** A real order was shipped. Call right before it is dropped from the WMS: from then on its units are tracked here. */
+  shipped(lines: LedgerLine[]): void {
+    for (const { sku, quantity } of lines) {
+      const before = this.deductions.filter((d) => d.sku === sku).reduce((sum, d) => sum + d.quantity, 0);
+      const stock = (this.store.getState().items[sku]?.quantity ?? 0) - before - quantity;
+      this.deductions.push({ sku, quantity, stock, until: this.now() + DEDUCTION_SECONDS });
+    }
   }
 
   requestInbound(ops: CenterOperations, line: TransferLine): Promise<RequestResult> {
@@ -227,9 +240,21 @@ export class LiveStock {
     const { items } = this.store.getState();
     const promised: Record<string, number> = {};
     for (const a of Object.values(wms.boxAllocations)) promised[a.location] = (promised[a.location] ?? 0) + a.quantity;
-    const targets = rackTargets(Object.keys(this.wms.getState().products), (sku) => items[sku]?.quantity ?? 0, this.centerId, transfers, wms);
+    const picked = this.picked();
+    const targets = rackTargets(Object.keys(this.wms.getState().products), (sku) => items[sku]?.quantity ?? 0, this.centerId, transfers, wms, picked);
     const inventory = stockRacks(wms.inventory, targets, promised);
     if (inventory !== wms.inventory) this.wms.setState((s) => ({ inventory, inventoryVersion: s.inventoryVersion + 1 }));
+  }
+
+  /** Units that left the racks for real orders while the ledger still counts them. */
+  private picked(): Record<string, number> {
+    const { items } = this.store.getState();
+    this.deductions = this.deductions.filter((d) => this.now() < d.until && (items[d.sku]?.quantity ?? 0) > d.stock);
+    const picked: Record<string, number> = {};
+    const add = (sku: string, units: number) => (picked[sku] = (picked[sku] ?? 0) + units);
+    for (const picks of Object.values(this.wms.getState().shipmentPicks)) for (const [sku, units] of Object.entries(picks)) add(sku, units);
+    for (const d of this.deductions) add(d.sku, d.quantity);
+    return picked;
   }
 
   private addProducts(skus: string[]): void {
