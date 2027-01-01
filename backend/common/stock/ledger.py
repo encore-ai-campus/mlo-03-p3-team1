@@ -21,21 +21,18 @@ CENTERS = ("중앙 물류센터", "지역 물류센터")
 # product_filter는 합산하기 전에 거를 상품 조건이다(예: "IN :ids", "= :pid"). 값은 부르는 쪽에서 바인딩한다.
 # 특정 상품만 볼 때는 꼭 넘긴다. 바깥 쿼리의 상품 조건만으로는 전체 LOT 재고를 먼저 합산해 수 초가 걸린다.
 def online_stock(connection, product_filter=None):
+    lots_enabled = shipment_lots.enabled(connection)
     return f"""(
-        SELECT ws.product_id, SUM(ws.quantity{_reserved_subtraction(connection)}) AS quantity
-        FROM {_online_stock_source(connection, product_filter)}
+        SELECT ws.product_id, SUM(ws.quantity{" - COALESCE(r.quantity, 0)" if lots_enabled else ""}) AS quantity
+        FROM {_online_stock_source(lots_enabled, product_filter)}
         WHERE w.facility_type IN ('{CENTERS[0]}', '{CENTERS[1]}')
           {f"AND p.product_id {product_filter}" if product_filter else ""}
         GROUP BY ws.product_id
     )"""
 
 
-def _reserved_subtraction(connection):
-    return " - COALESCE(r.quantity, 0)" if shipment_lots.enabled(connection) else ""
-
-
-def _online_stock_source(connection, product_filter):
-    if shipment_lots.enabled(connection):
+def _online_stock_source(lots_enabled, product_filter):
+    if lots_enabled:
         # LOT 재고는 대부분 매장 몫이다. STRAIGHT_JOIN으로 물류센터를 먼저 읽어 매장 LOT를 건너뛰고,
         # 상품이 정해져 있으면 (센터, 상품) 조합을 기본 키로 바로 찾는다.
         lot_stock = "warehouse_lot_stock ws ON ws.warehouse_id = w.warehouse_id"

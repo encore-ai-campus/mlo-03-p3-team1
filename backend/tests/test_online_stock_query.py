@@ -4,6 +4,7 @@ from sqlalchemy import event, text
 
 from common.product_queries import product_select, read_products
 from common.stock import shipment_lots
+from common.stock.ledger import online_stock
 from common.stock.queries import read_stock
 from services.product.repositories.catalog_repository import read_catalog, read_stats
 
@@ -89,3 +90,18 @@ def test_product_stats_reads_one_product_stock(lot_stock):
     sql = stock_sql(statements)
     assert CENTER_PRODUCT_LOOKUP in sql
     assert "AND p.product_id = ?" in sql.split("GROUP BY ws.product_id")[0]
+
+
+@pytest.mark.parametrize("lots_enabled", [True, False])
+@pytest.mark.parametrize("product_filter", [None, "IN :ids"])
+def test_online_stock_reads_the_lot_setting_once(monkeypatch, lots_enabled, product_filter):
+    calls = []
+    monkeypatch.setattr(shipment_lots, "enabled", lambda connection: calls.append(connection) or lots_enabled)
+    connection = object()
+    sql = online_stock(connection, product_filter)
+    assert calls == [connection]
+    # 재고 테이블과 예약 차감은 항상 같은 설정을 따른다.
+    assert ("warehouse_lot_stock ws" in sql) is lots_enabled
+    assert ("shipment_lot_reserved_stock r" in sql) is lots_enabled
+    assert ("ws.quantity - COALESCE(r.quantity, 0)" in sql) is lots_enabled
+    assert ("warehouse_stock ws" in sql) is not lots_enabled
