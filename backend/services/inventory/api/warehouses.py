@@ -38,6 +38,15 @@ def products(svc: Service, q: Annotated[str, Query(max_length=100)] = ""):
     return ok(svc.products(q))
 
 
+@private.get("/products/totals", response_model=ApiResponse[dict[int, int]])
+def product_totals(
+    svc: Service,
+    ids: Annotated[str, Query(max_length=1100, pattern=r"^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,99}$")],
+):
+    # 관리자 재고 표가 지금 보이는 상품의 전국 재고만 읽는다. 최대 100개. 재고 행이 없는 상품은 빠진다.
+    return ok(svc.product_totals([int(i) for i in ids.split(",")]))
+
+
 @private.get("/products/{product_id}", response_model=ApiResponse[Distribution])
 def distribution(svc: Service, product_id: Annotated[int, Path(gt=0, le=2**64-1)]):
     return ok(svc.distribution(product_id))

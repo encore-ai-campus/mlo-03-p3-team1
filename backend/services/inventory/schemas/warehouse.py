@@ -26,7 +26,10 @@ class Product(BaseModel):
     total: int
 
 
-class Item(Product):
+class Item(BaseModel):
+    id: int
+    name: str
+    brand: str
     quantity: int
 
 

@@ -292,10 +292,10 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | --- | --- | --- | --- |
 | 로그인 | `/admin/login` | `LoginPage`, `LoginForm` (작업 중 만료되면 화면을 가리고 `LoginDialog`) | `POST /auth/login` |
 | 관리자 공통 | `/admin/*` | `AdminLayout` (로그인하지 않으면 `/admin/login`으로 이동, 탭으로 돌아올 때와 저장 직전에 계정 재확인, 확인하지 못하면 `VerifyDialog`, 메뉴의 `가상 물류센터`는 `/warehouse/`를 새 탭으로 엶) | `GET /auth/session`, `POST /auth/logout` |
-| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(북쪽 고정, 드래그로 이동, 휠로 확대·축소, 권역 클릭으로 지역 3D 보기, 유형별 거점 도넛), `InventoryFilter`, `StoreScenePreview`, `FacilityDialog`(오프라인 매장 상세의 상품별 우선순위 아래에 3D 매장 시뮬레이션 표시, `DC-01`~`DC-05` 상세의 `물류센터 운영관리`는 `/warehouse/?center={센터 코드}`를 새 탭으로 엶), `IntegratedStock`(LOT 품절·부족 및 가까운 보유 매장 조회) | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `GET /inventory/integrated-stock/warehouses/{warehouse_id}`, `GET /inventory/integrated-stock/products/{product_id}`, `GET /api/v1/user/store-stock/stores/{store_code}/scene` |
+| 전국 물류 네트워크 | `/admin/network` | `NetworkPage`, `NetworkMap`(북쪽 고정, 드래그로 이동, 휠로 확대·축소, 권역 클릭으로 지역 3D 보기, 유형별 거점 도넛), `InventoryFilter`, `StoreScenePreview`, `FacilityDialog`(오프라인 매장 상세의 상품별 우선순위 아래에 3D 매장 시뮬레이션 표시, `DC-01`~`DC-05` 상세의 `물류센터 운영관리`는 `/warehouse/?center={센터 코드}`를 새 탭으로 엶), `IntegratedStock`(LOT 품절·부족 및 가까운 보유 매장 조회) | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `GET /warehouses/products/totals`, `GET /inventory/integrated-stock/warehouses/{warehouse_id}`, `GET /inventory/integrated-stock/products/{product_id}`, `GET /api/v1/user/store-stock/stores/{store_code}/scene` |
 | 오프라인 매장 | `/admin/store-simulations` | `StoreSimulationsPage` (지역·규모·상태 필터, 정렬·페이지 이동, 크기별 고객 수 무작위 배정) | `GET /inventory/store-scenes`, `POST /inventory/store-scenes/{store_code}`, `POST /inventory/store-scenes/visitors/all`, `POST /inventory/store-scenes/visitors/random`, `POST /inventory/store-scenes/{store_code}/simulation`, `POST /inventory/store-scenes/simulation/all` |
 | 입출고 내역 | `/admin/network/movements` | `NetworkPage`, `InventoryMovements` | `GET /inventory/movements`로 실이력과 신규 이동 ID 조회 |
-| 재고 현황·관리 | `/admin/network/stock` | `NetworkPage`, `FacilityDialog`, `StockOperation` | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `POST /inventory/lot-operations` |
+| 재고 현황·관리 | `/admin/network/stock` | `NetworkPage`, `FacilityDialog`, `StockOperation` | `GET /warehouses/inventory`, `GET /warehouses/products`, `GET /warehouses/products/{product_id}`, `GET /warehouses/{warehouse_id}/stock`, `GET /warehouses/products/totals`, `POST /inventory/lot-operations` |
 | 주문 관리 | `/admin/orders` | `OrdersPage`(주문별 출고 센터와 출고 작업 상태 표시, 출고 작업이 있는 주문은 단계 변경 버튼 비활성화) | `GET /orders`, `POST /orders/{order_id}/stage`, `POST /orders/{order_id}/claim` |
 | 문의 관리 | `/admin/inquiries` | `InquiriesPage` | `GET /inquiries`, `GET /inquiries/{inquiry_id}`, `POST /inquiries/{inquiry_id}/answer` |
 | 상품 등록 | `/admin/products` | `ProductRegistration` | `GET /products/options`, 상품정보제공고시 13개 항목을 포함해 `POST /products`(입력 오류는 항목별로 표시), 발행 미확인 시 `POST /products/{product_id}/publish` |
@@ -394,8 +394,9 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | GET | `/locations` | 거점 위치 목록 (인증 불필요) | - |
 | GET | `/inventory` | 거점별 재고·수용량·지연 현황. 활성화 시 재고 합계를 MongoDB에서 우선 조회 | - |
 | GET | `/products` | 재고 조회용 상품 검색 | `q` (선택) |
+| GET | `/products/totals` | 요청한 상품의 전국 재고 합계 (상품 번호별 수량) | `ids`(쉼표로 구분, 최대 100개) |
 | GET | `/products/{product_id}` | 상품의 거점별 재고 분포 | `product_id` |
-| GET | `/{warehouse_id}/stock` | 거점의 상품별 재고 | `warehouse_id` |
+| GET | `/{warehouse_id}/stock` | 거점의 상품별 재고. 전국 합계는 `/products/totals`로 따로 조회 | `warehouse_id` |
 
 **관리자 · 주문 관리 — `/api/v1/admin/orders`**
 

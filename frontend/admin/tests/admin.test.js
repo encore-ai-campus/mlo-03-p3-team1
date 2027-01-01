@@ -7,6 +7,7 @@ import { arrivalPlan, roadTurn, routeLength, travel } from '../src/network/drive
 import { filterMovements, koreaDate, movements, summarizeMovements } from '../src/network/movements.js'
 import { direction, filterPlaces, findPlace, places, placesIn, positions, regionForFeature, regionOf, regions, routes } from '../src/network/routes.js'
 import { visibleTiles } from '../src/network/detail_tiles.js'
+import { createTotals } from '../src/network/product_totals.js'
 import { areaOf, filterByProduct, networkData, palette, regionalStock } from '../src/network/warehouse.js'
 import korea from '../src/network/korea.json' with { type: 'json' }
 import { facilities, getFacility } from '../src/shared/simulation.js'
@@ -722,4 +723,32 @@ test('오프라인 매장 목록은 주소·규모·실행 상태를 함께 필�
   assert.deepEqual(ids(filterAndSortStores(stores, { state: 'stopped', sort: 'size-asc' })), ['ST-4', 'ST-2'])
   assert.deepEqual(ids(filterAndSortStores(stores, { query: 'ST-2', region: '서울특별시' })), [])
   assert.deepEqual(ids(stores), ['ST-3', 'ST-1', 'ST-2', 'ST-4'])
+})
+
+test('보이는 상품의 전체 재고만 한 번씩 조회', async () => {
+  const calls = []
+  let answer = ids => Object.fromEntries(ids.map(id => [id, id * 10]))
+  const totals = createTotals(async ids => { calls.push(ids); return answer(ids) })
+  await totals.load([1, 2])
+  await totals.load([1, 2])
+  await totals.load([2, 3])
+  assert.deepEqual(calls, [[1, 2], [3]])
+  assert.deepEqual([1, 2, 3, 4].map(totals.of), [10, 20, 30, undefined])
+
+  // 조회가 실패해도 표는 그대로 두고, 다시 보일 때 다시 묻는다.
+  answer = () => { throw new Error('연결 실패') }
+  await totals.load([4])
+  assert.equal(totals.of(4), undefined)
+  answer = ids => Object.fromEntries(ids.map(id => [id, 7]))
+  await totals.load([4])
+  assert.equal(totals.of(4), 7)
+
+  // 입고·이동 뒤에는 새 값을 읽고, 그 전에 보낸 조회의 늦은 답은 버린다.
+  let late
+  answer = () => new Promise(resolve => { late = resolve })
+  const old = totals.load([5])
+  totals.clear()
+  late({ 5: 1 })
+  await old
+  assert.deepEqual([1, 5].map(totals.of), [undefined, undefined])
 })

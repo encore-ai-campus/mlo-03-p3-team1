@@ -82,6 +82,7 @@ EXPECTED = {
         GET /api/v1/admin/warehouses/inventory
         GET /api/v1/admin/warehouses/locations
         GET /api/v1/admin/warehouses/products
+        GET /api/v1/admin/warehouses/products/totals
         GET /api/v1/admin/warehouses/products/{product_id}
         GET /api/v1/admin/warehouses/{warehouse_id}/stock
         GET /api/v1/user/products/stock
@@ -119,7 +120,7 @@ def test_service_app_has_only_its_apis(name):
 
 def test_combined_app_has_every_api_once():
     names = [api for name in EXPECTED for api in expected(name)]
-    assert len(names) == len(set(names)) == 77
+    assert len(names) == len(set(names)) == 78
     assert operations(app) == set(names) | {"GET /health"}
 
 
