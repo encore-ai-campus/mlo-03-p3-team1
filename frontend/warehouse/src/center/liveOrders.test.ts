@@ -28,7 +28,7 @@ function world({ npcs: npcCount = 6, wait = 0, api }: { npcs?: number; wait?: nu
   const nav = getNavGrid();
   const npcs = new NpcManager(buildNpcProfiles(dataset.npcs, npcCount, tasks, nav), nav, tasks, zoneAt, random);
   const server = new FakeShipments(now, wait);
-  const w = { signedIn: true, truck: false, ready: true, asked: [] as number[] };
+  const w = { signedIn: true, truck: false, ready: true, visible: true, asked: [] as number[] };
   const shipped: LedgerLine[][] = [];
   const shown: string[] = [];
   const news: string[] = [];
@@ -41,13 +41,14 @@ function world({ npcs: npcCount = 6, wait = 0, api }: { npcs?: number; wait?: nu
     },
     parcelTruckReady: () => w.truck && w.ready,
     signedIn: () => w.signedIn,
+    visible: () => w.visible,
     checkLogin: () => w.asked.push(clock.t),
     notify: (message) => news.push(message),
   }, now);
   const run = async (seconds: number, done: () => boolean = () => false) => {
     for (let i = 0; i < seconds * 10 && !done(); i += 1) {
       clock.t = Math.round(clock.t * 10 + 1) / 10; // stays exact at the ticks
-      npcs.update(0.1, null);
+      if (w.visible) npcs.update(0.1, null); // a hidden tab draws no frames
       if (i % 5 === 4) await live.tick();
     }
     return done();
@@ -193,6 +194,73 @@ describe('real orders', () => {
     expect(await w.run(60, () => !w.state().on)).toBe(true);
     expect(w.server.calls.filter((c) => c !== 'list' && c !== 'settings')).toEqual(['claim']);
     expect(w.floor()).toEqual([]);
+  });
+
+  it('tells that an order taken before stop stays held for a while', async () => {
+    w.live.start();
+    await w.run(60, () => w.state().current !== null);
+    w.live.stop();
+    await w.run(1);
+    expect(w.state()).toMatchObject({ on: false, notice: expect.stringContaining('최대 2분') });
+    w.live.start();
+    await w.run(1);
+    expect(w.state().notice).toBeNull();
+  });
+
+  it('takes no other order while it checks after stop whether picking was started', async () => {
+    w.server.before = (call) => {
+      if (call === 'PICKING_STARTED') throw lost();
+    };
+    w.live.start();
+    await w.run(60, () => w.server.calls.includes('PICKING_STARTED'));
+    w.live.stop();
+    const claims = writes().filter((c) => c === 'claim').length;
+    expect(await w.run(60, () => !w.state().on)).toBe(true);
+    expect(writes().filter((c) => c === 'claim')).toHaveLength(claims);
+    expect(w.state().notice).toContain('최대 2분');
+  });
+
+  it('takes no order and starts no picking in a hidden tab', async () => {
+    w.visible = false;
+    w.live.start();
+    await w.run(60);
+    expect(writes()).toEqual([]);
+    w.visible = true;
+    await w.run(60, () => w.state().current !== null);
+    w.visible = false;
+    await w.run(60);
+    expect(writes()).toEqual(['claim']);
+    expect(w.server.status(id)).toBe('REQUESTED');
+    w.visible = true;
+    expect(await w.run(900, () => w.shipped.length === 1)).toBe(true);
+    expect(writes().slice(0, 3)).toEqual(['claim', 'claim', 'PICKING_STARTED']); // still ours?
+    expect(w.server.recorded).toEqual(ALL);
+  });
+
+  it('confirms a start that was sent before the tab was hidden', async () => {
+    loseAnswerOnce('PICKING_STARTED');
+    w.live.start();
+    await w.run(60, () => w.server.status(id) === 'PICKING');
+    w.visible = false;
+    await w.run(10);
+    expect(writes()).toEqual(['claim', 'PICKING_STARTED', 'PICKING_STARTED']);
+    expect(w.state().current?.shipment.status).toBe('PICKING');
+  });
+
+  it.each([11, 14])('goes on when the list takes %i seconds every time', async (seconds) => {
+    reset({
+      api: (server) => ({
+        shipments: async (c) => {
+          w.clock.t += seconds;
+          return server.shipments(c);
+        },
+        shipmentSettings: () => server.shipmentSettings(),
+        claimShipment: (c) => server.claimShipment(c),
+        recordShipment: (i, e) => server.recordShipment(i, e),
+      }),
+    });
+    w.live.start();
+    expect(await w.run(60, () => w.server.status(id) === 'PICKING')).toBe(true);
   });
 
   it('repeats a failed step after 2, 4, 8, 16, 30, 30 seconds; the next step stays closed', async () => {

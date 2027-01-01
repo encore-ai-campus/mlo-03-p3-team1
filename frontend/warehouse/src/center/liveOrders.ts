@@ -20,6 +20,8 @@ const LOGIN_SECONDS = 10;
 const RETRY_SECONDS = [2, 4, 8, 16, 30];
 /** A hidden tab stops the floor: after this long without a step the automatic worker gets the order back. */
 const IDLE_SECONDS = 600;
+/** The server has no way to give an order back: it stays held until the claim is over. */
+const STILL_HELD = '맡아 둔 주문은 최대 2분 뒤에 풀려요. 그 뒤 자동 작업자가 이어받을 수 있어요.';
 
 /** Steps in order; EVENTS[i] leads from FLOW[i] to FLOW[i + 1]. */
 const FLOW: ShipmentStatus[] = ['REQUESTED', 'PICKING', 'PICKED', 'PACKING', 'PACKED', 'SHIPPED'];
@@ -48,6 +50,8 @@ export interface LiveOrdersHooks {
   setParcelTruck(wanted: boolean): void;
   parcelTruckReady(): boolean;
   signedIn(): boolean;
+  /** false in a hidden tab, where the floor stands still. */
+  visible(): boolean;
   /** Nobody is known to be signed in: ask the server again if it only failed to answer. */
   checkLogin(): void;
   notify(message: string, tone: 'info' | 'success' | 'warn'): void;
@@ -74,6 +78,7 @@ export class LiveOrders {
   private progress = { key: '', at: 0 };
   /** Since when nobody is signed in, or the login was checked last. */
   private awaySince: number | null = null;
+  private wasHidden = false;
   /** Times each order was put on the floor: every time it gets a new number. */
   private readonly visits = new Map<number, number>();
   /** Notices by weight: an unanswered request, a failed read, the last thing that happened. */
@@ -146,9 +151,10 @@ export class LiveOrders {
       this.progress.at = t;
     }
 
-    const unstarted = this.state.stopping && this.current?.shipment.status === 'REQUESTED';
-    if (unstarted && !this.startSent) {
+    const requested = this.current?.shipment.status === 'REQUESTED';
+    if (this.state.stopping && requested && !this.startSent) {
       this.turnOff(); // the customer can still cancel it
+      this.news = STILL_HELD;
       return;
     }
     if (this.isIdle(t)) {
@@ -156,10 +162,20 @@ export class LiveOrders {
       return;
     }
 
-    if (unstarted) {
-      // The start got no answer: ask whether the server has it instead of sending it again.
-      if (t >= this.retryAt) await this.claim();
+    if (this.state.stopping && requested) {
+      if (t >= this.retryAt) await this.checkStart();
       return;
+    }
+    const nothingSent = !this.current || (requested && !this.startSent);
+    if (!this.hooks.visible()) {
+      this.wasHidden = true;
+      // Nobody would pick it, and the customer could not cancel it any more.
+      if (nothingSent) return;
+    } else if (this.wasHidden) {
+      this.wasHidden = false;
+      // The claim may be over by now.
+      if (this.current && nothingSent) this.checkAt = t;
+      else this.renewAt = t;
     }
     if (this.checkAt !== null) {
       if (t >= this.checkAt) await this.claim();
@@ -238,22 +254,44 @@ export class LiveOrders {
       return;
     }
     if (current) this.letGo('맡은 시간이 지나 자동 작업자가 이어받아요.');
-    if (shipment && !this.state.stopping) this.take(shipment);
+    if (shipment && this.state.stopping) this.news = STILL_HELD;
+    else if (shipment) this.take(shipment);
+  }
+
+  /** Stopped while the start got no answer: looks whether the server has it. A claim could take another order. */
+  private async checkStart(): Promise<void> {
+    const { id } = this.current!.shipment;
+    let list: Shipment[];
+    try {
+      list = await this.api.shipments(this.centerId);
+    } catch (err) {
+      this.failed(err);
+      return;
+    }
+    this.answered();
+    const shipment = list.find((s) => s.id === id);
+    if (!shipment) {
+      this.letGo('취소됐거나 다른 곳에서 처리됐어요.');
+      return;
+    }
+    if (shipment.status === 'REQUESTED') this.startSent = false; // the start never arrived
+    this.renewAt = this.now();
+    this.follow(shipment);
   }
 
   private async readList(): Promise<void> {
-    this.listAt = this.now();
     await this.read(async () => {
       this.list = await this.api.shipments(this.centerId);
       this.mayClaim = this.list.length > 0;
     });
+    this.listAt = this.now(); // from the answer on: a slow server must leave time for the claim
   }
 
   private async readSettings(): Promise<void> {
-    this.settingsAt = this.now();
     await this.read(async () => {
       this.settings = await this.api.shipmentSettings();
     });
+    this.settingsAt = this.now();
   }
 
   /** A failed read never touches the order in progress; it is repeated at the next turn. */

@@ -111,6 +111,7 @@ export async function startCenter(): Promise<boolean> {
     setParcelTruck: (wanted) => ops.setParcelTruck(wanted),
     parcelTruckReady: () => ops.parcelTruckReady(),
     signedIn: () => session.ok,
+    visible: () => !document.hidden,
     checkLogin: () => {
       if (session.store.getState().status === 'failed') void session.check();
     },
