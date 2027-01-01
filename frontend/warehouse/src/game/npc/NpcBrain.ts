@@ -85,6 +85,8 @@ export class NpcBrain {
     this.clock += dt;
     if (this.speech && this.speech.until < this.clock) this.speech = null;
 
+    if (this.plan?.canceled?.()) this.abortPlan();
+
     if (this.interrupt) {
       this.interrupt.remaining -= dt;
       this.turnTowards(headingTo(this.pos, this.interrupt.face), dt);

@@ -52,6 +52,8 @@ export interface Asn {
 export interface OrderItem {
   sku: string;
   quantity: number;
+  /** Lot the server set aside for a real order. */
+  lot?: { code: string; expiresOn: string | null };
 }
 
 export interface Order {
@@ -61,6 +63,8 @@ export interface Order {
   items: OrderItem[];
   /** Connected mode: one box of a transfer to another center, loaded on the truck at `dock`. */
   transfer?: { id: string; dock: string; to: string };
+  /** Connected mode: an online order of the shop (center/liveOrders.ts), loaded on the parcel truck at `dock`. */
+  shipment?: { id: number; dock: string };
 }
 
 export interface Supplier {

@@ -99,7 +99,7 @@ export class LocalPlayerPort implements PlayerWorkPort {
 
   claimPicking(): Claimed<PickingUnit> {
     const wms = this.wms.getState();
-    const order = wms.reserveOrder(this.actor);
+    const order = wms.reserveOrder(this.actor, 'player');
     if (!order) return { refusal: '피킹할 주문이 없어요.' };
     if (order.transfer) {
       const slot = this.planner.allocateBox(order);
@@ -122,7 +122,7 @@ export class LocalPlayerPort implements PlayerWorkPort {
 
   claimPacking(): Claimed<PackingUnit> {
     const wms = this.wms.getState();
-    const tote = wms.reservePackTote(this.actor);
+    const tote = wms.reservePackTote(this.actor, 'player');
     if (!tote) return { refusal: '다른 작업자가 먼저 토트를 가져갔어요.' };
     wms.apply({ type: 'PACK_TOTE_TAKEN', orderNumber: tote.orderNumber }, this.actor);
     return { unit: { orderNumber: tote.orderNumber } };
@@ -130,7 +130,7 @@ export class LocalPlayerPort implements PlayerWorkPort {
 
   claimShipping(dock: string): Claimed<ShippingUnit> {
     const wms = this.wms.getState();
-    const parcel = wms.reserveParcel(this.actor, dock);
+    const parcel = wms.reserveParcel(this.actor, dock, 'player');
     if (!parcel) return { refusal: '다른 작업자가 먼저 택배를 가져갔어요.' };
     wms.apply({ type: 'SHIP_PARCEL_TAKEN', orderNumber: parcel.orderNumber, dock }, this.actor);
     return { unit: { orderNumber: parcel.orderNumber, dock } };

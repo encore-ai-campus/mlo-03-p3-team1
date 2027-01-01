@@ -11,7 +11,7 @@
  * with a mini-game spec; the mini-game only scores the player, the WMS outcome stays the same.
  */
 import type { WmsCommand } from '../../domain/events';
-import type { LocalWms } from '../../mock/localWms';
+import { openTo, type LocalWms, type QueueEntry } from '../../mock/localWms';
 import { sequence, andThen, type Maybe } from '../../wms/maybe';
 import { pickRoute } from '../../wms/plans';
 import type { HeldWork, PlayerWorkPort, PutawayUnit, ReceivingUnit, Refusal } from '../../wms/playerPort';
@@ -361,6 +361,7 @@ export class PlayerWork {
     const job = this.job;
     const wms = this.wms.getState();
     const now = this.now();
+    const free = (e: QueueEntry) => !e.reservedBy && !e.taken && !e.held && e.availableAt <= now && openTo(wms, e.orderNumber, 'player');
     switch (t.kind) {
       case 'INBOUND_DOCK': {
         if (job) return null;
@@ -458,7 +459,7 @@ export class PlayerWork {
           return { prompt: null, run: () => info(left ? `피킹 중이에요. 남은 로케이션 ${left}곳.` : '피킹을 마쳤어요. PACK-IN에 토트를 내려놓으세요.') };
         }
         if (job) return { prompt: null, run: () => this.busy() };
-        if (wms.docks && wms.orderCursor >= wms.orders.length) return { prompt: '피킹할 박스 없음', run: () => info('지금 꺼낼 박스가 없어요. 다른 센터로 보낼 이동이 등록되면 피킹이 생겨요.') };
+        if (wms.docks && !wms.orders.slice(wms.orderCursor).some((o) => openTo(wms, o.orderNumber, 'player'))) return { prompt: '피킹할 박스 없음', run: () => info('지금 꺼낼 박스가 없어요. 다른 센터로 보낼 이동이 등록되면 피킹이 생겨요.') };
         return { prompt: '피킹 카트 연결 (주문 피킹 시작)', run: () => this.start('카트 연결 · 피킹 리스트 수신', 'pick', 1.0, () => this.startPicking()) };
       }
       case 'PICK_BAY': {
@@ -480,7 +481,7 @@ export class PlayerWork {
           };
         }
         if (job) return { prompt: null, run: () => this.busy() };
-        const ready = wms.packQueue.filter((e) => !e.reservedBy && !e.taken && e.availableAt <= now).length;
+        const ready = wms.packQueue.filter(free).length;
         if (ready === 0) return { prompt: 'PACK-IN · 포장 대기 토트 없음', run: () => info('포장할 토트가 없어요. 피킹이 끝난 토트가 여기로 와요.') };
         return { prompt: `포장 대기 토트 ${ready}개 · 토트 집기 (포장 시작)`, run: () => this.start('토트 집기', 'pick', 1.1, () => this.startPacking()) };
       }
@@ -526,7 +527,7 @@ export class PlayerWork {
       }
       case 'SHIPPING_DOCK': {
         const dock = t.entityId ?? 'OUT-01';
-        const ready = wms.shipQueue.filter((e) => e.dock === dock && !e.reservedBy && !e.taken && e.availableAt <= now).length;
+        const ready = wms.shipQueue.filter((e) => e.dock === dock && free(e)).length;
         if (job?.type === 'SHIPPING') {
           const n = job.parcels.length;
           if (dock !== job.dock) return { prompt: `${dock} 분류 라인 · 들고 있는 택배는 ${job.dock}`, run: () => warn(`다른 도크 택배는 함께 들 수 없어요. 택배를 ${job.dock} 상차 도크(셔터 앞)로 옮기세요.`) };
