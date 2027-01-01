@@ -1,6 +1,6 @@
 # 가상 물류센터 실제 주문 처리 설계
 
-- 상태: 검토 대기 (구현 전)
+- 상태: 승인됨 (2027-01-01, 구현 전)
 - 브랜치: `docs/warehouse-live-orders-design`
 - 대상: `frontend/warehouse`의 센터 운영 모드(`/?center=DC-01`~`DC-05`)
 
