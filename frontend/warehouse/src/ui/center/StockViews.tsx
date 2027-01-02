@@ -84,6 +84,7 @@ export function CenterStock() {
 function Stock({ live }: { live: LiveStock }) {
   const items = useStore(live.store, (s) => s.items);
   const catalog = useStore(live.store, (s) => s.catalog);
+  const catalogStatus = useStore(live.store, (s) => s.catalogStatus);
   const products = useStore(localWms, (s) => s.products);
   const inventory = useStore(localWms, (s) => s.inventory);
   const [query, setQuery] = useState('');
@@ -109,7 +110,20 @@ function Stock({ live }: { live: LiveStock }) {
         <SyncNote />
       </div>
       <input className="pda-input" type="search" aria-label="센터 재고 검색" placeholder="상품명·브랜드·상품 ID" value={query} onChange={(e) => setQuery(e.target.value)} />
-      {found.length === 0 && <div className="muted small">일치하는 상품이 없어요.</div>}
+      {catalogStatus === 'loading' && (
+        <div className="muted small" role="status">
+          전체 상품 목록을 불러오는 중이에요. 지금은 보유 상품만 검색돼요.
+        </div>
+      )}
+      {catalogStatus === 'failed' && (
+        <div className="pda-card" role="alert">
+          <div className="small warn-text">⚠ 전체 상품 목록을 불러오지 못했어요. 지금은 보유 상품만 검색돼요.</div>
+          <button className="pda-button" onClick={() => void live.loadCatalog()}>
+            전체 상품 다시 불러오기
+          </button>
+        </div>
+      )}
+      {found.length === 0 && <div className="muted small">{catalogStatus === 'ready' ? '일치하는 상품이 없어요.' : '보유 상품 중에는 일치하는 상품이 없어요.'}</div>}
       {found.slice(0, MAX_ROWS).map((i) => (
         <div key={i.sku} className="pda-card">
           <div className="row between">

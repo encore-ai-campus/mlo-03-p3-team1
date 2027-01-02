@@ -71,9 +71,9 @@ export async function startCenter(): Promise<boolean> {
   const api = new LedgerApi(session);
   const opening = openLedger(
     session,
-    async () => {
+    async (signal) => {
       const loaded = new LiveStock(center.id, api, link, localWms, storage, undefined, () => session.ok);
-      await loaded.connect();
+      await loaded.connect(signal);
       return loaded;
     },
     (c) => connection.setState(c),
@@ -89,6 +89,7 @@ export async function startCenter(): Promise<boolean> {
   });
   restoreCenter(storage, center.id, localWms, link.list(), Date.now() / 1000);
   stock.fillRacks();
+  void stock.loadCatalog();
   live = stock;
   const save = () => {
     if (!saving) return;

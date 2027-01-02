@@ -25,6 +25,30 @@ describe('ledger API', () => {
     expect(JSON.parse(write.calls[0].init.body as string)).toEqual({ from_warehouse_id: 'DC-01', to_warehouse_id: 'DC-02', items: [{ product_id: 7, quantity: 40 }] });
   });
 
+  it('stops a read that is not needed any more', async () => {
+    const reads = new AbortController();
+    const { calls, session, api: ledger } = api(() => new Promise<Response>(() => undefined));
+    void ledger.stock('DC-01', reads.signal).catch(() => undefined);
+    void ledger.movements('DC-01', reads.signal).catch(() => undefined);
+    void ledger.stock('DC-01').catch(() => undefined);
+    expect(calls.map((c) => c.init.signal?.aborted)).toEqual([false, false, false]);
+    reads.abort();
+    expect(calls.map((c) => c.init.signal?.aborted)).toEqual([true, true, false]);
+    expect(session.refused).not.toHaveBeenCalled();
+  });
+
+  it('still reads, with the time limit only, in a browser that cannot combine signals', async () => {
+    const any = Object.getOwnPropertyDescriptor(AbortSignal, 'any')!;
+    Reflect.deleteProperty(AbortSignal, 'any');
+    try {
+      const { calls, api: ledger } = api(() => reply(200, { success: true, data: [] }));
+      expect(await ledger.stock('DC-01', new AbortController().signal)).toEqual([]);
+      expect(calls[0].init.signal).toBeInstanceOf(AbortSignal);
+    } finally {
+      Object.defineProperty(AbortSignal, 'any', any);
+    }
+  });
+
   it('tells a clear refusal from an unknown outcome', async () => {
     const refused = await failure(api(() => reply(409, { success: false, error: { message: '재고가 부족해요.' } })).api.receive('DC-01', []));
     expect(refused).toMatchObject({ message: '재고가 부족해요.', uncertain: false });
