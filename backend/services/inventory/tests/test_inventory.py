@@ -1,10 +1,13 @@
 # 관리자 재고 입고·조정·이동과 재고 이동 이력 조회 API를 검증합니다.
 # 실제 재고 변경 함수(change_stock)를 SQLite 원장에서 실행해 거점 재고·상품 총재고·이력이 함께 바뀌는지 본다.
+import re
+
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 
 from app.main import app
 from common.core.config import get_settings
+from common.stock import shipment_lots
 from services.inventory.api.inventory import get_inventory_service
 from services.inventory.services.inventory_service import AdminInventoryService
 
@@ -163,3 +166,63 @@ def test_movements_newest_first_with_filters(client, ledger):
     assert client.get(f"{BASE}/movements", headers=HEADERS, params={"limit": 1, "offset": 1}).json()["data"][0][
         "quantity"] == -1
     assert client.get(f"{BASE}/movements", headers=HEADERS, params={"reason": "삭제"}).status_code == 422
+
+
+@pytest.fixture
+def lot_movements(ledger, monkeypatch):
+    """LOT 재고로 전환한 상태. 예전 이력과 LOT 이력의 번호가 섞여 있다. 실행한 SQL을 함께 모은다."""
+    monkeypatch.setattr(shipment_lots, "enabled", lambda *args, **kwargs: True)
+    with ledger.begin() as c:
+        c.execute(text("DELETE FROM stock_movements"))
+        c.execute(text("""CREATE TABLE stock_lot_movements (movement_id, product_id, lot_id, quantity, warehouse_id,
+                          order_id, reason, occurred_at, transfer_id)"""))
+        for i in range(1, 7):
+            c.execute(text("""INSERT INTO stock_movements (movement_id, warehouse_id, product_id, quantity, reason)
+                              VALUES (:i, :w, 1, :q, '입고')"""), {"i": i * 10, "q": i, "w": "DC-1" if i % 2 else "ST-1"})
+        # 15번은 LOT 두 개로 나뉘어 한 건으로 합치고(LOT마다 기록 시각이 조금 다르다), 거점이 없는 25번은 이력에서 뺀다.
+        for i, lot, quantity, site in [(15, 2, -4, "DC-1"), (15, 1, -6, "DC-1"), (25, 1, -1, None), (55, 1, -4, "DC-1"), (70, 1, 9, "ST-1")]:
+            c.execute(text("""INSERT INTO stock_lot_movements VALUES
+                              (:i, 1, :lot, :q, :w, 7, '조정', :at, NULL)"""),
+                      {"i": i, "lot": lot, "q": quantity, "w": site, "at": f"2026-12-31 09:00:00.00010{lot}"})
+    statements = []
+    event.listen(ledger, "before_cursor_execute", lambda conn, cursor, statement, *_: statements.append(" ".join(statement.split())))
+    return statements
+
+
+@pytest.mark.parametrize("params, expected", [
+    ({}, [(70, 9), (60, 6), (55, -4), (50, 5), (40, 4), (30, 3), (20, 2), (15, -10), (10, 1)]),
+    ({"limit": 2}, [(70, 9), (60, 6)]),
+    ({"limit": 3, "offset": 2}, [(55, -4), (50, 5), (40, 4)]),
+    ({"limit": 3, "offset": 7}, [(15, -10), (10, 1)]),
+    ({"warehouse_id": "DC-1", "limit": 3}, [(55, -4), (50, 5), (30, 3)]),
+    ({"warehouse_id": "DC-1", "reason": "조정"}, [(55, -4), (15, -10)]),
+    ({"warehouse_id": "DC-1", "product_id": 1, "order_id": 7}, [(55, -4), (15, -10)]),
+    ({"product_id": 2, "order_id": 7}, []),
+])
+def test_movements_merge_lot_history_in_order(client, lot_movements, params, expected):
+    rows = client.get(f"{BASE}/movements", headers=HEADERS, params=params).json()["data"]
+    assert [(r["movement_id"], r["quantity"]) for r in rows] == expected
+
+
+@pytest.mark.parametrize("lots_only", [False, True])
+def test_movement_split_into_lots_appears_once_across_pages(client, ledger, lot_movements, lots_only):
+    if lots_only:
+        with ledger.begin() as c:
+            c.execute(text("DELETE FROM stock_movements"))
+
+    def read(**params):
+        return client.get(f"{BASE}/movements", headers=HEADERS, params=params).json()["data"]
+
+    whole = read()
+    assert len({r["movement_id"] for r in whole}) == len(whole) == (3 if lots_only else 9)
+    split = next(r for r in whole if r["movement_id"] == 15)
+    assert split["quantity"] == -10 and split["created_at"].startswith("2026-12-31T09:00:00.000101")
+    for size in (1, 2, 4):
+        assert [r for offset in range(0, len(whole), size) for r in read(limit=size, offset=offset)] == whole
+
+
+def test_movements_read_only_the_requested_rows(client, lot_movements):
+    client.get(f"{BASE}/movements", headers=HEADERS, params={"warehouse_id": "DC-1", "limit": 2, "offset": 1})
+    sql = next(s for s in lot_movements if "stock_lot_movements" in s)
+    # 이력 본문은 디스크에 흩어져 있다. 인덱스에서 번호만 골라 건수를 자른 뒤에 본문을 읽는다.
+    assert re.search(r"\(SELECT movement_id FROM stock_movements WHERE warehouse_id=\S+ ORDER BY movement_id DESC LIMIT \S+\)", sql)
