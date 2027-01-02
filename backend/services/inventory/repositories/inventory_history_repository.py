@@ -51,11 +51,11 @@ def _recent_movements(lots_enabled, conditions):
         JOIN stock_movements s ON s.movement_id = ids.movement_id"""
     if not lots_enabled:
         return recent
-    # 한 이력이 여러 LOT로 나뉘어 있어 번호별로 합친다. (common.stock.shipment_lots.movement_history와 같은 모양)
+    # 한 이동이 여러 LOT로 나뉘고 LOT마다 기록 시각이 조금 다르다. 시각으로 묶지 않아야 번호마다 한 줄이 된다.
     return f"""{recent}
         UNION ALL
         SELECT * FROM (
-            SELECT movement_id, occurred_at, warehouse_id, product_id, SUM(quantity), reason, order_id, transfer_id
+            SELECT movement_id, MIN(occurred_at), warehouse_id, product_id, SUM(quantity), reason, order_id, transfer_id
             FROM stock_lot_movements WHERE {" AND ".join(["warehouse_id IS NOT NULL", *conditions])}
-            GROUP BY movement_id, occurred_at, warehouse_id, product_id, reason, order_id, transfer_id
+            GROUP BY movement_id, warehouse_id, product_id, reason, order_id, transfer_id
             ORDER BY movement_id DESC LIMIT :top) lots"""
