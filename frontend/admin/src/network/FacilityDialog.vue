@@ -8,7 +8,8 @@ import InventoryMovements from './InventoryMovements.vue'
 import IntegratedStock from './IntegratedStock.vue'
 import StoreScenePreview from './StoreScenePreview.vue'
 import StockOperation from './StockOperation.vue'
-import { request } from './warehouse'
+import { productTotals, request } from './warehouse'
+import { createTotals } from './product_totals'
 import { koreaDate, matchesProduct, movements, summarizeMovements } from './movements'
 
 const props = defineProps(['site','product','ledger','facilities'])
@@ -25,6 +26,7 @@ const search = ref(props.product ? String(props.product.id) : '')
 const page = ref(1)
 const size = 12
 const rows = ref([])
+const totals = createTotals(productTotals)
 const revision = ref(0)
 function stockChanged() {
   revision.value += 1
@@ -38,6 +40,7 @@ const isHistory = computed(() => tab.value === 'movements')
 const results = computed(() => rows.value.filter(item => matchesProduct(item,search.value)))
 const pages = computed(() => Math.ceil(results.value.length/size))
 const current = computed(() => results.value.slice((page.value-1)*size,page.value*size))
+watch(current, items => { if (props.ledger === 'stock') totals.load(items.map(item => item.id)) })
 const metrics = computed(() => [
   ['현재 재고',props.site.stock],['최대 수용량',props.site.capacity],
   ['금일 모의 입고',todayStats.value.inbound],
@@ -56,6 +59,7 @@ watch(() => [props.site.id,renewals.value,isHistory.value,revision.value], async
   const controller = new AbortController()
   cleanup(() => controller.abort())
   rows.value = []
+  totals.clear()
   page.value = 1
   failure.value = ''
   pending.value = !activeHistory
@@ -115,7 +119,7 @@ watch(() => [props.site.id,renewals.value,isHistory.value,revision.value], async
       <InventoryMovements v-if="isHistory" :warehouse-id="site.id" :product-id="product?.id"/>
       <p v-else-if="pending" role="status">상품 재고를 불러오는 중입니다.</p>
       <p v-else-if="failure" role="alert">{{failure}}</p>
-      <StockOverview v-else-if="!ledger" :site="site" :items="rows" :history="history" :now="now" :product="product"/>
+      <StockOverview v-else-if="!ledger" :site="site" :items="rows" :totals="totals" :history="history" :now="now" :product="product"/>
       <template v-else>
         <div class="criteria">
           <input type="search" v-model="search" placeholder="상품명 · 브랜드 · 상품 ID" aria-label="거점 상품 검색">
@@ -126,7 +130,7 @@ watch(() => [props.site.id,renewals.value,isHistory.value,revision.value], async
             <table aria-label="상품별 재고">
               <thead><tr><th>상품 ID</th><th class="name">상품명</th><th>거점 재고</th><th>전체 재고</th></tr></thead>
               <tbody><tr v-for="item in current" :key="item.id">
-                <td>{{item.id}}</td><td class="name">{{item.name}}</td><td><b>{{format(item.quantity)}}</b></td><td>{{format(item.total)}}</td>
+                <td>{{item.id}}</td><td class="name">{{item.name}}</td><td><b>{{format(item.quantity)}}</b></td><td>{{format(totals.of(item.id))}}</td>
               </tr></tbody>
             </table>
           </div>

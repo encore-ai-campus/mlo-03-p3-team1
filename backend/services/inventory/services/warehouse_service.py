@@ -23,6 +23,10 @@ class WarehouseService:
         with self.engine.begin() as conn:
             return repo.search_products(conn, keyword.strip())
 
+    def product_totals(self, product_ids):
+        with self.engine.begin() as conn:
+            return repo.product_totals(conn, product_ids)
+
     def distribution(self, product_id):
         with self.engine.begin() as conn:
             product = repo.product(conn, product_id)

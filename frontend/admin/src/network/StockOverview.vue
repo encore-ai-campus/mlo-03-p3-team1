@@ -2,9 +2,10 @@
 import { computed, ref, watch } from 'vue'
 import { format } from '../shared/simulation'
 import { koreaDate, matchesProduct } from './movements'
+import { elsewhere } from './product_totals'
 import { replenishment } from './replenishment'
 
-const props = defineProps(['site','items','history','now','product'])
+const props = defineProps(['site','items','totals','history','now','product'])
 const plan = computed(() => replenishment(props.site,props.items,props.history,props.now))
 const search = ref(props.product ? String(props.product.id) : '')
 const action = ref('')
@@ -21,6 +22,7 @@ const results = computed(() => plan.value.filter(row =>
   (!action.value || row.action === action.value) && matchesProduct(row,search.value)))
 const visible = computed(() => results.value.slice((page.value-1)*size,page.value*size))
 watch([action,search,plan], () => { page.value = 1 })
+watch(visible, rows => props.totals.load(rows.map(row => row.id)), { immediate:true })
 </script>
 
 <template>
@@ -76,7 +78,7 @@ watch([action,search,plan], () => { page.value = 1 })
             <small v-if="row.incoming">{{site.days == null ? '일정 미정' : koreaDate(now,-site.days)}}</small>
           </td>
           <td>{{format(row.safety)}}</td><td :class="{danger:row.urgent}">{{format(row.urgent)}}</td><td><b>{{format(row.reorder)}}</b></td>
-          <td>{{row.total == null ? '—' : format(Math.max(0,row.total-row.quantity))}}</td>
+          <td>{{format(elsewhere(totals.of(row.id),row.quantity))}}</td>
         </tr></tbody>
       </table>
     </div>
