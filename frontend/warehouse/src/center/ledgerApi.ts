@@ -198,7 +198,8 @@ export class LedgerApi implements ShipmentApi {
         body: body && JSON.stringify(body),
         cache: 'no-store',
         redirect: 'error',
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        // Older browsers cannot combine the two: there the read only runs on, its answer is dropped anyway.
+        signal: signal && 'any' in AbortSignal ? AbortSignal.any([signal, timeout]) : timeout,
       });
       json = (await response.json().catch(() => null)) as Body;
     } catch {

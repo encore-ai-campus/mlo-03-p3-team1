@@ -109,7 +109,7 @@ describe('live stock', () => {
     const live = new LiveStock('DC-01', api, w.link, wms, w.storage, w.now);
     await live.connect();
     live.fillRacks();
-    expect([asked, wms.getState().products['1001'].category]).toEqual([0, 'SKINCARE']); // the list would slow down the other reads
+    expect([asked, live.store.getState().catalogStatus, wms.getState().products['1001'].category]).toEqual([0, 'loading', 'SKINCARE']); // the list would slow down the other reads
 
     const loading = live.loadCatalog();
     const before = wms.getState();
@@ -123,17 +123,25 @@ describe('live stock', () => {
     expect(live.store.getState().catalog['9999'].name).toBe('품절 상품');
   });
 
-  it('goes on without the product list when it cannot be read', async () => {
+  it('says when the product list could not be read, and reads it again on request, once at a time', async () => {
     const w = world();
-    const { live, wms } = await open(w, 'DC-01');
-    const { products } = wms.getState();
-    const catalog = live.store.getState().catalog;
+    let asked = 0;
     w.ledger.before = (call) => {
-      if (call === 'catalog') throw new LedgerError('연결 실패', true);
+      if (call !== 'catalog') return;
+      asked += 1;
+      if (asked === 1) throw new LedgerError('연결 실패', true);
     };
-    await live.loadCatalog();
-    expect(live.store.getState()).toMatchObject({ catalog, stockError: null, movementError: null });
-    expect(wms.getState().products).toBe(products);
+    const { live, wms } = await open(w, 'DC-01');
+    const { products, inventory } = wms.getState();
+    expect(live.store.getState()).toMatchObject({ catalog: {}, catalogStatus: 'failed', stockError: null, movementError: null });
+
+    const twice = [live.loadCatalog(), live.loadCatalog()];
+    expect(live.store.getState().catalogStatus).toBe('loading');
+    await Promise.all(twice);
+    expect(asked).toBe(2);
+    expect(live.store.getState()).toMatchObject({ catalogStatus: 'ready', catalog: { '9999': { name: '품절 상품' } } });
+    expect(Object.keys(wms.getState().products)).toEqual(Object.keys(products));
+    expect(wms.getState().inventory).toBe(inventory);
   });
 
   it('shows the 30 largest products of the ledger; others on request, also sold-out ones', async () => {

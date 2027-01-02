@@ -14,26 +14,28 @@ export interface Connection {
 export function openLedger<T>(session: AdminSession, load: (signal: AbortSignal) => Promise<T>, show: (connection: Connection) => void): Promise<T> {
   return new Promise((resolve) => {
     let attempt = 0;
-    let reads = new AbortController();
+    let reads: AbortController | undefined;
     const connect = async (adminId: number) => {
       const current = attempt;
+      const own = new AbortController();
+      reads = own;
       show({ status: 'connecting', error: null });
       try {
-        const loaded = await load(reads.signal);
+        const loaded = await load(own.signal);
         if (current !== attempt) return;
         stop();
         session.pin(adminId);
         show({ status: 'connected', error: null });
         resolve(loaded);
       } catch (err) {
+        own.abort(); // one read failed: the others are not needed
         if (current === attempt) show({ status: 'waiting', error: err instanceof LedgerError ? err.message : '재고를 불러오지 못했어요.' });
       }
     };
     const stop = session.store.subscribe(({ status, admin }, before) => {
       if (status === before.status && admin?.id === before.admin?.id) return;
       attempt += 1;
-      reads.abort();
-      reads = new AbortController();
+      reads?.abort();
       if (status === 'ok' && admin) void connect(admin.id);
       else show({ status: 'waiting', error: null });
     });

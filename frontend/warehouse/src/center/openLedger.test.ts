@@ -64,4 +64,19 @@ describe('opening the ledger', () => {
     expect([opened, canceled()]).toEqual([['stock'], [true, true, false]]);
     session.stop();
   });
+
+  it('cancels the rest of a try that failed, and nothing of the next one when it fails late', async () => {
+    const { w, session, settle } = world();
+    const canceled = () => w.loads.map((l) => l.signal.aborted);
+    await session.check();
+    w.loads[0].fail(new LedgerError('이력 오류', true)); // the stock may still be on its way
+    await settle();
+    expect([canceled(), w.shown?.error]).toEqual([[true], '이력 오류']);
+    await session.check();
+    await session.check();
+    w.loads[1].fail(new LedgerError('늦은 오류', true));
+    await settle();
+    expect([canceled(), w.shown]).toEqual([[true, true, false], { status: 'connecting', error: null }]);
+    session.stop();
+  });
 });

@@ -37,6 +37,18 @@ describe('ledger API', () => {
     expect(session.refused).not.toHaveBeenCalled();
   });
 
+  it('still reads, with the time limit only, in a browser that cannot combine signals', async () => {
+    const any = Object.getOwnPropertyDescriptor(AbortSignal, 'any')!;
+    Reflect.deleteProperty(AbortSignal, 'any');
+    try {
+      const { calls, api: ledger } = api(() => reply(200, { success: true, data: [] }));
+      expect(await ledger.stock('DC-01', new AbortController().signal)).toEqual([]);
+      expect(calls[0].init.signal).toBeInstanceOf(AbortSignal);
+    } finally {
+      Object.defineProperty(AbortSignal, 'any', any);
+    }
+  });
+
   it('tells a clear refusal from an unknown outcome', async () => {
     const refused = await failure(api(() => reply(409, { success: false, error: { message: '재고가 부족해요.' } })).api.receive('DC-01', []));
     expect(refused).toMatchObject({ message: '재고가 부족해요.', uncertain: false });
