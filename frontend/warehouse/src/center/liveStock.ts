@@ -21,7 +21,7 @@ const DEDUCTION_SECONDS = 60;
 export interface LiveState {
   /** Ledger stock of this center by product. */
   items: Record<string, LedgerItem>;
-  /** Every product of the shop; empty when the catalog could not be read. */
+  /** Every product of the shop; empty until it was read, and when it could not be. */
   catalog: Record<string, CatalogItem>;
   movements: Movement[];
   /** Latest successful refresh of the stock, and why a later one failed. */
@@ -80,15 +80,21 @@ export class LiveStock {
   }
 
   /** First load; throws a LedgerError when a key is wrong or the server cannot be reached. */
-  async connect(): Promise<void> {
-    const [items, movements, catalog] = await Promise.all([
-      this.api.stock(this.centerId),
-      this.api.movements(this.centerId),
-      // Only adds colors and products the center has none of: the center runs without it.
-      this.api.catalog().catch(() => []),
-    ]);
+  async connect(signal?: AbortSignal): Promise<void> {
+    const [items, movements] = await Promise.all([this.api.stock(this.centerId, signal), this.api.movements(this.centerId, signal)]);
     const now = this.now();
-    this.store.setState({ items: bySku(items), movements, catalog: bySku(catalog), stockSyncedAt: now, movementsSyncedAt: now });
+    this.store.setState({ items: bySku(items), movements, stockSyncedAt: now, movementsSyncedAt: now });
+  }
+
+  /**
+   * Only adds colors and products the center has none of: the center runs without it. Large and slow, so
+   * it is read once the center is open.
+   */
+  async loadCatalog(): Promise<void> {
+    const rows = await this.api.catalog().catch(() => []);
+    if (!rows.length) return;
+    this.store.setState({ catalog: bySku(rows) });
+    this.wms.setState(({ products }) => ({ products: Object.fromEntries(Object.keys(products).map((sku) => [sku, this.product(sku)])) }));
   }
 
   /** Fills the racks. Call after the saved work queues were restored. */

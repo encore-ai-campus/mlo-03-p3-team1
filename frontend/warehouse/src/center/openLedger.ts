@@ -9,16 +9,17 @@ export interface Connection {
 
 /**
  * Loads the ledger once an admin is signed in and stays with that admin. Whatever was loaded while the
- * login changed is dropped: every successful check starts over.
+ * login changed is dropped and its requests are canceled: every successful check starts over.
  */
-export function openLedger<T>(session: AdminSession, load: () => Promise<T>, show: (connection: Connection) => void): Promise<T> {
+export function openLedger<T>(session: AdminSession, load: (signal: AbortSignal) => Promise<T>, show: (connection: Connection) => void): Promise<T> {
   return new Promise((resolve) => {
     let attempt = 0;
+    let reads = new AbortController();
     const connect = async (adminId: number) => {
       const current = attempt;
       show({ status: 'connecting', error: null });
       try {
-        const loaded = await load();
+        const loaded = await load(reads.signal);
         if (current !== attempt) return;
         stop();
         session.pin(adminId);
@@ -31,6 +32,8 @@ export function openLedger<T>(session: AdminSession, load: () => Promise<T>, sho
     const stop = session.store.subscribe(({ status, admin }, before) => {
       if (status === before.status && admin?.id === before.admin?.id) return;
       attempt += 1;
+      reads.abort();
+      reads = new AbortController();
       if (status === 'ok' && admin) void connect(admin.id);
       else show({ status: 'waiting', error: null });
     });

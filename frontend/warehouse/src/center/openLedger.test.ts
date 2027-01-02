@@ -4,10 +4,10 @@ import { LedgerError } from './ledgerApi';
 import { openLedger, type Connection } from './openLedger';
 
 function world() {
-  const w = { who: 1 as number | null, shown: null as Connection | null, loads: [] as { done: (v: string) => void; fail: (e: unknown) => void }[] };
+  const w = { who: 1 as number | null, shown: null as Connection | null, loads: [] as { done: (v: string) => void; fail: (e: unknown) => void; signal: AbortSignal }[] };
   const session = new AdminSession(async () => new Response(JSON.stringify({ success: true, data: { admin_id: w.who, name: '홍길동', expires_in: 3600 } }), { status: w.who ? 200 : 401 }));
   const opened: string[] = [];
-  void openLedger(session, () => new Promise<string>((done, fail) => w.loads.push({ done, fail })), (c) => (w.shown = c)).then((v) => opened.push(v));
+  void openLedger(session, (signal) => new Promise<string>((done, fail) => w.loads.push({ done, fail, signal })), (c) => (w.shown = c)).then((v) => opened.push(v));
   const settle = () => new Promise((r) => setTimeout(r));
   return { w, session, opened, settle };
 }
@@ -45,6 +45,23 @@ describe('opening the ledger', () => {
     w.loads[2].done('stock');
     await settle();
     expect(opened).toEqual(['stock']);
+    session.stop();
+  });
+
+  it('cancels what it was loading when it starts over or the admin signs out, not what it opened with', async () => {
+    const { w, session, opened, settle } = world();
+    const canceled = () => w.loads.map((l) => l.signal.aborted);
+    await session.check();
+    expect(canceled()).toEqual([false]);
+    await session.check(); // back in this tab, or signed in again in another one
+    expect(canceled()).toEqual([true, false]);
+    session.signedOut();
+    expect(canceled()).toEqual([true, true]);
+    await session.check();
+    w.loads[2].done('stock');
+    await settle();
+    await session.check();
+    expect([opened, canceled()]).toEqual([['stock'], [true, true, false]]);
     session.stop();
   });
 });

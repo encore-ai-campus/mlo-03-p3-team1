@@ -8,7 +8,7 @@ import { createLocalWms } from '../mock/localWms';
 import { loadSeedDataset } from '../mock/seed';
 import { CenterOperations } from './CenterOperations';
 import { findCenter } from './centers';
-import { LedgerError, type LedgerApi, type LedgerLine } from './ledgerApi';
+import { LedgerError, type CatalogItem, type LedgerApi, type LedgerLine } from './ledgerApi';
 import { LocalCenterLink, memoryStore } from './link';
 import { LiveStock } from './liveStock';
 import { restoreCenter, saveCenter } from './persistence';
@@ -18,7 +18,7 @@ class FakeLedger {
   readonly stockOf: Record<string, Record<string, number>>;
   posts = 0;
   /** Runs before a call answers. */
-  before: (call: 'stock' | 'change' | 'movements') => Promise<void> | void = () => undefined;
+  before: (call: 'stock' | 'change' | 'movements' | 'catalog') => Promise<void> | void = () => undefined;
   constructor() {
     const products = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [String(1001 + i), 200 - i]));
     this.stockOf = { 'DC-01': { ...products }, 'DC-04': { ...products } };
@@ -40,7 +40,10 @@ class FakeLedger {
         await this.before('movements');
         return [];
       },
-      catalog: async () => [{ sku: '9999', name: '품절 상품', brand: 'B', categoryId: 501 }],
+      catalog: async () => {
+        await this.before('catalog');
+        return [{ sku: '9999', name: '품절 상품', brand: 'B', categoryId: 501 }];
+      },
       receive: (id: string, lines: LedgerLine[]) => change([[id, 1]], lines),
       transfer: (from: string, to: string, lines: LedgerLine[]) => change([[from, -1], [to, 1]], lines),
     } as unknown as LedgerApi;
@@ -62,6 +65,7 @@ async function open(w: ReturnType<typeof world>, id: string, npcCount = 5) {
   await live.connect();
   restoreCenter(w.storage, id, wms, w.link.list(), w.now());
   live.fillRacks();
+  await live.loadCatalog();
   const save = () => saveCenter(w.storage, id, wms);
   const ops = new CenterOperations(findCenter(id)!, w.link, wms, { now: w.now, save });
   ops.tick();
@@ -95,6 +99,43 @@ function pickShipment({ wms }: Awaited<ReturnType<typeof open>>, orderNumber: st
 }
 
 describe('live stock', () => {
+  it('opens without waiting for the product list, which corrects the goods on the racks later', async () => {
+    const w = world();
+    const wms = createLocalWms(w.now, () => 0.42);
+    wms.getState().load({ ...loadSeedDataset(), products: [], inventory: [] }, { connected: true });
+    let answer: (rows: CatalogItem[]) => void = () => undefined;
+    let asked = 0;
+    const api = { ...w.ledger.api(), catalog: () => ((asked += 1), new Promise<CatalogItem[]>((resolve) => (answer = resolve))) } as unknown as LedgerApi;
+    const live = new LiveStock('DC-01', api, w.link, wms, w.storage, w.now);
+    await live.connect();
+    live.fillRacks();
+    expect([asked, wms.getState().products['1001'].category]).toEqual([0, 'SKINCARE']); // the list would slow down the other reads
+
+    const loading = live.loadCatalog();
+    const before = wms.getState();
+    answer([{ sku: '1001', name: '립스틱', brand: 'B', categoryId: 501 }, { sku: '9999', name: '품절 상품', brand: 'B', categoryId: 101 }]);
+    await loading;
+    const { products, inventory } = wms.getState();
+    // The ledger's name stays; only products on the racks are touched.
+    expect(products['1001']).toMatchObject({ name: '상품1001', category: 'MAKEUP' });
+    expect(Object.keys(products)).toEqual(Object.keys(before.products));
+    expect(inventory).toBe(before.inventory);
+    expect(live.store.getState().catalog['9999'].name).toBe('품절 상품');
+  });
+
+  it('goes on without the product list when it cannot be read', async () => {
+    const w = world();
+    const { live, wms } = await open(w, 'DC-01');
+    const { products } = wms.getState();
+    const catalog = live.store.getState().catalog;
+    w.ledger.before = (call) => {
+      if (call === 'catalog') throw new LedgerError('연결 실패', true);
+    };
+    await live.loadCatalog();
+    expect(live.store.getState()).toMatchObject({ catalog, stockError: null, movementError: null });
+    expect(wms.getState().products).toBe(products);
+  });
+
   it('shows the 30 largest products of the ledger; others on request, also sold-out ones', async () => {
     const c = await open(world(), 'DC-01', 0);
     expect(Object.keys(c.wms.getState().products)).toHaveLength(30);

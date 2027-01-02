@@ -309,7 +309,7 @@ MariaDB를 운영 데이터의 원본 저장소로 사용하고, Elasticsearch�
 | 화면 | 경로 | 컴포넌트 | 호출 API |
 | --- | --- | --- | --- |
 | 가상 물류센터 (자유 플레이) | `/` | `App`, `StartScreen`, `GameCanvas`, `HUD`, `PDA`, `StatusBoard` | 미연동 (번들 시드 데이터 사용) |
-| 가상 물류센터 (센터 운영) | `/?center={DC-01~DC-05}` | 자유 플레이와 동일, `LedgerLogin`, `SessionLock`, `CenterViews`, `StockViews`, `OrderViews`(`실제 주문` 카드. 시작하면 NPC가 실제 주문을 한 건씩 피킹·포장·출고) | 관리자 로그인 후 `GET /admin/auth/session`, `GET /admin/warehouses/{warehouse_id}/stock`, `GET /admin/inventory/movements`, `POST /admin/inventory/receipts`, `POST /admin/inventory/transfers`, `GET /user/products`. 실제 주문 처리를 시작하면 `GET /admin/shipments`, `POST /admin/shipments/claim`, `POST /admin/shipments/{shipment_id}/events`, `GET /admin/shipments/settings` (트럭·작업 진행 상황은 브라우저 `localStorage`로 공유) |
+| 가상 물류센터 (센터 운영) | `/?center={DC-01~DC-05}` | 자유 플레이와 동일, `LedgerLogin`, `SessionLock`, `CenterViews`, `StockViews`, `OrderViews`(`실제 주문` 카드. 시작하면 NPC가 실제 주문을 한 건씩 피킹·포장·출고) | 관리자 로그인 후 `GET /admin/auth/session`, `GET /admin/warehouses/{warehouse_id}/stock`, `GET /admin/inventory/movements`, `POST /admin/inventory/receipts`, `POST /admin/inventory/transfers`, `GET /user/products`(입장 준비가 끝난 뒤 조회). 실제 주문 처리를 시작하면 `GET /admin/shipments`, `POST /admin/shipments/claim`, `POST /admin/shipments/{shipment_id}/events`, `GET /admin/shipments/settings` (트럭·작업 진행 상황은 브라우저 `localStorage`로 공유) |
 
 **3D 오프라인 매장** · 독립 실행 앱 `frontend/offline_store`
 

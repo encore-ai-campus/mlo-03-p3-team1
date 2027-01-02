@@ -122,14 +122,15 @@ export class LedgerApi implements ShipmentApi {
   ) {}
 
   /** Products the center holds (quantity > 0), largest stock first. */
-  async stock(centerId: string): Promise<LedgerItem[]> {
-    const rows = await this.call<{ id: number; name: string; brand: string; quantity: number }[]>(`/admin/warehouses/${centerId}/stock`);
+  async stock(centerId: string, signal?: AbortSignal): Promise<LedgerItem[]> {
+    const rows = await this.call<{ id: number; name: string; brand: string; quantity: number }[]>(`/admin/warehouses/${centerId}/stock`, { signal });
     return rows.map((r) => ({ sku: String(r.id), name: r.name, brand: r.brand, quantity: Number(r.quantity) }));
   }
 
-  async movements(centerId: string): Promise<Movement[]> {
+  async movements(centerId: string, signal?: AbortSignal): Promise<Movement[]> {
     const rows = await this.call<{ movement_id: number; created_at: string; product_id: number; product_name: string | null; quantity: number; reason: string; order_id: number | null }[]>(
       `/admin/inventory/movements?warehouse_id=${centerId}&limit=${MOVEMENTS}`,
+      { signal },
     );
     return rows.map((r) => ({
       id: r.movement_id,
@@ -162,13 +163,13 @@ export class LedgerApi implements ShipmentApi {
 
   async claimShipment(centerId: string): Promise<Shipment | null> {
     await this.session.confirm();
-    const row = await this.call<ShipmentRow | null>('/admin/shipments/claim', { warehouse_id: centerId }, true);
+    const row = await this.call<ShipmentRow | null>('/admin/shipments/claim', { body: { warehouse_id: centerId }, nullable: true });
     return row && toShipment(row);
   }
 
   async recordShipment(id: number, event: ShipmentEvent): Promise<{ status: ShipmentStatus; changed: boolean }> {
     await this.session.confirm();
-    const { status, changed } = await this.call<{ status: ShipmentStatus; changed: boolean }>(`/admin/shipments/${id}/events`, { event_type: event });
+    const { status, changed } = await this.call<{ status: ShipmentStatus; changed: boolean }>(`/admin/shipments/${id}/events`, { body: { event_type: event } });
     return { status, changed };
   }
 
@@ -180,12 +181,13 @@ export class LedgerApi implements ShipmentApi {
   private async change(path: string, body: object): Promise<StockAfter[]> {
     // Another tab may have signed in as somebody else: the change would be booked under that name.
     await this.session.confirm();
-    const { changes } = await this.call<{ changes: { warehouse_id: string; product_id: number; stock: number }[] }>(path, body);
+    const { changes } = await this.call<{ changes: { warehouse_id: string; product_id: number; stock: number }[] }>(path, { body });
     return changes.map((c) => ({ warehouseId: c.warehouse_id, sku: String(c.product_id), stock: c.stock }));
   }
 
-  /** `nullable`: an explicit null is an answer too. */
-  private async call<T>(path: string, body?: object, nullable = false): Promise<T> {
+  /** `nullable`: an explicit null is an answer too. `signal`: the answer is not needed any more. */
+  private async call<T>(path: string, { body, nullable = false, signal }: { body?: object; nullable?: boolean; signal?: AbortSignal } = {}): Promise<T> {
+    const timeout = AbortSignal.timeout(TIMEOUT_MS);
     let response: Response;
     let json: Body;
     try {
@@ -196,7 +198,7 @@ export class LedgerApi implements ShipmentApi {
         body: body && JSON.stringify(body),
         cache: 'no-store',
         redirect: 'error',
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
       json = (await response.json().catch(() => null)) as Body;
     } catch {

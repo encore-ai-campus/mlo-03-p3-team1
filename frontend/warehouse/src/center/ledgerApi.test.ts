@@ -25,6 +25,18 @@ describe('ledger API', () => {
     expect(JSON.parse(write.calls[0].init.body as string)).toEqual({ from_warehouse_id: 'DC-01', to_warehouse_id: 'DC-02', items: [{ product_id: 7, quantity: 40 }] });
   });
 
+  it('stops a read that is not needed any more', async () => {
+    const reads = new AbortController();
+    const { calls, session, api: ledger } = api(() => new Promise<Response>(() => undefined));
+    void ledger.stock('DC-01', reads.signal).catch(() => undefined);
+    void ledger.movements('DC-01', reads.signal).catch(() => undefined);
+    void ledger.stock('DC-01').catch(() => undefined);
+    expect(calls.map((c) => c.init.signal?.aborted)).toEqual([false, false, false]);
+    reads.abort();
+    expect(calls.map((c) => c.init.signal?.aborted)).toEqual([true, true, false]);
+    expect(session.refused).not.toHaveBeenCalled();
+  });
+
   it('tells a clear refusal from an unknown outcome', async () => {
     const refused = await failure(api(() => reply(409, { success: false, error: { message: '재고가 부족해요.' } })).api.receive('DC-01', []));
     expect(refused).toMatchObject({ message: '재고가 부족해요.', uncertain: false });
