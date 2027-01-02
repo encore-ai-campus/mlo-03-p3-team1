@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query
+from pydantic import AfterValidator
 from sqlalchemy import Engine
 
 from common.core.permissions import require_stock_reader
@@ -21,6 +22,13 @@ def service(engine: Annotated[Engine, Depends(get_db_engine)]):
 
 
 Service = Annotated[WarehouseService, Depends(service)]
+MAX_PRODUCT_ID = 2**64-1  # products.product_id가 BIGINT UNSIGNED
+
+
+def within_product_ids(ids: str):
+    if any(int(i) > MAX_PRODUCT_ID for i in ids.split(",")):
+        raise ValueError("상품 ID가 허용 범위를 넘었습니다.")
+    return ids
 
 
 @router.get("/locations", response_model=ApiResponse[list[Location]])
@@ -41,14 +49,15 @@ def products(svc: Service, q: Annotated[str, Query(max_length=100)] = ""):
 @private.get("/products/totals", response_model=ApiResponse[dict[int, int]])
 def product_totals(
     svc: Service,
-    ids: Annotated[str, Query(max_length=1100, pattern=r"^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,99}$")],
+    ids: Annotated[str, Query(max_length=2099, pattern=r"^[1-9][0-9]{0,19}(,[1-9][0-9]{0,19}){0,99}$"),
+                   AfterValidator(within_product_ids)],
 ):
     # 관리자 재고 표가 지금 보이는 상품의 전국 재고만 읽는다. 최대 100개. 재고 행이 없는 상품은 빠진다.
     return ok(svc.product_totals([int(i) for i in ids.split(",")]))
 
 
 @private.get("/products/{product_id}", response_model=ApiResponse[Distribution])
-def distribution(svc: Service, product_id: Annotated[int, Path(gt=0, le=2**64-1)]):
+def distribution(svc: Service, product_id: Annotated[int, Path(gt=0, le=MAX_PRODUCT_ID)]):
     return ok(svc.distribution(product_id))
 
 

@@ -7,7 +7,7 @@ from common.database.dependencies import get_db_engine
 from common.stock import shipment_lots
 from scripts.seed_warehouses import distribute
 from scripts.set_warehouse_key import save_key
-from services.inventory.services.warehouse_service import status
+from services.inventory.services.warehouse_service import WarehouseService, status
 
 URL = "/api/v1/admin/warehouses"
 HEADERS = {"Authorization": "Bearer test-only"}
@@ -71,9 +71,18 @@ def test_inventory(inventory):
     assert read("/products/0").status_code == 422
 
 
-@pytest.mark.parametrize("ids", ["", "0", "a", "1,,2", ",".join(["1"] * 101)])
+@pytest.mark.parametrize("ids", ["", "0", "a", "1,,2", ",".join(["1"] * 101), str(2**64), f"1,{2**64}"])
 def test_totals_rejects_bad_ids(inventory, ids):
     assert inventory.get(URL + "/products/totals", params={"ids": ids}, headers=HEADERS).status_code == 422
+
+
+def test_totals_accepts_the_same_ids_as_product_detail(inventory, monkeypatch):
+    # 상품 키는 BIGINT UNSIGNED이다. 가장 긴 ID 100개도 한 번에 받는다.
+    asked = []
+    monkeypatch.setattr(WarehouseService, "product_totals", lambda self, ids: asked.extend(ids) or {})
+    ids = [2**64 - 1 - i for i in range(100)]
+    response = inventory.get(URL + "/products/totals", params={"ids": ",".join(map(str, ids))}, headers=HEADERS)
+    assert response.status_code == 200 and asked == ids
 
 
 @pytest.fixture

@@ -7,7 +7,7 @@ import { arrivalPlan, roadTurn, routeLength, travel } from '../src/network/drive
 import { filterMovements, koreaDate, movements, summarizeMovements } from '../src/network/movements.js'
 import { direction, filterPlaces, findPlace, places, placesIn, positions, regionForFeature, regionOf, regions, routes } from '../src/network/routes.js'
 import { visibleTiles } from '../src/network/detail_tiles.js'
-import { createTotals } from '../src/network/product_totals.js'
+import { createTotals, elsewhere } from '../src/network/product_totals.js'
 import { areaOf, filterByProduct, networkData, palette, regionalStock } from '../src/network/warehouse.js'
 import korea from '../src/network/korea.json' with { type: 'json' }
 import { facilities, getFacility } from '../src/shared/simulation.js'
@@ -751,4 +751,12 @@ test('보이는 상품의 전체 재고만 한 번씩 조회', async () => {
   late({ 5: 1 })
   await old
   assert.deepEqual([1, 5].map(totals.of), [undefined, undefined])
+})
+
+test('타 거점 재고는 전국 합계가 거점 수량보다 작으면 0개가 아니라 모르는 값으로 둔다', () => {
+  assert.equal(elsewhere(120, 100), 20)
+  assert.equal(elsewhere(100, 100), 0)
+  // 거점 재고를 읽은 뒤 출고되어 합계가 더 작아진 경우. 0으로 보이면 품절로 오인한다.
+  assert.equal(elsewhere(70, 100), null)
+  assert.equal(elsewhere(undefined, 100), null)
 })
